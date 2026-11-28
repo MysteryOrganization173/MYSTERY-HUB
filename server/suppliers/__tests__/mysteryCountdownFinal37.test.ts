@@ -12,7 +12,8 @@ import {
   PLAYLIST_FADE_AT, PLAYLIST_FADE_SECONDS, PREFETCH_BEFORE_END, TICK_SLOT, buildOffset, tickOffset,
 } from '../../../src/countdown/audioPlan.js';
 import { createCountdownSound, readPrefs, soundSupported, DEFAULT_PREFS, PREFS_KEY, type Moment, type SoundDeps } from '../../../src/countdown/sound.js';
-import { FIREWORKS_END, prepareBursts, seeded } from '../../../src/countdown/Fireworks.js';
+import { unlockInTap } from '../../../src/countdown/audioUnlock.js';
+import { FIREWORKS_END, MAX_CANVAS_PIXELS, canvasScale, prepareBursts, seeded } from '../../../src/countdown/Fireworks.js';
 import { NOTE_TEXT, Player } from '../../../src/countdown/Player.js';
 import { CountdownExperience } from '../../../src/countdown/CountdownPage.js';
 import { countdownShareText } from '../../../src/countdown/share.js';
@@ -160,8 +161,15 @@ test('fireworks: the same show on every visit, bounded by the screen, drawn only
   const src = code(read('src/countdown/Fireworks.tsx'));
   assert.match(src, /if \(t > FIREWORKS_END\) return;/, 'the loop stops by itself');
   assert.match(src, /cancelAnimationFrame\(frame\)/);
-  assert.match(src, /width \* height > 2_600_000 \? 1 : 1\.5/, 'resolution is capped');
-  assert.match(code(read('src/countdown/CountdownPage.tsx')), /\{igniting && motion && <Fireworks /, 'never with reduced motion');
+  // A pixel budget of one Full-HD screen: phones keep up to 1.5x, a 4K TV draws at half resolution and is scaled up.
+  assert.equal(MAX_CANVAS_PIXELS, 1920 * 1080);
+  assert.equal(canvasScale(390, 844, 3), 1.5);
+  assert.equal(canvasScale(1366, 768, 1), 1);
+  assert.equal(canvasScale(1920, 1080, 1), 1);
+  assert.equal(canvasScale(3840, 2160, 1), 0.5, 'resolution is capped on 4K');
+  assert.ok(canvasScale(1920, 1080, 2) ** 2 * 1920 * 1080 <= MAX_CANVAS_PIXELS + 1, 'and on a sharp Full-HD screen');
+  assert.match(src, /scale = canvasScale\(width, height, window\.devicePixelRatio\);/);
+  assert.match(code(read('src/countdown/CountdownPage.tsx')), /\{igniting && motion && <Suspense fallback=\{null\}><Fireworks /, 'never with reduced motion');
   assert.doesNotMatch(src, /Math\.random|Date\.now/);
 });
 
@@ -257,6 +265,36 @@ test('sound: nothing is created, fetched or played before the tap, and never fro
   assert.equal(sound.getState().started, false);
   assert.equal(sound.getState().playing, false);
   sound.close();
+});
+
+test('sound: the tap unlocks audio itself, and the controller that arrives afterwards takes it over', async () => {
+  // 3.7 final: the controller and player load only after the visitor reaches for "Play music" (soundLoader.ts), so
+  // the tap must unlock audio on its own, before anything is awaited.
+  const world = fakeBrowser();
+  const win = { AudioContext: world.deps.AudioContext, Audio: FakeAudio } as unknown as Window;
+  assert.equal(unlockInTap({} as Window), null, 'nothing where sound is unavailable');
+  const unlocked = unlockInTap(win)!;
+  assert.equal(world.log.contexts, 1);
+  assert.equal(unlocked.elements.length, 3);
+  assert.ok(world.decks().every(d => d.preload === 'none' && d.crossOrigin === 'anonymous' && d.plays.length === 1 && d.plays[0].startsWith('data:audio/wav')), 'three silent plays, nothing fetched');
+  assert.equal(world.log.fetches.length, 0);
+  const sound = createCountdownSound({ ...world.deps, unlocked })!;
+  sound.sync({ stage: 'days', remainingMs: T - at('2026-12-20T20:00:00Z'), serverNow: at('2026-12-20T20:00:00Z') });
+  assert.equal(await sound.start(), true);
+  assert.equal(world.log.contexts, 1, 'the tap’s context is used, no second one');
+  assert.equal(world.decks().length, 3, 'the tap’s elements are used, no new ones');
+  assert.deepEqual(playing(), ['silent-night']);
+  sound.close();
+  // The page loads the sound module on demand and never statically.
+  const page = code(read('src/countdown/CountdownPage.tsx'));
+  assert.doesNotMatch(page, /^import (?!type\b)[^;]*from '\.\/(Player|sound|music|Fireworks)'/m, 'no static import of the sound or the fireworks');
+  assert.match(page, /const Player = lazy\(\(\) => loadSoundRuntime\(\)/);
+  assert.match(page, /const loadFireworks = \(\) => import\('\.\/Fireworks'\);/);
+  const loader = code(read('src/countdown/soundLoader.ts'));
+  assert.match(loader, /runtime \?\?= import\('\.\/Player'\)/);
+  // Inside the tap: unlock first, then wait for the code; the controller starts from the clock's latest moment.
+  assert.match(loader, /const unlocked = unlockInTap\(\);\s*if \(!unlocked\) return;\s*busy\.current = true;\s*setLoading\(true\); setLoadNote\(''\);\s*loadSoundRuntime\(\)\.then/);
+  assert.match(loader, /if \(moment\.current\) controller\.sync\(moment\.current\);[^]*?void controller\.start\(\);/);
 });
 
 test('sound: the tap starts one track (the season’s first), with the next fetched only near the end, then a crossfade', async () => {
@@ -498,6 +536,8 @@ test('player: labelled controls, credits with the licence, the data note; compac
   assert.match(words, /Salamander Grand Piano V3 by Alexander Holm, licensed CC BY 3\.0/);
   assert.match(words, /about 2 to 3 MB each/);
   assert.match(html, /href="https:\/\/creativecommons\.org\/licenses\/by\/3\.0\/" target="_blank" rel="noopener noreferrer"/);
+  // Links in the credits read as links without relying on colour (axe link-in-text-block).
+  assert.match(read('src/countdown/countdown.css'), /\.cd-credits-body a \{[^}]*text-decoration: underline/);
   const locked = renderToStaticMarkup(React.createElement(Player, { sound, state: { ...state, locked: true }, immersive: true }));
   assert.match(locked, /aria-disabled="true"/);
   assert.match(locked, /data-immersive="true"/);
@@ -516,6 +556,9 @@ test('page: the music button is labelled, the celebration hides sharing, and the
   assert.doesNotMatch(css, /animation[^;]*infinite/, 'every animation is finite');
   assert.match(css, /\.cd-fireworks \{/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  // The top bar dims for the final minute but stays readable (axe colour-contrast: .5 measured 3.5:1, .7 is 5.6:1).
+  const dim = Number(css.match(/\.cd-page\[data-focus\] \.cd-topbar \{ opacity: ([\d.]+); \}/)![1]);
+  assert.ok(dim >= 0.7, `top bar opacity ${dim}`);
 });
 
 test('words: Ghana everywhere a visitor reads, while the clock keeps Africa/Accra and GMT', () => {

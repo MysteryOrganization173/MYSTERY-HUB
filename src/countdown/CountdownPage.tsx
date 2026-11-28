@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { ArrowRight, Link2, Maximize2, MessageCircle, Music, RefreshCw, RotateCcw, Share2, X } from 'lucide-react';
+import { Suspense, lazy, memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { ArrowRight, Link2, Loader2, Maximize2, MessageCircle, Music, RefreshCw, RotateCcw, Share2, X } from 'lucide-react';
 import { useCountdownClock, countdownParts, type ClockView } from '../greetings/countdown';
 import { GREETINGS_MARK } from '../greetings/chrome';
 import { analyticsAllowed, trackExperience } from '../greetings/analytics';
@@ -9,10 +9,15 @@ import { Dial, YearMark } from './Dial';
 import { STAGE_ANNOUNCEMENT, isAfter, isCounting, remainingSentence, shownSeconds, stageCopy, stageOf, type Stage } from './stage';
 import { canShareNatively, copyCountdownLink, countdownWhatsappHref, shareCountdown, COUNTDOWN_URL } from './share';
 import { fullscreenAvailable, fullscreenEvents, isFullscreen, keepScreenOn, leaveFullscreen, requestFullscreen } from './immersive';
-import { NOTE_TEXT, Player, useCountdownSound } from './Player';
-import { Fireworks } from './Fireworks';
+import { NOTE_TEXT, loadSoundRuntime, useCountdownSound } from './soundLoader';
 import { CELEBRATION_REDUCED_SECONDS, CELEBRATION_SECONDS } from './audioPlan';
-import type { CountdownSound, PlayerState } from './sound';
+import type { PlayerState } from './sound';
+
+// Loaded only when needed, so the countdown itself stays as light as before: the player after the tap on "Play music",
+// the fireworks from the final minute (or for a replay).
+const Player = lazy(() => loadSoundRuntime().then(m => ({ default: m.Player })));
+const loadFireworks = () => import('./Fireworks');
+const Fireworks = lazy(() => loadFireworks().then(m => ({ default: m.Fireworks })));
 
 /**
  * Mystery Countdown (/countdown): an original, shareable New Year countdown to midnight in Ghana (GMT).
@@ -94,12 +99,14 @@ export function CountdownExperience({ view, retry }: { view: ClockView; retry: (
   useEffect(() => { if (isAfter(stage)) document.title = stage === 'welcome' ? 'Happy New Year 2027 · Afehyia pa! — Mystery Hub' : 'Welcome to a beautiful 2027 — Mystery Hub'; }, [stage]);
 
   // Sound follows the clock: one call each time the shown second changes (or the stage does), never more often.
-  const { sound, state: player } = useCountdownSound();
+  const { supported, sound, state: player, loading, start: startSound, warm, sync: syncSound, celebrate } = useCountdownSound();
   const holding = live && celebration === null && !livePlayed;
-  useEffect(() => { if (celebration) sound?.celebrate(celebration); }, [celebration, sound]);
-  useEffect(() => { sound?.sync({ stage, remainingMs: remaining, serverNow, holding }); }, [sound, stage, seconds, holding, player.started]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (celebration) celebrate(celebration); }, [celebration, celebrate]);
+  useEffect(() => { syncSound({ stage, remainingMs: remaining, serverNow, holding }); }, [syncSound, stage, seconds, holding, player.started]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The fireworks arrive during the final minute, long before midnight needs them.
+  useEffect(() => { if (motion && (stage === 'minute' || stage === 'final')) void loadFireworks().catch(() => undefined); }, [motion, stage]);
 
-  const replay = useCallback(() => setCelebration('replay'), []);
+  const replay = useCallback(() => { void loadFireworks().catch(() => undefined); setCelebration('replay'); }, []);
   const after = isAfter(stage);
   const copy = stageCopy(stage, serverNow);
   // While the first answer is on its way, the page keeps the shape of the most likely view (the days count, with its
@@ -117,10 +124,10 @@ export function CountdownExperience({ view, retry }: { view: ClockView; retry: (
     <main ref={root} className="cd-page" data-stage={stage} data-celebration={celebration ?? undefined} data-focus={focus || undefined} data-immersive={immersive || undefined}
       data-motion={motion ? undefined : 'reduced'} data-player={player.started || undefined}>
       <Sky />
-      {igniting && motion && <Fireworks key={celebratedAt} startedAt={celebratedAt} />}
+      {igniting && motion && <Suspense fallback={null}><Fireworks key={celebratedAt} startedAt={celebratedAt} /></Suspense>}
       {igniting && <span key={`r${celebratedAt}`} className="cd-reveal" aria-hidden="true" />}
       <div className="cd-shell">
-        <TopBar sound={sound} player={player} immersive={immersive} onImmersive={setImmersive} root={root} />
+        <TopBar sound={supported ? { loading, start: startSound, warm } : null} player={player} immersive={immersive} onImmersive={setImmersive} root={root} />
         <header className="cd-head">
           <p className="cd-kicker">{kicker}</p>
           <h1 className={`cd-title${hideTitle ? ' cd-title-quiet' : ''}`} tabIndex={-1}>{igniting || stage === 'welcome' ? 'Welcome, 2027' : copy.title}</h1>
@@ -137,7 +144,7 @@ export function CountdownExperience({ view, retry }: { view: ClockView; retry: (
 
         {/* The live celebration has the screen to itself; a replay keeps its button (and the keyboard focus on it). */}
         {!immersive && celebration !== 'live' && <Actions stage={stage} replay={after ? replay : null} playing={celebration !== null} />}
-        {sound && player.started && <Player sound={sound} state={player} immersive={immersive} />}
+        {sound && player.started && <Suspense fallback={null}><Player sound={sound} state={player} immersive={immersive} /></Suspense>}
         <p className="cd-sr" aria-live="polite">{announcement}</p>
       </div>
     </main>
@@ -246,7 +253,8 @@ const Actions = memo(function Actions({ stage, replay, playing }: { stage: Stage
 
 /* ───────────────────────── Top bar: identity, sound and the immersive view ───────────────────────── */
 
-function TopBar({ sound, player, immersive, onImmersive, root }: { sound: CountdownSound | null; player: PlayerState; immersive: boolean; onImmersive: (on: boolean) => void; root: RefObject<HTMLElement | null> }) {
+type SoundButton = { loading: boolean; start: () => void; warm: () => void };
+function TopBar({ sound, player, immersive, onImmersive, root }: { sound: SoundButton | null; player: PlayerState; immersive: boolean; onImmersive: (on: boolean) => void; root: RefObject<HTMLElement | null> }) {
   const enterButton = useRef<HTMLButtonElement>(null), exitButton = useRef<HTMLButtonElement>(null);
   const wentFullscreen = useRef(false), active = useRef(false), wake = useRef<Awaited<ReturnType<typeof keepScreenOn>>>(null);
   const [canFullscreen, setCanFullscreen] = useState(false);
@@ -301,8 +309,9 @@ function TopBar({ sound, player, immersive, onImmersive, root }: { sound: Countd
       <div className="cd-tools">
         {/* Sound starts only from this tap (never by itself, never from a shared link). Then the player takes over. */}
         {sound && !player.started && (
-          <button type="button" className="cd-tool is-music" onClick={() => void sound.start()} title="Piano music and countdown sounds">
-            <Music className="cd-icon" aria-hidden="true" />
+          <button type="button" className="cd-tool is-music" onClick={sound.start} onPointerEnter={sound.warm} onPointerDown={sound.warm} onFocus={sound.warm}
+            aria-busy={sound.loading || undefined} title="Piano music and countdown sounds">
+            {sound.loading ? <Loader2 className="cd-icon cd-spin" aria-hidden="true" /> : <Music className="cd-icon" aria-hidden="true" />}
             <span className="cd-tool-label">Play music</span>
           </button>
         )}

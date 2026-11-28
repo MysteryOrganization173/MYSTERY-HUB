@@ -7,12 +7,20 @@ import { FIREWORKS, type Burst } from './audioPlan';
  *
  * Every particle's position is worked out from the time since its burst (not stepped frame by frame), so the show looks
  * the same on a slow phone and a fast TV, and a dropped frame never makes it run late. Cost is bounded: particles scale
- * with the screen's area up to a cap, the canvas resolution is capped (lower on very large screens), and the loop stops
+ * with the screen's area up to a cap, the canvas has a pixel budget (lower resolution on very large screens), and the loop stops
  * by itself when the last spark fades. Gentle twinkle only: nothing flashes.
  */
 const PALETTE = ['#fff6dc', '#f6e3b0', '#e3c27a', '#f1d38f', '#c9cde0', '#ffe9c2'];
 const SHELL_RISE = 0.6;
 const LIFE = 2.4;
+/**
+ * The canvas never holds more pixels than a Full-HD screen. On a 4K screen a full-resolution canvas made the page's
+ * main thread about three times busier during the show (lab, headless Chromium); sparks and glow are soft, so a 4K TV
+ * draws them at half resolution and the browser scales the canvas up. Phones keep up to 1.5x.
+ */
+export const MAX_CANVAS_PIXELS = 1920 * 1080;
+export const canvasScale = (width: number, height: number, ratio: number) =>
+  Math.min(ratio || 1, 1.5, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, width * height)));
 export const FIREWORKS_END = Math.max(...FIREWORKS.map(b => b.at)) + LIFE + 0.2;
 
 interface Particle { angle: number; speed: number; life: number; color: string; width: number; phase: number }
@@ -49,8 +57,8 @@ export const Fireworks = memo(function Fireworks({ startedAt }: { startedAt: num
     let width = 0, height = 0, scale = 1, bursts: Prepared[] = [];
     const resize = () => {
       width = window.innerWidth; height = window.innerHeight;
-      // Sharp enough, never costly: at most 1.5× on ordinary screens, 1× on very large ones (TVs, 4K).
-      scale = Math.min(window.devicePixelRatio || 1, width * height > 2_600_000 ? 1 : 1.5);
+      // Sharp enough, never costly: at most 1.5x, and within the pixel budget on large screens (TVs, 4K).
+      scale = canvasScale(width, height, window.devicePixelRatio);
       canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
       bursts = prepareBursts(width * height);
     };
@@ -80,11 +88,12 @@ export const Fireworks = memo(function Fireworks({ startedAt }: { startedAt: num
           g.globalAlpha = 0.22; g.fillRect(x0 - 0.7 * weight, y, 1.4 * weight, Math.min(48 * weight, height * 0.06));
           continue;
         }
-        // The bloom: a soft glow that fades in half a second.
+        // The bloom: a soft glow that fades in half a second. Only its own circle is filled (beyond it the glow is clear).
         if (since < 0.5) {
-          const glow = g.createRadialGradient(x0, y0, 0, x0, y0, reach * 0.42 * b.size);
+          const r = reach * 0.42 * b.size;
+          const glow = g.createRadialGradient(x0, y0, 0, x0, y0, r);
           glow.addColorStop(0, `rgba(246,227,176,${0.34 * (1 - since / 0.5)})`); glow.addColorStop(1, 'rgba(246,227,176,0)');
-          g.globalAlpha = 1; g.fillStyle = glow; g.fillRect(x0 - reach, y0 - reach, reach * 2, reach * 2);
+          g.globalAlpha = 1; g.fillStyle = glow; g.fillRect(x0 - r, y0 - r, r * 2, r * 2);
         }
         const drag = 2.2, gravity = reach * 0.42;
         for (const p of b.particles) {

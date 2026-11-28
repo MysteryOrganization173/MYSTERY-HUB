@@ -606,7 +606,7 @@ test('page: accessible structure; announcements once per stage (source pins; spo
   assert.match(page, /if \(was === stage \|\| !\(isCounting\(was\) \|\| was === 'confirming'\)\) return;/);
   assert.match(page, /if \(words && \(stage !== 'welcome' \|\| live\)\) setAnnouncement\(words\);/);
   // 3.7 final: sound starts from one labelled button; the player (Player.tsx) then carries the controls.
-  assert.match(page, /onClick=\{\(\) => void sound\.start\(\)\}/);
+  assert.match(page, /className="cd-tool is-music" onClick=\{sound\.start\}/);
 });
 
 /* ───────────────────────── Sharing, sound and the immersive view ───────────────────────── */
@@ -635,11 +635,15 @@ test('sound: off until tapped; quiet when unsupported; nothing created or fetche
   assert.equal(createCountdownSound(null), null);
   const src = code(read('src/countdown/sound.ts'));
   assert.doesNotMatch(src, /autoplay|\.autoplay\s*=/, 'never plays by itself');
-  assert.match(src, /el\.preload = 'none';/, 'the audio elements fetch nothing until a track is chosen');
+  assert.match(code(read('src/countdown/audioUnlock.ts')), /el\.preload = 'none';/, 'the audio elements fetch nothing until a track is chosen');
+  assert.match(src, /const el = prepareElement\(given \?\? deps\.createAudio\(\)\);/);
   const page = code(read('src/countdown/CountdownPage.tsx'));
-  assert.match(page, /\{sound && player\.started && <Player /, 'the player appears only after the tap');
-  assert.equal((page.match(/sound\.start\(\)/g) || []).length, 1, 'started in one place only');
-  assert.match(page, /onClick=\{\(\) => void sound\.start\(\)\}/, 'and that place is the button');
+  assert.match(page, /\{sound && player\.started && <Suspense fallback=\{null\}><Player /, 'the player appears only after the tap');
+  assert.equal((page.match(/startSound/g) || []).length, 2, 'started in one place only');
+  assert.match(page, /onClick=\{sound\.start\}/, 'and that place is the button');
+  // The controller's start is called only from the loader's start (soundLoader.ts), which the button calls.
+  const loader = code(read('src/countdown/soundLoader.ts'));
+  assert.equal((loader.match(/\.start\(\)/g) || []).length, 2, 'an existing controller, or the one that just arrived');
 });
 
 test('immersive: unsupported or refused full screen changes nothing; the wake lock is optional', async () => {
@@ -708,13 +712,16 @@ test('route: /countdown is its own small surface and never downloads the commerc
   // runs the script for every path).
   assert.match(read('src/utils/startupHints.ts'), /countdown: \/\^\\\/countdown\\\/\?\$\/i,/);
   if (existsSync('dist/index.html')) assert.match(read('dist/index.html'), /\|\|\/\^\\\/countdown\\\/\?\$\/i\.test\(p\)\|\|/);
-  // The page's whole static import graph stays clear of the app, accounts, checkout and Paystack.
+  // The page's whole import graph (including what it loads on demand) stays clear of the app, accounts, checkout and Paystack.
   const seen = new Set<string>(), queue = ['src/countdown/CountdownPage.tsx'];
   while (queue.length) {
     const file = queue.pop()!;
     if (seen.has(file)) continue;
     seen.add(file);
-    for (const [, spec] of code(read(file)).matchAll(/^\s*import\s+(?!type\b)[^'"]*?from\s+'(\.[^']+)'/gm)) {
+    // Static imports and the on-demand ones (the player and the fireworks) alike.
+    const source = code(read(file));
+    const specs = [...source.matchAll(/^\s*(?:import|export)\s+(?!type\b)[^'"]*?from\s+'(\.[^']+)'/gm), ...source.matchAll(/import\('(\.[^']+)'\)/g)];
+    for (const [, spec] of specs) {
       const base = path.join(path.dirname(file), spec).replace(/\.js$/, '');
       const hit = ['.ts', '.tsx', '/index.ts', '/index.tsx', ''].map(ext => base + ext).find(f => existsSync(f) && statSync(f).isFile());
       if (hit && /\.(ts|tsx)$/.test(hit)) queue.push(hit);

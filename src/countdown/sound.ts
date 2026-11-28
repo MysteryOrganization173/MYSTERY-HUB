@@ -21,8 +21,11 @@ import {
   type AudioFormat, type Season,
 } from './music';
 import type { Stage } from './stage';
+import { DECKS, SILENCE, audioConstructor, prepareElement, soundSupported, type AudioCtor, type UnlockedAudio } from './audioUnlock';
 
-export type SoundNote = '' | 'blocked' | 'lost' | 'music-failed' | 'cues-failed';
+export { soundSupported };
+
+export type SoundNote = '' | 'blocked' | 'lost' | 'music-failed' | 'cues-failed' | 'load-failed';
 export type Segment = 'idle' | 'playlist' | 'fade' | 'build' | 'midnight';
 
 export interface PlayerState {
@@ -78,7 +81,6 @@ export interface CountdownSound {
 
 /* ───────────────────────── The browser, injectable for tests ───────────────────────── */
 
-type AudioCtor = typeof AudioContext;
 export interface SoundDeps {
   AudioContext: AudioCtor;
   createAudio: () => HTMLAudioElement;
@@ -91,12 +93,9 @@ export interface SoundDeps {
   setTimer: (run: () => void, ms: number) => unknown;
   clearTimer: (timer: unknown) => void;
   base?: string;
+  /** The context and elements the tap already unlocked (audioUnlock.ts), taken over instead of creating new ones. */
+  unlocked?: UnlockedAudio | null;
 }
-
-type AudioWindow = Window & { AudioContext?: AudioCtor; webkitAudioContext?: AudioCtor };
-const audioConstructor = (win: Window | undefined) => win ? ((win as AudioWindow).AudioContext || (win as AudioWindow).webkitAudioContext || null) : null;
-export const soundSupported = (win: Window | undefined = typeof window === 'undefined' ? undefined : window) =>
-  audioConstructor(win) !== null && typeof (win as Window & { Audio?: unknown }).Audio === 'function';
 
 export function browserDeps(win: Window = window): SoundDeps | null {
   const Ctor = audioConstructor(win);
@@ -131,8 +130,6 @@ export function readPrefs(storage: SoundDeps['storage']): SoundPrefs {
   } catch { return { ...DEFAULT_PREFS }; }
 }
 
-/** A tiny silent clip: played on each deck within the first tap, so phones let the decks play later without one. */
-const SILENCE = 'data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
 const BUILD_ID = CUES.build.id, MIDNIGHT_ID = CUES.midnightMusic.id;
 /** Track failures in a row before the music gives up for this visit (countdown sounds carry on). */
 const MAX_FAILURES = 3;
@@ -198,7 +195,7 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
   /* ── the audio graph, created on the first tap ── */
   function ensureGraph(): AudioContext {
     if (ctx) return ctx;
-    const c = new deps.AudioContext();
+    const c = deps.unlocked?.context ?? new deps.AudioContext();
     const m = c.createGain(), mb = c.createGain(), fb = c.createGain();
     m.gain.value = volume * volume;
     fb.gain.value = effects ? 1 : 0;
@@ -208,14 +205,12 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
     else m.connect(c.destination);
     mb.connect(m); fb.connect(m);
     ctx = c; master = m; fxBus = fb;
-    decks = [0, 1, 2].map(() => makeDeck(c, mb));
+    decks = Array.from({ length: DECKS }, (_, i) => makeDeck(c, mb, deps.unlocked?.elements[i]));
     format = pickFormat(type => decks[0].el.canPlayType(type));
     return c;
   }
-  function makeDeck(c: AudioContext, out: AudioNode): Deck {
-    const el = deps.createAudio();
-    el.preload = 'none';
-    el.crossOrigin = 'anonymous';
+  function makeDeck(c: AudioContext, out: AudioNode, given?: HTMLAudioElement): Deck {
+    const el = prepareElement(given ?? deps.createAudio());
     const gain = c.createGain();
     try { c.createMediaElementSource(el).connect(gain); } catch { /* an element can join a graph only once */ }
     gain.connect(out);

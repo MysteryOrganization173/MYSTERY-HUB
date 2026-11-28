@@ -7,7 +7,13 @@
  * real time override exists anywhere.
  *
  *   node scripts/reviewCountdownFinal.cjs shots [filter]   responsive screenshots: every required size and state
+ *   node scripts/reviewCountdownFinal.cjs immersive [filter]   the same in the full-screen view
  *   node scripts/reviewCountdownFinal.cjs record           audio-visual recordings with the page's real audio
+ *   node scripts/reviewCountdownFinal.cjs cost [filter]    main-thread cost of the final seconds and the fireworks, sound
+ *                                                          off and on, this build against the main build
+ *
+ *   COUNTDOWN_REVIEW_MAIN_URL  the main build for `cost` (default http://localhost:4174, must be loopback)
+ *   COUNTDOWN_REVIEW_RUNS      runs per case for `cost` (default 3); the median is reported
  *
  *   COUNTDOWN_REVIEW_BASE_URL  default http://localhost:4173 (must be loopback)
  *   COUNTDOWN_REVIEW_OUT       output folder (default /tmp/countdown-final-review)
@@ -63,7 +69,9 @@ const AUDIO_TAP = () => {
   };
 };
 
-async function open(browser, { serverAt, width, height, ua, clock = true, reduced = false, scale = 1, init }) {
+// Phones and tablets are captured at 2x so they look sharp to a person; larger screens at 1x.
+const shotScale = width => (width <= 1024 ? 2 : 1);
+async function open(browser, { serverAt, width, height, ua, clock = true, reduced = false, scale = 1, init, base = BASE }) {
   const context = await browser.newContext({ viewport: { width, height }, userAgent: ua || (width >= 1000 ? DESKTOP : ANDROID), deviceScaleFactor: scale, reducedMotion: reduced ? 'reduce' : 'no-preference', isMobile: width < 1000 && !ua, hasTouch: width < 1000 });
   const page = await context.newPage();
   const state = { errors: [], requests: [] };
@@ -81,7 +89,7 @@ async function open(browser, { serverAt, width, height, ua, clock = true, reduce
   if (MARK) await page.route('https://res.cloudinary.com/**', r => r.fulfill({ status: 200, contentType: 'image/png', body: fs.readFileSync(MARK) }));
   await page.route('**/api/analytics/**', r => r.fulfill({ status: 204, body: '' }));
   await page.route('**/api/experiences/events', r => r.fulfill({ status: 503, contentType: 'application/json', body: '{}' }));
-  await page.goto(BASE + '/countdown', { waitUntil: 'domcontentloaded' });
+  await page.goto(base + '/countdown', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.cd-page', { timeout: 15_000 });
   return { page, context, state };
 }
@@ -100,7 +108,7 @@ async function shots(filter) {
   for (const [label, width, height] of SIZES) {
     if (filter && !new RegExp(filter).test(label)) continue;
     for (const [name, serverAt] of STATES) {
-      const { page, context, state } = await open(browser, { serverAt, width, height });
+      const { page, context, state } = await open(browser, { serverAt, width, height, scale: shotScale(width) });
       const want = name === 'celebration' ? 'welcome' : name;
       await page.waitForSelector(`.cd-page[data-stage="${want}"]`, { timeout: 10_000 }).catch(() => undefined);
       if (name === 'celebration') { for (let i = 0; i < 14; i++) await page.clock.runFor(400); }
@@ -113,7 +121,7 @@ async function shots(filter) {
       await context.close();
     }
     // The player, started (sound needs a real tap; the clock is real here so audio can flow).
-    const { page, context } = await open(browser, { serverAt: T - 3 * DAY, width, height, clock: false });
+    const { page, context } = await open(browser, { serverAt: T - 3 * DAY, width, height, clock: false, scale: shotScale(width) });
     await page.waitForSelector('.cd-page[data-stage="days"]');
     await page.getByRole('button', { name: 'Play music' }).click();
     await page.waitForSelector('.cd-player', { timeout: 5_000 });
@@ -128,6 +136,32 @@ async function shots(filter) {
     await context.close();
   }
   fs.writeFileSync(path.join(OUT, 'shots.json'), JSON.stringify(report, null, 2));
+  await browser.close();
+}
+
+/** The immersive (full-screen) view: entered with its own button, then the same states. */
+async function immersive(filter) {
+  const browser = await chromium.launch();
+  const report = [];
+  for (const [label, width, height] of SIZES) {
+    if (filter && !new RegExp(filter).test(label)) continue;
+    for (const [name, serverAt] of STATES.filter(([n]) => ['days', 'minute', 'final', 'celebration', 'welcome'].includes(n))) {
+      const { page, context, state } = await open(browser, { serverAt, width, height, scale: shotScale(width) });
+      const want = name === 'celebration' ? 'final' : name;
+      await page.waitForSelector(`.cd-page[data-stage="${want}"]`, { timeout: 10_000 }).catch(() => undefined);
+      await page.getByRole('button', { name: 'Full screen' }).click();
+      await page.waitForSelector('.cd-page[data-immersive="true"]', { timeout: 5_000 });
+      if (name === 'celebration') { for (let i = 0; i < 14; i++) await page.clock.runFor(400); }
+      await page.evaluate(() => document.fonts.ready);
+      await sleep(name === 'celebration' ? 300 : 700);
+      const m = await measure(page);
+      await page.screenshot({ path: path.join(OUT, `${label}-${width}x${height}-immersive-${name}.png`) });
+      report.push({ label, width, height, state: `immersive-${name}`, ...m, errors: state.errors.length });
+      console.log(`${label} ${width}x${height} immersive ${name}: overflow ${m.wide ? 'YES' : 'no'}, scrolls ${m.scrolls ? 'yes' : 'no'}${state.errors.length ? ' ERRORS ' + state.errors.join(' | ') : ''}`);
+      await context.close();
+    }
+  }
+  fs.writeFileSync(path.join(OUT, 'immersive.json'), JSON.stringify(report, null, 2));
   await browser.close();
 }
 
@@ -154,6 +188,8 @@ async function record(browser, { name, width, height, from, seconds, start = tru
     await sleep(800);
     await page.getByRole('button', { name: 'Play music' }).click();
     if (effectsOnly) { await sleep(600); await page.getByRole('button', { name: 'Pause music' }).click(); }
+    // The sound code arrives with the tap, so the page's audio graph (and the tap on it) may take a moment.
+    await page.waitForFunction(() => (window.__taps || []).length > 0, null, { timeout: 10_000 });
     audioStart = await page.evaluate(() => new Promise((resolve, reject) => {
       const tap = (window.__taps || [])[0];
       if (!tap) return reject(new Error('no audio tap'));
@@ -195,9 +231,83 @@ async function record(browser, { name, width, height, from, seconds, start = tru
   return info;
 }
 
+/**
+ * Main-thread cost while the page runs in real time: script, style/layout and total task time from the DevTools
+ * metrics, frames from requestAnimationFrame, and the JavaScript heap. Lab numbers on this machine only (headless
+ * Chromium, software rendering); they compare builds and settings, they are not a visitor's experience.
+ */
+async function costRun(browser, { base, width, height, throttle, serverAt, tapAfter, warm, seconds, sound, label }) {
+  // COUNTDOWN_REVIEW_NO_FIREWORKS=1 (diagnosis only) leaves the fireworks canvas without a context, so it never draws.
+  const init = process.env.COUNTDOWN_REVIEW_NO_FIREWORKS ? () => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (...a) { return this.classList.contains('cd-fireworks') ? null : get.apply(this, a); }; } : undefined;
+  const { page, context, state } = await open(browser, { serverAt, width, height, clock: false, base, init });
+  const cdp = await context.newCDPSession(page);
+  if (throttle > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
+  await page.waitForSelector('.cd-dial', { timeout: 15_000 });
+  const audio = { requests: 0, bytes: 0 };
+  page.on('response', async r => { if (/countdown-audio/.test(r.url())) { audio.requests += 1; const len = Number(r.headers()['content-length'] || 0); audio.bytes += len; } });
+  await sleep(tapAfter);
+  if (sound) {
+    const button = page.getByRole('button', { name: /^(Play music|Sound off)$/ });
+    await button.click();
+  }
+  await sleep(warm);
+  await cdp.send('Performance.enable');
+  const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
+  const a = await metrics();
+  await page.evaluate(() => { window.__frames = []; const tick = t => { window.__frames.push(t); window.__raf = requestAnimationFrame(tick); }; window.__raf = requestAnimationFrame(tick); });
+  await sleep(seconds * 1000);
+  const frames = await page.evaluate(() => { cancelAnimationFrame(window.__raf); return window.__frames; });
+  const b = await metrics();
+  const gaps = frames.slice(1).map((t, i) => t - frames[i]).sort((x, y) => x - y);
+  const pct = q => gaps.length ? +gaps[Math.min(gaps.length - 1, Math.floor(q * gaps.length))].toFixed(1) : null;
+  const span = (b.Timestamp - a.Timestamp) || seconds;
+  const out = {
+    label, width, height, throttle, sound, seconds: +span.toFixed(1),
+    busyPct: +(100 * (b.TaskDuration - a.TaskDuration) / span).toFixed(1),
+    scriptPct: +(100 * (b.ScriptDuration - a.ScriptDuration) / span).toFixed(1),
+    layoutStylePct: +(100 * ((b.LayoutDuration - a.LayoutDuration) + (b.RecalcStyleDuration - a.RecalcStyleDuration)) / span).toFixed(1),
+    fps: +(frames.length / span).toFixed(1), frameP95: pct(0.95), longFrames: gaps.filter(g => g > 50).length,
+    heapMB: +(b.JSHeapUsedSize / 1048576).toFixed(1), audioRequests: audio.requests, audioMB: +(audio.bytes / 1048576).toFixed(2),
+    errors: state.errors.length,
+  };
+  await context.close();
+  return out;
+}
+
+async function cost(filter) {
+  const MAIN = (process.env.COUNTDOWN_REVIEW_MAIN_URL || 'http://localhost:4174').replace(/\/$/, '');
+  if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(MAIN)) throw new Error('Refusing a non-loopback server.');
+  const runs = Number(process.env.COUNTDOWN_REVIEW_RUNS || 3);
+  const browser = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] });
+  // Midnight: load at T-20 s, the sound tapped (or not) at once, measured from T-12 s to T+20 s: the last ten
+  // seconds, midnight and the fireworks. Days: an ordinary evening three days out, music playing or not.
+  const cases = [];
+  for (const [size, width, height, throttle] of [['phone', 390, 844, 4], ['tv-fhd', 1920, 1080, 1], ['tv-4k', 3840, 2160, 1]]) {
+    for (const [build, base] of [['main', MAIN], ['branch', BASE]]) {
+      for (const sound of [false, true]) cases.push({ label: `midnight ${size} ${build} sound-${sound ? 'on' : 'off'}`, base, width, height, throttle, serverAt: T - 20 * SEC, tapAfter: 600, warm: 7_400, seconds: 32, sound });
+    }
+  }
+  for (const [build, base] of [['main', MAIN], ['branch', BASE]]) {
+    for (const sound of [false, true]) cases.push({ label: `days phone ${build} sound-${sound ? 'on' : 'off'}`, base, width: 390, height: 844, throttle: 4, serverAt: T - 3 * DAY, tapAfter: 600, warm: 4_000, seconds: 20, sound });
+  }
+  const results = [];
+  for (const c of cases.filter(x => !filter || new RegExp(filter).test(x.label))) {
+    const all = [];
+    for (let i = 0; i < runs; i++) all.push(await costRun(browser, c));
+    const med = k => { const v = all.map(r => r[k]).filter(x => x !== null).sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : null; };
+    const row = { ...all[0], ...Object.fromEntries(['busyPct', 'scriptPct', 'layoutStylePct', 'fps', 'frameP95', 'longFrames', 'heapMB', 'audioRequests', 'audioMB', 'errors'].map(k => [k, med(k)])), runs };
+    results.push(row);
+    console.log(JSON.stringify(row));
+  }
+  fs.writeFileSync(path.join(OUT, 'cost.json'), JSON.stringify(results, null, 2));
+  await browser.close();
+}
+
 (async () => {
   const [mode, filter] = process.argv.slice(2);
+  if (mode === 'cost') return cost(filter);
   if (mode === 'shots') return shots(filter);
+  if (mode === 'immersive') return immersive(filter);
   if (mode === 'record') {
     const browser = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] });
     const plan = [

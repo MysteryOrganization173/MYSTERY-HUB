@@ -361,8 +361,12 @@ async function shot(page, name) { await page.evaluate(() => document.fonts.ready
     ok(!(await page.$('.cd-player')), 'no player before the tap');
     await page.clock.runFor(3_000);
     ok(!state.requests.some(u => /countdown-audio/.test(u)), 'no audio before the tap');
+    // The player and its controller are their own download, fetched only when the visitor reaches for the button.
+    ok(!state.requests.some(u => /\/assets\/Player-[\w-]+\.js/.test(u)), 'no sound code before the tap');
+    ok(state.requests.some(u => /\/assets\/Fireworks-[\w-]+\.js/.test(u)), 'the fireworks fetched in the final minute');
     await page.getByRole('button', { name: 'Play music' }).click();
     await page.waitForSelector('.cd-player');
+    ok(state.requests.some(u => /\/assets\/Player-[\w-]+\.js/.test(u)), 'the sound code arrives with the tap');
     await page.clock.runFor(35_000);
     const audio = state.requests.filter(u => /countdown-audio/.test(u));
     ok(audio.some(u => /final-minute\./.test(u)), 'the final-minute build');

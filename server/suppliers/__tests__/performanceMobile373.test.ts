@@ -330,21 +330,23 @@ test('welcome offer: asked once the server catalogue is on the page, so the noti
 const MIN = 60_000;
 test('countdown: the seconds light turns on its own layer (the compositor moves it), and the ring only eases in the last minute', () => {
   const html = renderToStaticMarkup(React.createElement(Dial, { stage: 'hour', remainingMs: 15 * MIN + 20_000, celebrating: false, motion: true, children: null }));
-  const layer = html.match(/<svg[^>]*class="cd-second-layer"[^>]*>/);
-  assert.ok(layer, 'a separate svg for the seconds light');
+  // 3.7 final: the layer is a slim arm (a span) from the centre to the ring instead of a whole rotated svg square,
+  // so it never reaches past the dial on narrow phones. Still its own compositor layer, turned the same way.
+  const layer = html.match(/<span[^>]*class="cd-second-arm"[^>]*>/);
+  assert.ok(layer, 'a separate layer for the seconds light');
   assert.match(layer[0], /style="transform:rotate\(-?\d+(\.\d+)?deg\)"/);
   assert.match(layer[0], /aria-hidden="true"/);
-  assert.equal((html.match(/class="cd-second-layer"/g) || []).length, 1);
+  assert.equal((html.match(/class="cd-second-arm"/g) || []).length, 1);
   // A second later the light's layer turns and the ring shortens (one step, no easing outside the last minute); nothing
   // else in the drawing changes.
   const later = renderToStaticMarkup(React.createElement(Dial, { stage: 'hour', remainingMs: 15 * MIN + 19_000, celebrating: false, motion: true, children: null }));
-  const main = (markup: string) => markup.slice(0, markup.indexOf('<svg class="cd-second-layer"')).replace(/stroke-dashoffset="[^"]*"/, '');
+  const main = (markup: string) => markup.slice(0, markup.indexOf('<span class="cd-second-arm"')).replace(/stroke-dashoffset="[^"]*"/, '');
   assert.equal(main(later), main(html));
-  assert.notEqual(later.match(/<svg[^>]*class="cd-second-layer"[^>]*>/)![0], layer[0]);
+  assert.notEqual(later.match(/<span[^>]*class="cd-second-arm"[^>]*>/)![0], layer[0]);
   const settled = renderToStaticMarkup(React.createElement(Dial, { stage: 'welcome', remainingMs: 0, celebrating: false, motion: true, children: null }));
-  assert.doesNotMatch(settled, /cd-second-layer/, 'no seconds light once the moment has come');
+  assert.doesNotMatch(settled, /cd-second-arm/, 'no seconds light once the moment has come');
   const css = read('src/countdown/countdown.css');
-  assert.match(css, /\.cd-second-layer \{[^}]*transition: transform \.5s var\(--cd-ease\);[^}]*will-change: transform;/);
+  assert.match(css, /\.cd-second-arm \{[^}]*transition: transform \.5s var\(--cd-ease\);[^}]*will-change: transform;/);
   assert.doesNotMatch(css.match(/\.cd-ring-lit \{[^}]*\}/)![0], /transition/, 'the ring does not repaint for a second each second');
   assert.match(css, /\.cd-page\[data-stage="minute"\] \.cd-ring-lit \{[^}]*transition: stroke-dashoffset \.95s linear;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.cd-page \*, \.cd-page \*::before, \.cd-page \*::after \{ animation: none !important; transition: none !important; \}/);

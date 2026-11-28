@@ -160,6 +160,7 @@ A test checks that the manifest agrees with the player's own list.
 
 - **Not in the JavaScript.** The recordings are separate files under `/countdown-audio/v1/`, versioned so a file never changes once published.
 - **Nothing before the tap.** Before the tap, no audio element, audio context or audio file exists.
+- **The sound code is its own download, too.** The player, the controller and the music list (about 7.8 KB compressed) load only when the visitor reaches for **Play music** (hover, keyboard focus or the press itself), so the countdown's own code is the same size as before it had music. The tap unlocks audio straight away (`audioUnlock.ts`), so phones accept it even while the code is still arriving; the music then starts from wherever the clock is.
 - **One track at a time.** After the tap:
   - the current track loads;
   - the next one is fetched 30 seconds before the current one ends (never with Data Saver on, when it simply loads as it starts);
@@ -227,7 +228,8 @@ There is no clipping anywhere.
 - **How the fireworks stay light:**
   - The positions are worked out from time rather than stepped frame by frame, so a slow device never falls behind.
   - The particle count scales with the screen up to a cap.
-  - Canvas resolution is capped at 1.5×, and 1× on very large screens.
+  - The canvas has a pixel budget of one Full-HD screen (up to 1.5× on phones). A 4K screen draws the sparks at half resolution and the browser scales them up; at full 4K resolution the show made the page's main thread about three times busier in the lab.
+  - The fireworks code (1.5 KB compressed) loads during the final minute, or when **Replay midnight** is pressed, never with the page.
   - The random generator is seeded, so every visit and every recording draws the same show.
   - Nothing flashes.
 - **After:** a calm Welcome 2027 with the lit dial, warm wishes, New Year sharing, **Replay midnight** (labelled "Replay · not live"), the way home, and Ode to Joy.
@@ -322,7 +324,42 @@ Founder review files are in the project files under `countdown-final/`:
   - `video/midnight-tv-1920x1080.mp4` (T−75 to T+43: the final minute, the ten seconds, midnight, the whole celebration and the settled Welcome)
   - `video/final-ten-effects-only-390x844.mp4` (music paused, countdown sounds on)
   - They were recorded from a local production build in headless Chromium, with a controlled server clock. The audio is the page's own output, captured beside the speakers inside the browser.
-- **E. Responsive screenshots:** `screens/`, 13 sizes × 8 states plus the player. A comparison sheet is in `screens/sheet-*.png`.
+- **E. Responsive screenshots:** `screens/`, 13 sizes × 8 states plus the open player, and the full-screen view at phone, laptop, Full-HD and 4K sizes. Phones and tablets are captured at 2×.
+  - **No horizontal overflow at any size or state.**
+  - The 1366 × 768 laptop, every landscape size and every TV fit without scrolling in all states.
+  - The final minute, the final ten seconds and the celebration fit on one screen at all 13 sizes.
+  - On phones and the portrait tablet, the calm states (weeks before, the eve, the final hour, Welcome) scroll down to the sharing buttons and fine print. The title, dial and time are on the first screen.
+
+The audition page (a private link in the founder's thread) gathers A to E in one place: the eleven tracks with "Play all in order", the three moments, the three recordings and the screenshots by state and size. The screenshots in `screens/` are WebP copies (at most 1,920 px wide).
+
+The recordings are real time. The phone recordings captured 43 to 50 frames a second; the Full-HD one about 17, because the build machine has no graphics chip, so its motion is less smooth than the page's.
+
+**F. Performance (lab, `lab/`).** Same method as 3.7.3 (`scripts/reviewPerformance373.cjs`: 390 px phone, 4× CPU slowdown, 1.6 Mbit/s, 150 ms round trip, cold cache, median of 5), this build against the live `main` build, back to back, twice.
+
+| /countdown loading | Live (`3bee064`) | This build |
+|---|---|---|
+| Largest contentful paint (two rounds) | 1,732 / 1,640 ms | 1,680 / 1,708 ms |
+| First contentful paint | 1,500 / 1,408 ms | 1,464 / 1,472 ms |
+| JavaScript | 88.7 KB, 16 files | 88.7 KB, 16 files |
+| CSS | 32.9 KB | 34.9 KB |
+| Layout shift (CLS) | 0.007 | 0.032 |
+
+- **Loading is level with live.** An earlier version of this build was about 150 ms slower, because the player and fireworks loaded with the page. They now load on demand (sections 6 and 8), and the countdown's own code is back to its live size.
+- **Layout shift** is still inside the "good" limit of 0.1. It comes from the phone's opening sentence rewrapping from three lines to two when the web font arrives.
+- **Other pages** (home, Greetings) don't load any countdown code and measured the same as live.
+
+**Running cost, sound off and on** (`node scripts/reviewCountdownFinal.cjs cost`, median of 3). It covers the page's main-thread time and its frames while it runs in real time:
+
+| Moment | Screen | Live, sound off / on | This build, sound off / on |
+|---|---|---|---|
+| An ordinary evening (20 s) | Phone, 4× CPU | 9.5% / 8.9% busy, 60 fps | 5.8% / 6.9% busy, 60 fps |
+| T−12 s to T+20 s (ten seconds, midnight, fireworks) | Phone, 4× CPU | 11.3% / 11.9% busy, 60 fps | 23.5% / 24.7% busy, 59 fps |
+| The same | Full HD | 2.0% / 2.1% busy, 47 fps | 9.6% / 8.6% busy, 36 / 33 fps |
+| The same | 4K | 1.2% / 1.2% busy, 36 fps | 3.3% / 3.4% busy, 13 fps |
+
+- **Phones** keep 60 frames a second through midnight. The extra main-thread time is the fireworks being drawn; live had no fireworks.
+- **Large screens in this lab** are limited by the machine, not the page's code. There is no graphics chip, so the browser composites the full-screen fireworks layer in software. With the fireworks left out, the 4K screen ran at 34 fps, like live. Capping the canvas at Full-HD resolution cut the 4K main-thread time about threefold, from 9.8% to 3.3%. Real TVs and computers composite on a graphics chip, **but none was available to confirm this.**
+- **Sound** adds little main-thread time, because decoding and mixing run off the main thread. With music on, the page fetched one track (1.7 MB) on an ordinary evening, and the four final-hour files (1.7 MB) around midnight. The memory used by the page's scripts stayed between 4 and 5.5 MB in every case.
 
 **These are browser emulation only.** No physical phone, tablet or television was used. The brand mark in the screenshots is a local copy, because the sandbox cannot reach Cloudinary.
 
@@ -347,7 +384,8 @@ Founder review files are in the project files under `countdown-final/`:
 ## 15. Approval and release
 
 - Founder creative approval: **pending.**
-- Tests, review, PR, CI, merge and deployment: after approval.
+- **Before approval (done):** type check and build are clean. All 3,834 tests in the suite ran, with 3,771 passing and 62 skipped. The one failure was a stale 3.7.3 pin on the old seconds-light layer; it was updated for the new arm, and the countdown suites (81 tests) pass. The browser regression passed 45/45, including axe WCAG 2.1 AA on seven views.
+- **After approval:** independent review, PR, CI, merge, deployment and live verification.
 
 ## 16. Remaining limitations
 
@@ -358,6 +396,23 @@ Founder review files are in the project files under `countdown-final/`:
 
 ## 17. Greetings and Gifts: remaining frontend dependencies
 
-**Nothing in this release activates either.** Mystery Greetings is not activated, and Mystery Gifts is not activated.
+**Nothing in this release activates either.** Mystery Greetings is not activated, and Mystery Gifts is not activated. No gate, secret, schema, payment setting or campaign was touched.
 
 The Greetings countdown card's wording was updated (section 9). Its behaviour is unchanged.
+
+**What I checked in the code (branch from main `3bee064`):**
+
+- **Greetings:** the trusted-visitor resolver exists (`server/services/greetingsVisitor.ts`, configured by `EXPERIENCES_TRUSTED_PROXY_CIDRS`). Creation is offered only when the creation gate, the abuse secret and that trusted ingress are all configured (`greetingCreationOffered` in `server/services/experienceService.ts`). The frontend for creating, sharing and opening a greeting is complete. **No frontend work is outstanding.**
+- **Gifts:** the status mapping (`shared/mysteryGifts.ts`) and the gift artwork are in the repository, dormant. None of the backend exists: no reservation or attach endpoint, no `greeting_gifts` table, no public gift read and no gate. The frontend integration (`docs/mystery-gifts-3-7-2.md` section 7) cannot start until it does.
+
+**Checklist, in order. Each step needs its own approval:**
+
+1. Founder: free Greetings preconditions (`docs/mystery-greetings-launch-3-6-1.md` section J.0): trusted ingress evidence, a verified backup, capacity and clean-up ownership.
+2. Founder: install the optional schema, configure the abuse secret, then links, a controlled test greeting, and creation (J.1 to J.5).
+3. Real-device acceptance of Greetings (J.6).
+4. 3.5 (backend): Paystack merchant-scope confirmation for Data bought from Greetings, recorded and approved by the founder (Gifts section 6.1).
+5. 3.5 (backend): the reservation and attach endpoints, the `greeting_gifts` table, the public read and the gate, recipient-safe notifications and Admin labelling, with the tests in 6.8 (sections 6.2 to 6.8).
+6. Founder: approve one controlled real purchase (6.9).
+7. Claude: the Gifts integration release behind its gate (section 7), then the founder's activation decision.
+
+Website Builder and 3.8 work are outside this release and untouched.

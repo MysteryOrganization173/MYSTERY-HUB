@@ -1,50 +1,19 @@
-import { memo, useCallback, useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { memo, useId, useState } from 'react';
 import { Bell, BellOff, ChevronUp, Loader2, Pause, Play, Shuffle, SkipBack, SkipForward, Volume1, Volume2, VolumeX, X } from 'lucide-react';
-import { createCountdownSound, soundSupported, type CountdownSound, type PlayerState, type SoundNote } from './sound';
+import type { CountdownSound, PlayerState } from './sound';
 import { MUSIC_CREDITS, TRACKS } from './music';
+import { NOTE_TEXT } from './soundLoader';
 
 /**
  * The countdown's music player. It appears only after the visitor taps to start; until then nothing is created or
  * downloaded. Compact on phones (play, title, next; the rest behind "More"), everything in one bar on larger screens,
  * and a small, quiet pill in the immersive view.
+ *
+ * This module is the sound download (soundLoader.ts fetches it on the first reach for "Play music"): the player, and
+ * through it the controller and the music list.
  */
-
-const EMPTY: PlayerState = { started: false, playing: false, effects: true, volume: 0.85, shuffle: false, segment: 'idle', trackId: null, title: '', detail: '', locked: false, waiting: false, note: '' };
-
-/** The sound controller for this page (created on mount, without any audio until the first tap) and its state. */
-export function useCountdownSound() {
-  const [sound, setSound] = useState<CountdownSound | null>(null);
-  useEffect(() => {
-    if (!soundSupported()) return;
-    const created = createCountdownSound();
-    setSound(created);
-    const onVisible = () => { if (document.visibilityState === 'hidden') created?.hide(); else void created?.show(); };
-    const onHide = () => created?.hide();
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('pagehide', onHide);
-    return () => { document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('pagehide', onHide); created?.close(); };
-  }, []);
-  const subscribe = useCallback((listener: () => void) => sound ? sound.subscribe(listener) : () => undefined, [sound]);
-  const read = useCallback(() => sound ? snapshot(sound) : EMPTY, [sound]);
-  const state = useSyncExternalStore(subscribe, read, () => EMPTY);
-  return { sound, state };
-}
-
-/** A stable snapshot: the same object while nothing the player shows has changed (so it re-renders only on change). */
-const last = new WeakMap<CountdownSound, PlayerState>();
-function snapshot(sound: CountdownSound): PlayerState {
-  const next = sound.getState(), before = last.get(sound);
-  if (before && (Object.keys(next) as (keyof PlayerState)[]).every(k => before[k] === next[k])) return before;
-  last.set(sound, next);
-  return next;
-}
-
-export const NOTE_TEXT: Record<Exclude<SoundNote, ''>, string> = {
-  blocked: 'This browser didn’t allow sound. Tap play to try again.',
-  lost: 'Sound paused while you were away. Tap play to continue.',
-  'music-failed': 'The music couldn’t load just now. Countdown sounds still work.',
-  'cues-failed': 'Countdown sounds couldn’t load. We’ll try again shortly.',
-};
+export { createCountdownSound, browserDeps } from './sound';
+export { NOTE_TEXT };
 
 export const Player = memo(function Player({ sound, state, immersive }: { sound: CountdownSound; state: PlayerState; immersive: boolean }) {
   const [more, setMore] = useState(false);
