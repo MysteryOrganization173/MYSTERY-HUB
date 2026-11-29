@@ -524,7 +524,7 @@ The recordings are real time. The phone recordings captured 43 to 50 frames a se
   - With the fireworks left out, the same stretch ran at 50 fps in 4K and 55 fps in Full HD.
   - So the cost is the software compositing of the full-screen fireworks, not the page's code.
   - A real TV composites on its graphics chip, **but none was available to confirm this.**
-- **Sound on fetched** the countdown sounds and the midnight music as they were needed. That came to 3.5 MB for a visitor who joined at T+20 s, and 4.6 MB from T−20 s to T+20 s.
+- **Sound on fetched** the countdown sounds and the midnight music as they were needed. That came to 3.7 MB for a visitor who joined at T+20 s, and 4.85 MB from T−20 s to T+20 s, as section 4 expects.
 
 **These are browser emulation only.** No physical phone, tablet or television was used. The brand mark in the screenshots is a local copy, because the sandbox cannot reach Cloudinary.
 
