@@ -503,6 +503,29 @@ The recordings are real time. The phone recordings captured 43 to 50 frames a se
 - **Large screens in this lab** are limited by the machine, not the page's code. There is no graphics chip, so the browser composites the full-screen fireworks layer in software. With the fireworks left out, the 4K screen ran at 34 fps, like live. Capping the canvas at Full-HD resolution cut the 4K main-thread time about threefold, from 9.8% to 3.3%. Real TVs and computers composite on a graphics chip, **but none was available to confirm this.**
 - **Sound** adds little main-thread time, because decoding and mixing run off the main thread. With music on, the page fetched one track (1.7 MB) on an ordinary evening, and the four final-hour files (1.7 MB) around midnight. The memory used by the page's scripts stayed between 4 and 5.5 MB in every case.
 
+**Round 2: the busiest stretches of the 105-second show** (median of 2). Each run joins the celebration at the right moment, then measures:
+
+- **festive:** joined at T+20 s, measured for 20 s, covering the salute barrage;
+- **finale:** joined at T+86 s, measured for 18 s, to the last spark.
+
+| Stretch | Screen | Sound off | Sound on |
+|---|---|---|---|
+| Festive | Phone, 4× CPU | 36.8% busy, 60 fps | 30.7% busy, 60 fps |
+| Finale | Phone, 4× CPU | 44.0% busy, 60 fps | 48.4% busy, 60 fps |
+| Festive | Full HD | 16.1% busy, 35 fps | 13.7% busy, 24 fps |
+| Finale | Full HD | 24.1% busy, 35 fps | 21.0% busy, 26 fps |
+| Festive | 4K | 3.1% busy, 6 fps | 2.8% busy, 5 fps |
+| Finale | 4K | 4.3% busy, 6 fps | 4.0% busy, 5 fps |
+| T−12 s to T+20 s, for comparison with round 1 | Phone, 4× CPU | 29.2% busy, 59 fps | 33.3% busy, 59 fps |
+
+- **Phones keep 60 frames a second through the whole show.** The finale is the busiest moment, at under half of a 4×-slowed phone's main thread. The memory used by the page's scripts stayed under 7 MB.
+- **Large screens in this lab are limited by the machine, as in round 1.** The build machine has no graphics chip, so every frame of a full-screen show is composited in software.
+  - On the 4K screen the page's main thread was almost idle (3 to 4%).
+  - With the fireworks left out, the same stretch ran at 50 fps in 4K and 55 fps in Full HD.
+  - So the cost is the software compositing of the full-screen fireworks, not the page's code.
+  - A real TV composites on its graphics chip, **but none was available to confirm this.**
+- **Sound on fetched** the countdown sounds and the midnight music as they were needed. That came to 3.5 MB for a visitor who joined at T+20 s, and 4.6 MB from T−20 s to T+20 s.
+
 **These are browser emulation only.** No physical phone, tablet or television was used. The brand mark in the screenshots is a local copy, because the sandbox cannot reach Cloudinary.
 
 ## 14. Hosting: Cloudinary (founder decision, 29 November)
