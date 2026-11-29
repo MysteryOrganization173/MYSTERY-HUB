@@ -612,6 +612,11 @@ test('sound: a visitor who arrives during the celebration joins it where it is, 
   assert.match(page, /const elapsed = celebrationElapsed\(arrivedAt, COUNTDOWN_TARGET_MS\);/);
   assert.match(page, /celebrate\(kind, elapsed\);/);
   assert.match(page, /setCelebratedAt\(performance\.now\(\) - elapsed \* 1000\);/);
+  // Midnight's own moment (reveal, ring sweep, burst, the 7 lighting) is not replayed for someone who joins later.
+  assert.match(page, /const fresh = igniting && joined < 1;/);
+  assert.match(page, /celebrating=\{fresh\}/);
+  assert.match(page, /<DialCenter stage=\{stage\} seconds=\{seconds\} yearLit=\{yearLit\} igniting=\{fresh\} \/>/);
+  assert.match(page, /\{fresh && <span key=\{`r\$\{celebratedAt\}`\} className="cd-reveal"/);
   assert.match(code(read('src/countdown/soundLoader.ts')), /controller\.celebrate\(celebration\.current\.kind, \(performance\.now\(\) - celebration\.current\.at\) \/ 1000\)/, 'a controller that arrives later joins at the right point');
 });
 

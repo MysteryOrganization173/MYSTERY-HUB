@@ -434,7 +434,29 @@ Screenshots of every required size are in section 13.
 
 ## 13. Evidence (synthetic)
 
-Founder review files are in the project files under `countdown-final/`:
+**Round 2 (the celebration, 29 November)** is in the project files under `countdown-final/celebration-v2/`. These are the five full-length previews the founder asked for:
+
+1. `previews/1-final-ten-seconds.mp3`: T−13 to T+12.
+2. `previews/2-fireworks-without-music.mp3`: T−12 to T+112, all 79 fireworks.
+3. `previews/3-complete-midnight.mp3`: T−70 to T+140. It covers Auld Lang Syne, the build, the ten seconds, the whole celebration and Ode to Joy from T+105.
+4. `video/4-tv-celebration-1920x1080.mp4`: a 1920 × 1080 screen, captured at 1280 × 720, T−75 to T+125.
+5. `video/5-phone-celebration-390x844.mp4`: T−75 to T+125.
+
+Also in that folder:
+
+- `video/phone-effects-only-390x844.mp4`: music paused, countdown sounds on, T−16 to T+124.
+- `audio/`: the two midnight stems and their timeline.
+- `cloudinary-upload/`: the 30 files for the upload, with their checksums (section 14).
+
+**What the recordings showed:**
+
+- **Every recording ran without page errors.** Every audio request went to the versioned Cloudinary addresses, answered by the local stand-in (section 14).
+- **One layout fault, found in the first TV recording and fixed.** On laptops, desktops and TVs, the share buttons return at 60 s while the centred midnight layout is still showing. With the player open as well, the dial grew under the title and over the buttons, by up to about 240 px on a 4K screen. A replay with its button had the same fault, which round 1 already had but did not record on a wide screen.
+  - **The fix:** the dial now takes only the height that is left beside the actions and the player, and shrinks smoothly when they appear. The fine print is hidden while the fireworks play.
+  - **Checked:** at eight laptop, desktop and TV sizes and a phone held sideways, live and replay, with and without the player, nothing overlaps or scrolls. A browser regression check now pins this.
+  - The TV recording was made again after the fix.
+
+The round 1 files below are kept for reference. Their midnight is the earlier, shorter one.
 
 - **A. Playlist audition:** `previews/audition.mp3` (29 minutes, all eleven tracks in order with the player's 2.5 s crossfade). The single tracks are in `audio/playlist/`.
 - **B. Final ten seconds:** `previews/final-ten-seconds.mp3` (T−13 to T+5) and `previews/effects-only.mp3` (the same moment with music off).

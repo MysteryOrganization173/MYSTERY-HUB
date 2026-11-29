@@ -142,7 +142,10 @@ export function CountdownExperience({ view, retry, soundOff = false }: { view: C
   const reserve = stage === 'syncing';
   const lede = reserve ? stageCopy('days').lede : copy.lede;
   const igniting = celebration !== null;
-  const yearLit = after && !igniting;
+  // The midnight moment itself (the reveal, the ring's sweep, the burst, the 7 lighting up) belongs to midnight: a
+  // visitor who joins the celebration later finds the dial already lit, with the fireworks where they are.
+  const fresh = igniting && joined < 1;
+  const yearLit = after && !fresh;
   const hideTitle = stage === 'final' && !igniting;
   // The final minute, the ten seconds and the celebration take the whole screen's attention, on every size.
   const focus = stage === 'minute' || stage === 'final' || igniting;
@@ -153,7 +156,7 @@ export function CountdownExperience({ view, retry, soundOff = false }: { view: C
       data-motion={motion ? undefined : 'reduced'} data-player={player.started || undefined}>
       <Sky />
       {igniting && motion && <Suspense fallback={null}><Fireworks key={celebratedAt} startedAt={celebratedAt} /></Suspense>}
-      {igniting && joined < 1 && <span key={`r${celebratedAt}`} className="cd-reveal" aria-hidden="true" />}
+      {fresh && <span key={`r${celebratedAt}`} className="cd-reveal" aria-hidden="true" />}
       <div className="cd-shell">
         <TopBar sound={supported && !soundOff ? { loading, start: startSound, warm } : null} player={player} immersive={immersive} onImmersive={setImmersive} root={root} />
         <header className="cd-head">
@@ -163,8 +166,8 @@ export function CountdownExperience({ view, retry, soundOff = false }: { view: C
         </header>
 
         <section className="cd-stage" aria-label={after ? 'Welcome 2027' : 'Countdown to 2027'}>
-          <Dial stage={igniting ? 'welcome' : stage} remainingMs={remaining} celebrating={igniting} motion={motion}>
-            <DialCenter stage={stage} seconds={seconds} yearLit={yearLit} igniting={igniting} />
+          <Dial stage={igniting ? 'welcome' : stage} remainingMs={remaining} celebrating={fresh} motion={motion}>
+            <DialCenter stage={stage} seconds={seconds} yearLit={yearLit} igniting={fresh} />
           </Dial>
           {celebration === 'replay' && <p className="cd-replay-note">Replay · not live</p>}
         </section>

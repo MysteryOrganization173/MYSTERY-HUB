@@ -192,7 +192,11 @@ async function shot(page, name) { await page.evaluate(() => document.fonts.ready
     const a = await open({ serverAt: T + 20 * SEC });
     ok(await a.page.waitForSelector('.cd-page[data-celebration="live"]', { timeout: 3_000 }).then(() => true, () => false), 'joins the live celebration');
     ok((await a.page.$$('.cd-spark')).length === 0, 'without the midnight reveal (that moment has passed)');
-    ok(!!(await a.page.$('canvas.cd-fireworks')), 'fireworks drawn');
+    // A visitor who arrives after midnight fetches the fireworks code with the celebration (it was not needed before);
+    // the page's test clock has to move for React to show it.
+    let drawn = false;
+    for (let i = 0; i < 30 && !drawn; i++) { await a.page.clock.runFor(100); drawn = !!(await a.page.$('canvas.cd-fireworks')); if (!drawn) await sleep(100); }
+    ok(drawn, 'fireworks drawn');
     ok(!(await a.page.$('.cd-actions')), 'actions wait until 60 s');
     await a.page.clock.runFor(41_000);
     ok(!!(await a.page.$('.cd-actions')), 'actions back at 60 s by the server clock');
@@ -447,6 +451,40 @@ async function shot(page, name) { await page.evaluate(() => document.fonts.ready
         ok(small.length === 0, `${name}: small targets ${small}`);
         await shot(page, `${name}-${width}x${height}`);
         await context.close();
+      }
+    });
+  }
+
+  // 3.7 final: the celebration now lasts 105 s and sharing returns at 60 s (and a replay keeps its button), so on wide
+  // screens the dial must give way to the actions and the player instead of running under the title.
+  for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080], [3840, 2160]]) {
+    await check(`celebration ${width}×${height} with sharing and the player: dial, title, actions and player never overlap`, async () => {
+      for (const [name, serverAt] of [['live at 70 s', T + 70 * SEC], ['replay', T + 3 * HOUR]]) {
+        for (const music of [false, true]) {
+          const { page, context, state } = await open({ serverAt, width, height, ua: DESKTOP });
+          await page.waitForSelector('.cd-dial');
+          if (music) { await page.getByRole('button', { name: 'Play music' }).click(); await page.waitForSelector('.cd-player'); }
+          if (name === 'replay') await page.getByRole('button', { name: 'Replay midnight' }).click();
+          ok(await page.waitForSelector('.cd-page[data-celebration]', { timeout: 3_000 }).then(() => true, () => false), `${name}: celebrating`);
+          await page.clock.runFor(1_500);
+          // The dial's size change is a CSS transition (0.9 s), which runs on real time, not the page's test clock.
+          await sleep(1_300);
+          const m = await page.evaluate(() => {
+            const r = s => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, r: b.right, b: b.bottom }; };
+            const over = (a, b) => !!(a && b && a.x < b.r && b.x < a.r && a.y < b.b && b.y < a.b);
+            const dial = r('.cd-dial'), star = r('.cd-midnight-star'), h1 = r('h1'), actions = r('.cd-actions'), player = r('.cd-player-bar');
+            const top = star ? { ...dial, y: Math.min(dial.y, star.y) } : dial;
+            return { title: over(h1, top), actions: over(dial, actions), player: over(dial, player) || over(actions, player), sharing: !!actions, tall: document.scrollingElement.scrollHeight > innerHeight + 1 };
+          });
+          const label = `${name}${music ? ' with music' : ''}`;
+          ok(m.sharing, `${label}: sharing shown`);
+          ok(!m.title && !m.actions && !m.player, `${label}: overlap ${JSON.stringify(m)}`);
+          ok(!m.tall, `${label}: fits without scrolling`);
+          ok(!(await overflow(page)), `${label}: horizontal overflow`);
+          if (music) await shot(page, `celebration-sharing-${width}x${height}-${name === 'replay' ? 'replay' : 'live'}`);
+          ok(state.errors.length === 0, state.errors.join('\n'));
+          await context.close();
+        }
       }
     });
   }

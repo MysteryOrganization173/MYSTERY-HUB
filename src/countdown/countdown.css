@@ -361,6 +361,12 @@
   .cd-page[data-focus] .cd-title { font-size: calc(var(--s) * 52); }
   .cd-page[data-focus] .cd-stage { margin-top: calc(var(--s) * 36); }
   .cd-page[data-focus] .cd-dial { width: min(62vh, 58vw); width: min(62dvh, 58vw); }
+  /* The dial gives way to whatever shares the screen with it (sharing and the player during the celebration, or a
+     replay's button and note): the stage takes the height that is left and the dial never grows past it. */
+  .cd-page[data-focus]:not([data-immersive]) .cd-stage { align-self: stretch; justify-content: center; container-type: size; }
+  .cd-page[data-focus]:not([data-immersive]) .cd-dial { width: min(62dvh, 58vw, 100cqh); }
+  .cd-page[data-focus][data-celebration="replay"]:not([data-immersive]) .cd-dial { width: min(62dvh, 58vw, calc(100cqh - 34px - var(--s) * 11)); }
+  .cd-page[data-focus][data-celebration] .cd-fine { display: none; }
   .cd-page[data-focus] .cd-time { display: none; }
   .cd-page[data-focus] .cd-actions { justify-items: center; padding-top: calc(var(--s) * 10); }
   .cd-page[data-focus] .cd-player { padding-top: calc(var(--s) * 10); }
