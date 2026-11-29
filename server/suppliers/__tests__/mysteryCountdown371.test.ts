@@ -583,9 +583,11 @@ test('page (source pins; behaviour checked in the browser review): one live cele
   const page = code(read('src/countdown/CountdownPage.tsx'));
   assert.match(page, /let livePlayed = false;/);
   assert.match(page, /const live = view\.state === 'arrived' && view\.live;/);
-  assert.match(page, /if \(!live \|\| livePlayed\) return;\s*livePlayed = true;\s*setCelebration\('live'\);/);
-  // 3.7 final: the celebration lasts 22 seconds (6 with reduced motion), from the shared timeline in audioPlan.ts.
-  assert.match(page, /setTimeout\(\(\) => setCelebration\(null\), reducedMotion\(\) \? CELEBRATION_REDUCED_SECONDS \* 1000 : CELEBRATION_MS\)/);
+  // 3.7 final (founder, 29 November 2026): one celebration per load, by the server's clock. A visitor who opens or
+  // returns to the page while it is still going joins where it is (never from the start); after it, the calm welcome.
+  assert.match(page, /if \(arrivedAt === null \|\| livePlayed\) return;\s*const elapsed = celebrationElapsed\(arrivedAt, COUNTDOWN_TARGET_MS\);\s*if \(elapsed === null\) return;\s*livePlayed = true;\s*begin\('live', elapsed\);/);
+  // It lasts about 1 min 45 s (6 s with reduced motion), from the shared timeline in audioPlan.ts.
+  assert.match(page, /const length = reducedMotion\(\) \? CELEBRATION_REDUCED_MS : CELEBRATION_MS;\s*const left = Math\.max\(0, celebratedAt \+ length - performance\.now\(\)\);\s*const timer = window\.setTimeout\(\(\) => setCelebration\(null\), left\);/);
   assert.match(page, /const CELEBRATION_MS = CELEBRATION_SECONDS \* 1000;/);
   const css = read('src/countdown/countdown.css');
   assert.doesNotMatch(css, /animation[^;]*infinite/, 'every animation is finite');
@@ -638,7 +640,7 @@ test('sound: off until tapped; quiet when unsupported; nothing created or fetche
   assert.match(code(read('src/countdown/audioUnlock.ts')), /el\.preload = 'none';/, 'the audio elements fetch nothing until a track is chosen');
   assert.match(src, /const el = prepareElement\(given \?\? deps\.createAudio\(\)\);/);
   const page = code(read('src/countdown/CountdownPage.tsx'));
-  assert.match(page, /\{sound && player\.started && <Suspense fallback=\{null\}><Player /, 'the player appears only after the tap');
+  assert.match(page, /\{sound && player\.started && !soundOff && <Suspense fallback=\{null\}><Player /, 'the player appears only after the tap (and never when the server switched music off)');
   assert.equal((page.match(/startSound/g) || []).length, 2, 'started in one place only');
   assert.match(page, /onClick=\{sound\.start\}/, 'and that place is the button');
   // The controller's start is called only from the loader's start (soundLoader.ts), which the button calls.
@@ -729,8 +731,9 @@ test('route: /countdown is its own small surface and never downloads the commerc
   }
   const files = [...seen].join('\n');
   assert.doesNotMatch(files, /App\.tsx|AppContext|apiClient|usePaystack|checkout|Marketplace|components\/auth/i, files);
-  // 3.7 final adds the player, the fireworks, the music list and the shared timeline (and drops the two synth files).
-  assert.ok(seen.size <= 24, `${seen.size} modules`);
+  // 3.7 final adds the player, the fireworks, the music list and the shared timeline (and drops the two synth files),
+  // then the generated fireworks show (one list for the sound and the sight).
+  assert.ok(seen.size <= 25, `${seen.size} modules`);
 });
 
 test('security: no HTML sinks, no storage of anything personal, no device-clock countdown', () => {
@@ -752,7 +755,7 @@ test('security: no HTML sinks, no storage of anything personal, no device-clock 
 });
 
 test('server: the clock endpoint is unchanged, private, database-free, and outside the shared Greetings budget', async t => {
-  assert.deepEqual(countdownState(new Date('2026-12-31T23:59:59.000Z')), { schemaVersion: 1, timeZone: 'Africa/Accra', target: COUNTDOWN_TARGET, serverTime: '2026-12-31T23:59:59.000Z', remainingMs: 1_000, passed: false });
+  assert.deepEqual(countdownState(new Date('2026-12-31T23:59:59.000Z')), { schemaVersion: 1, timeZone: 'Africa/Accra', target: COUNTDOWN_TARGET, serverTime: '2026-12-31T23:59:59.000Z', remainingMs: 1_000, passed: false, sound: 'on' });
   assert.equal(COUNTDOWN_TARGET, '2027-01-01T00:00:00.000Z');
   assert.deepEqual([COUNTDOWN_READS_PER_VISITOR, COUNTDOWN_READS_TOTAL], [1200, 12000]);
   const state = t.mock.method(ExperienceService, 'state', async () => ({ ok: true }));

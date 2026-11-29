@@ -50,7 +50,8 @@ export const Player = memo(function Player({ sound, state, immersive }: { sound:
               <p>{MUSIC_CREDITS.arrangement} {MUSIC_CREDITS.melodies}</p>
               <p>Piano: Salamander Grand Piano V3 by Alexander Holm, licensed <a href={MUSIC_CREDITS.pianoLicence} target="_blank" rel="noopener noreferrer">CC BY 3.0<span className="cd-sr"> (opens in a new tab)</span></a>.</p>
               <ul>{TRACKS.map(t => <li key={t.id}><b>{t.title}</b> · {t.music}</li>)}</ul>
-              <p className="cd-credits-data">Music plays one track at a time (about 2 to 3 MB each). The countdown’s own sounds are under 1 MB, fetched in the final hour.</p>
+              <p>Fireworks and countdown sounds: original sound design for Mystery Hub (synthesised, no recordings).</p>
+              <p className="cd-credits-data">Music plays one track at a time (about 2 to 3 MB each). The final minute and the midnight celebration add about 5 MB, loaded only as midnight approaches.</p>
             </div>
           </details>
         </div>

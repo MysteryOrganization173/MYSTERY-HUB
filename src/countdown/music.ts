@@ -12,8 +12,15 @@ import { accraDate } from '../../shared/seasonal';
  * and asks for the next one shortly before it is needed.
  */
 
-/** Where the recordings are served from: versioned paths that never change once published. */
-export const AUDIO_BASE = '/countdown-audio/v1/';
+/**
+ * Where the recordings are served from: Cloudinary (the founder's choice of 29 November 2026, cloud da6oeat7m), in a
+ * versioned folder that never changes once published. Each format has its own folder and so its own public ID
+ * (…/v2/webm/silent-night and …/v2/mp3/silent-night), so uploading one format can never overwrite the other.
+ * The page asks for the original file (no transformation), which Cloudinary serves with CORS and byte ranges.
+ */
+export const AUDIO_HOST = 'https://res.cloudinary.com/da6oeat7m/video/upload/';
+export const AUDIO_FOLDER = 'mysteryhub/countdown-audio/v2/';
+export const AUDIO_BASE = AUDIO_HOST + AUDIO_FOLDER;
 
 export interface Track {
   id: string;
@@ -41,16 +48,18 @@ export const TRACKS: readonly Track[] = [
 ];
 export const trackById = (id: string) => TRACKS.find(t => t.id === id) ?? null;
 
-/** The countdown's own sounds (cues), loaded only in the final hour, or for a replay of midnight. */
+/** The countdown's own sounds: the ten cues from the final hour, the build and the celebration from the final minute (or for a replay). */
 export const CUES = {
   build: { id: 'final-minute', bytes: { webm: 849022, mp3: 1114029 } },
   ticks: { id: 'ticks', bytes: { webm: 306673, mp3: 336861 } },
-  midnightFx: { id: 'midnight-fx', bytes: { webm: 244125, mp3: 515205 } },
-  midnightMusic: { id: 'midnight-music', bytes: { webm: 383362, mp3: 568701 } },
+  midnightFx: { id: 'midnight-fx', bytes: { webm: 2120192, mp3: 3227229 } },
+  midnightMusic: { id: 'midnight-music', bytes: { webm: 1567948, mp3: 1975869 } },
 } as const;
 
 export type AudioFormat = 'webm' | 'mp3';
-export const audioUrl = (id: string, format: AudioFormat, base = AUDIO_BASE) => `${base}${id}.${format}`;
+export const audioUrl = (id: string, format: AudioFormat, base = AUDIO_BASE) => `${base}${format}/${id}.${format}`;
+/** The Cloudinary public ID of one recording in one format (resource type video, as Cloudinary files audio). */
+export const audioPublicId = (id: string, format: AudioFormat) => `${AUDIO_FOLDER}${format}/${id}`;
 /** Opus in WebM where the browser plays it (smaller), MP3 everywhere else. */
 export function pickFormat(canPlay: (type: string) => string): AudioFormat {
   try { return canPlay('audio/webm; codecs="opus"') ? 'webm' : 'mp3'; } catch { return 'mp3'; }

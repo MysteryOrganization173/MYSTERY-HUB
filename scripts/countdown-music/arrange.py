@@ -494,6 +494,8 @@ class Builder:
             perf.pedal.append((t + 0.004, False))
             perf.pedal.append((t + 0.07, True))
         perf.pedal.sort()
-        self.end_time = at(self.final_down) + 0.35 + p.final_hold
+        # The final chord's downbeat (seconds), and when its ring has had its time.
+        self.final_time = at(self.final_down) + 0.35
+        self.end_time = self.final_time + p.final_hold
         return perf
 

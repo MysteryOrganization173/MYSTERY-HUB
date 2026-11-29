@@ -3,25 +3,27 @@
  * downloaded until the visitor taps to start, and never from a shared link on its own.
  *
  * - Music: solo piano recordings (music.ts), one track at a time through an audio element, with the next one fetched
- *   shortly before it is needed. Two playlist decks crossfade between tracks; a third carries the final-minute build.
- *   Every deck is routed through Web Audio, so the volume works everywhere (iPhones ignore an element's own volume).
- * - Countdown sounds (effects): the ten second cues and the midnight impact and fireworks, small files decoded once the
- *   final hour begins (or for a replay). They play whether music is on or off, and can be turned off on their own.
+ *   shortly before it is needed. Two playlist decks crossfade between tracks; a third carries the final-minute build,
+ *   and the celebration's music plays on a free playlist deck. Every deck is routed through Web Audio, so the volume
+ *   works everywhere (iPhones ignore an element's own volume).
+ * - Countdown sounds (effects): the ten second cues (a small file, decoded once the final hour begins) and the
+ *   celebration's impact and fireworks (a fourth deck, streamed like the music and loaded from the final minute, or for
+ *   a replay). They play whether music is on or off, and can be turned off on their own.
  *
  * The clock is authoritative (audioPlan.ts): the page calls sync() whenever the shown second changes, and every sound
  * is started at the offset the clock calls for. Audio never holds the page back: anything not ready simply joins late
  * or stays silent. Everything pauses while the page is hidden and stops for good when the page closes.
  */
 import {
-  BUILD_AT, CROSSFADE, CUES_FROM_SECONDS, LAST_TICK_FADE, MIDNIGHT_MUSIC_FADE_SECONDS, NEW_YEAR_AT, PLAYLIST_FADE_AT,
-  PREFETCH_BEFORE_END, TICK_SLOT, buildOffset, tickOffset,
+  BUILD_AT, CELEBRATION_AUDIO_SECONDS, CROSSFADE, CUES_FROM_SECONDS, LAST_TICK_FADE, MIDNIGHT_FROM_SECONDS, MIDNIGHT_MUSIC_FADE_SECONDS,
+  NEW_YEAR_AT, PLAYLIST_FADE_AT, PREFETCH_BEFORE_END, TICK_SLOT, buildOffset, tickOffset,
 } from './audioPlan';
 import {
   AUDIO_BASE, CUES, PLAYLISTS, SEASON_LABEL, audioUrl, nextTrack, pickFormat, previousTrack, seasonFor, trackById,
   type AudioFormat, type Season,
 } from './music';
 import type { Stage } from './stage';
-import { DECKS, SILENCE, audioConstructor, prepareElement, soundSupported, type AudioCtor, type UnlockedAudio } from './audioUnlock';
+import { DECKS, FX_DECK, SILENCE, audioConstructor, prepareElement, soundSupported, type AudioCtor, type UnlockedAudio } from './audioUnlock';
 
 export { soundSupported };
 
@@ -72,8 +74,11 @@ export interface CountdownSound {
   setVolume: (volume: number) => void;
   setShuffle: (on: boolean) => void;
   sync: (moment: Moment) => void;
-  /** The celebration began (live at midnight, or a replay the visitor asked for). */
-  celebrate: (kind: 'live' | 'replay') => void;
+  /**
+   * The celebration began (live at midnight, or a replay the visitor asked for). `elapsed`: seconds already past, for
+   * a visitor who opens or returns to the page during it (by the server's clock), so sound joins where it is.
+   */
+  celebrate: (kind: 'live' | 'replay', elapsed?: number) => void;
   hide: () => void;
   show: () => Promise<void>;
   close: () => void;
@@ -130,7 +135,9 @@ export function readPrefs(storage: SoundDeps['storage']): SoundPrefs {
   } catch { return { ...DEFAULT_PREFS }; }
 }
 
-const BUILD_ID = CUES.build.id, MIDNIGHT_ID = CUES.midnightMusic.id;
+const BUILD_ID = CUES.build.id, MIDNIGHT_ID = CUES.midnightMusic.id, FX_ID = CUES.midnightFx.id;
+/** The celebration's sound is kept within this of the clock (it is seeked back into step when it starts or resumes). */
+const IN_STEP = 0.2;
 /** Track failures in a row before the music gives up for this visit (countdown sounds carry on). */
 const MAX_FAILURES = 3;
 
@@ -149,7 +156,7 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
   const base = deps.base ?? AUDIO_BASE;
   const prefs = readPrefs(deps.storage);
   let ctx: AudioContext | null = null, master: GainNode | null = null, fxBus: GainNode | null = null;
-  let decks: Deck[] = [];              // [playlist A, playlist B, build]
+  let decks: Deck[] = [];              // [playlist A, playlist B, build, celebration effects]
   let cur = 0;                         // the playlist deck that holds the current track
   let midnightDeck: Deck | null = null;
   let format: AudioFormat = 'mp3';
@@ -163,7 +170,8 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
   let moment: (Moment & { at: number }) | null = null;
   let celebration: { kind: 'live' | 'replay'; at: number } | null = null, celebrationTimer: unknown;
   let lastTick: number | null = null;
-  let cues: { ticks: AudioBuffer | null; fx: AudioBuffer | null; loading: Promise<void> | null; failedAt: number | null } = { ticks: null, fx: null, loading: null, failedAt: null };
+  let cues: { ticks: AudioBuffer | null; loading: Promise<void> | null; failedAt: number | null } = { ticks: null, loading: null, failedAt: null };
+  let fxRetry: unknown;
   const voices = new Set<AudioBufferSourceNode>();
   const listeners = new Set<(s: PlayerState) => void>();
 
@@ -199,13 +207,15 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
     const m = c.createGain(), mb = c.createGain(), fb = c.createGain();
     m.gain.value = volume * volume;
     fb.gain.value = effects ? 1 : 0;
-    // A safety limiter only: the recordings are mastered, this just guards their sum (a tick under the build).
+    // A safety limiter only, above the recordings' own peaks (mastered to -1 dBTP, the celebration's two stems together),
+    // so at any volume it never touches them: it guards only against an unforeseen overlap. (At -2 dB it used to catch
+    // the old midnight's summed peaks and pump the fireworks down.)
     const limiter = c.createDynamicsCompressor?.();
-    if (limiter) { limiter.threshold.value = -2; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.2; m.connect(limiter).connect(c.destination); }
+    if (limiter) { limiter.threshold.value = -0.5; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.001; limiter.release.value = 0.08; m.connect(limiter).connect(c.destination); }
     else m.connect(c.destination);
     mb.connect(m); fb.connect(m);
     ctx = c; master = m; fxBus = fb;
-    decks = Array.from({ length: DECKS }, (_, i) => makeDeck(c, mb, deps.unlocked?.elements[i]));
+    decks = Array.from({ length: DECKS }, (_, i) => makeDeck(c, i === FX_DECK ? fb : mb, deps.unlocked?.elements[i]));
     format = pickFormat(type => decks[0].el.canPlayType(type));
     return c;
   }
@@ -224,6 +234,7 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
     return deck;
   }
   const isAudible = (deck: Deck) => deck === decks[cur] || deck === decks[2] || deck === midnightDeck;
+  const fxDeck = () => decks[FX_DECK];
 
   function load(deck: Deck, id: string, offset = 0, preload: 'auto' | 'metadata' = 'auto') {
     deck.version++;
@@ -264,18 +275,20 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
   }
   const pauseDeck = (deck: Deck) => { try { deck.el.pause(); } catch { /* already paused */ } };
   function pauseAll() { decks.forEach(pauseDeck); }
+  /** Music only: the celebration's effects carry on while music is paused. */
+  function pauseMusic() { decks.slice(0, FX_DECK).forEach(pauseDeck); }
   function fadeAndPause(deck: Deck, seconds: number, then?: () => void) {
     ramp(deck, 0, seconds);
     const version = deck.version;
     deps.setTimer(() => { if (deck.version === version && !(deck === decks[cur] && segment === 'playlist' && playing && !advancing)) { pauseDeck(deck); then?.(); } }, seconds * 1000 + 60);
   }
 
-  /** Keeps the build and the midnight music where the clock says they should be (after a slow start or a resume). */
+  /** Keeps the build and the celebration where the clock says they should be (after a slow start or a resume). */
   function realign(deck: Deck) {
     const want = deck === decks[2] ? (() => { const r = remaining(); return r === null ? null : buildOffset(r * 1000); })()
-      : deck === midnightDeck ? sinceCelebration() : null;
+      : deck === midnightDeck || deck === fxDeck() ? sinceCelebration() : null;
     if (want === null || want < 0) return;
-    if (Math.abs(deck.el.currentTime - want) > 0.3) { try { deck.el.currentTime = want; } catch { /* not seekable */ } }
+    if (Math.abs(deck.el.currentTime - want) > (deck === decks[2] ? 0.3 : IN_STEP)) { try { deck.el.currentTime = want; } catch { /* not seekable */ } }
   }
 
   /* ── the playlist ── */
@@ -316,6 +329,7 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
     if (left <= CROSSFADE) advance(queued ?? pick(), CROSSFADE);
   }
   function onEnded(deck: Deck) {
+    if (deck === fxDeck()) { unload(deck); return; }
     if (deck === decks[cur] && segment === 'playlist' && playing && !advancing) advance(queued ?? pick(), 0.3);
   }
   function onError(deck: Deck) {
@@ -323,8 +337,16 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
     const id = deck.id;
     if (deck === decks[cur] && segment === 'playlist') {
       failed.add(id); failures++;
-      if (failures >= MAX_FAILURES || !pick()) { playing = false; note = 'music-failed'; pauseAll(); emit(); return; }
+      if (failures >= MAX_FAILURES || !pick()) { playing = false; note = 'music-failed'; pauseMusic(); emit(); return; }
       advance(pick(), 0.2);
+      return;
+    }
+    if (id === FX_ID) {
+      // The celebration carries on without its effects; one more try a little later, if it is still going.
+      unload(deck);
+      if (effects && note === '') { note = 'cues-failed'; emit(); }
+      deps.clearTimer(fxRetry);
+      fxRetry = deps.setTimer(() => { if (!closed) reconcileFx(); }, 8000);
       return;
     }
     if (id === BUILD_ID || id === MIDNIGHT_ID) { unload(deck); return; } // the countdown simply carries on
@@ -350,7 +372,8 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
     if (!ctx || closed) return;
     const want = wanted(), was = segment;
     if (want === 'idle') {
-      if (!playing || hidden) pauseAll();
+      if (hidden) pauseAll();
+      else if (!playing) pauseMusic();
       // Waiting on the clock (syncing, confirming): the playlist steps aside. The build may ring on into midnight.
       else decks.slice(0, 2).forEach(d => { if (!d.el.paused && d !== midnightDeck) fadeAndPause(d, 0.6); });
       if (want !== was && playing) segment = 'idle';
@@ -423,7 +446,7 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
 
   /* ── the countdown's own sounds ── */
   function ensureCues(): Promise<void> {
-    if (!ctx || (cues.ticks && cues.fx)) return Promise.resolve();
+    if (!ctx || cues.ticks) return Promise.resolve();
     if (cues.loading) return cues.loading;
     if (cues.failedAt !== null && deps.now() - cues.failedAt < 30_000) return Promise.resolve();
     const c = ctx;
@@ -436,7 +459,7 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
         if (done && typeof (done as Promise<AudioBuffer>).then === 'function') (done as Promise<AudioBuffer>).then(resolve, reject);
       });
     };
-    cues.loading = Promise.all([get(CUES.ticks.id), get(CUES.midnightFx.id)]).then(([ticks, fx]) => { cues.ticks = ticks; cues.fx = fx; cues.failedAt = null; }, () => {
+    cues.loading = get(CUES.ticks.id).then(ticks => { cues.ticks = ticks; cues.failedAt = null; }, () => {
       cues.failedAt = deps.now();
       if (effects && note === '') { note = 'cues-failed'; emit(); }
     }).finally(() => { cues.loading = null; });
@@ -460,11 +483,23 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
     if (shown === 1) voice(cues.ticks, tickOffset(1) + into, 1 - into + LAST_TICK_FADE, Math.max(0, 1 - into));
     else voice(cues.ticks, tickOffset(shown) + into, TICK_SLOT - into);
   }
-  function midnightEffects() {
-    const since = sinceCelebration() ?? 0;
-    if (cues.fx) { if (since < 20) voice(cues.fx, since); return; }
-    // Not ready yet: it joins at the right moment when it arrives (or not at all, after the fireworks).
-    void ensureCues().then(() => { const later = sinceCelebration(); if (cues.fx && effects && later !== null && later < 15 && !hidden) voice(cues.fx, later); });
+  /** The celebration's impact and fireworks: loaded from the final minute, then played from where the clock is. */
+  function prepareFx() {
+    const fx = fxDeck();
+    if (fx && fx.id !== FX_ID) load(fx, FX_ID, 0);
+  }
+  function reconcileFx() {
+    if (!ctx || closed) return;
+    const fx = fxDeck(), since = sinceCelebration();
+    const want = started && effects && !hidden && since !== null && since < CELEBRATION_AUDIO_SECONDS - 0.5;
+    if (!want) {
+      if (!fx.el.paused) fadeAndPause(fx, 0.15);
+      // Once it is over (or the effects are off), its file is let go.
+      if (since !== null && since >= CELEBRATION_AUDIO_SECONDS - 0.5 && fx.id) unload(fx);
+      return;
+    }
+    if (fx.id !== FX_ID) load(fx, FX_ID, since);
+    if (fx.el.paused) void start(fx, since > 0.5 ? 0.25 : 0, since);
   }
   const stopVoices = () => { voices.forEach(v => { try { v.stop(); } catch { /* already stopped */ } }); voices.clear(); };
 
@@ -480,8 +515,7 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
       decks.forEach(deck => { if (!deck.id) { try { deck.el.src = SILENCE; void deck.el.play()?.catch(() => undefined); } catch { /* unlocked or not, it still works on desktops */ } } });
       started = true; note = ''; hidden = false; playing = true;
       reconcile();
-      const since = sinceCelebration();
-      if (effects && since !== null && since < 15) midnightEffects();
+      reconcileFx();
       await resuming;
       if (c.state !== 'running') { started = false; playing = false; note = 'blocked'; pauseAll(); emit(); return false; }
       const r = remaining();
@@ -507,7 +541,8 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
     },
     pause() {
       playing = false; save();
-      decks.forEach(deck => { if (!deck.el.paused) fadeAndPause(deck, 0.25); });
+      // Music pauses; the celebration's effects (their own switch) carry on.
+      decks.slice(0, FX_DECK).forEach(deck => { if (!deck.el.paused) fadeAndPause(deck, 0.25); });
       emit();
     },
     next() {
@@ -532,6 +567,7 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
       if (fxBus && ctx) fxBus.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.05);
       if (!on) { stopVoices(); if (note === 'cues-failed') note = ''; }
       else { const r = remaining(); if (started && r !== null && r <= CUES_FROM_SECONDS) void ensureCues(); }
+      reconcileFx();
       emit();
     },
     setVolume(value) {
@@ -551,22 +587,29 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
       const r = remaining();
       if (effects && r !== null && r > 0 && r <= CUES_FROM_SECONDS) void ensureCues();
       if (playing && r !== null && r > 0 && r <= 300) prepareBuild();
+      if (effects && r !== null && r > 0 && r <= MIDNIGHT_FROM_SECONDS) prepareFx();
       // The ten seconds: each cue once, when its second appears, from where that second already is.
       if (effects && next.stage === 'final' && r !== null && r > 0 && !hidden) {
         const shown = Math.ceil(r - 1e-6);
         if (shown >= 1 && shown <= 10 && shown !== lastTick) { lastTick = shown; tick(shown, Math.max(0, shown - r)); }
       }
       if (before?.stage !== next.stage || segment !== wanted() || (segment === 'playlist' && decks[cur]?.el.paused && playing)) reconcile();
+      if (celebration) reconcileFx();
       if (segment === 'playlist' && decks[cur] && !decks[cur].el.paused) okPlaying();
       emit();
     },
-    celebrate(kind) {
-      celebration = { kind, at: deps.now() };
+    celebrate(kind, elapsed = 0) {
+      const past = Math.max(0, Number.isFinite(elapsed) ? elapsed : 0);
+      celebration = { kind, at: deps.now() - past * 1000 };
       deps.clearTimer(celebrationTimer);
-      if (started && effects && !hidden) midnightEffects();
-      if (started) reconcile();
-      // Back to the playlist when the midnight music has settled.
-      celebrationTimer = deps.setTimer(() => { if (!closed) { reconcile(); emit(); } }, NEW_YEAR_AT * 1000 + 20);
+      if (started) {
+        // A new start (a replay after a replay): both recordings go back to where the clock now is.
+        [midnightDeck, fxDeck()].forEach(deck => { if (deck && !deck.el.paused && deck.id) { try { deck.el.currentTime = past; } catch { deck.seekTo = past; } } });
+        reconcile();
+        reconcileFx();
+      }
+      // Back to the playlist when the celebration's music has rung out.
+      celebrationTimer = deps.setTimer(() => { if (!closed) { reconcile(); reconcileFx(); emit(); } }, Math.max(0, NEW_YEAR_AT - past) * 1000 + 20);
       emit();
     },
     hide() {
@@ -582,11 +625,12 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
       if (hidden) return;
       if (ctx.state !== 'running') { playing = false; note = 'lost'; emit(); return; }
       reconcile();
+      reconcileFx();
       emit();
     },
     close() {
       closed = true; started = false; playing = false;
-      deps.clearTimer(celebrationTimer);
+      deps.clearTimer(celebrationTimer); deps.clearTimer(fxRetry);
       stopVoices();
       decks.forEach(unload);
       listeners.clear();

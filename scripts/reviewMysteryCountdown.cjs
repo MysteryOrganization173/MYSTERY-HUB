@@ -16,6 +16,7 @@
  * any check fails.
  */
 const { chromium } = require('playwright');
+const { routeCountdownAudio } = require('./countdownAudioRoute.cjs');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
@@ -78,6 +79,7 @@ async function open(opts = {}) {
     await r.fulfill({ status: 200, contentType: 'application/json', headers: { 'cache-control': 'no-store, private' }, body: JSON.stringify({ schemaVersion: 1, timeZone: 'Africa/Accra', target: '2027-01-01T00:00:00.000Z', serverTime: new Date(now).toISOString(), remainingMs: Math.max(0, T - now), passed: now >= T }) }).catch(() => undefined);
   });
   if (MARK) await page.route('https://res.cloudinary.com/**', r => r.fulfill({ status: 200, contentType: 'image/png', body: fs.readFileSync(MARK) }));
+  await routeCountdownAudio(page, { onServe: s => (state.audio = state.audio || []).push(s) });
   await page.route('**/api/analytics/**', r => { state.analytics.push(r.request().url()); return r.fulfill({ status: 204, body: '' }); });
   await page.route('**/api/experiences/events', r => { state.analytics.push(r.request().url()); return r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":{"code":"EXPERIENCES_DISABLED"}}' }); });
   await page.goto(BASE + route, { waitUntil: 'domcontentloaded' });
@@ -156,8 +158,17 @@ async function shot(page, name) { await page.evaluate(() => document.fonts.ready
     await sleep(1_200);
     await shot(page, 'midnight-celebration-390');
     ok(/Welcome, 2027/.test(await page.textContent('h1')), 'Welcome title');
-    // 3.7 final: a 22-second celebration (audioPlan.ts CELEBRATION_SECONDS).
-    await page.clock.runFor(21_500);
+    // 3.7 final: the celebration lasts 105 s in five movements (audioPlan.ts CELEBRATION_SECONDS). The share actions
+    // wait for the relaxed movement (60 s), and there is no replay while the live show plays.
+    ok(!(await page.$('.cd-actions')), 'the actions wait while the show plays');
+    ok(!!(await page.$('canvas.cd-fireworks')), 'fireworks drawn');
+    await page.clock.runFor(56_000);
+    ok((await page.getAttribute('.cd-page', 'data-celebration')) === 'live', 'still celebrating at 59 s');
+    ok(!(await page.$('.cd-actions')), 'actions still waiting at 59 s');
+    await page.clock.runFor(1_500);
+    ok(!!(await page.$('.cd-actions')), 'the actions return at 60 s');
+    ok(!(await page.$('text=Replay midnight')), 'no replay during the live show');
+    await page.clock.runFor(45_500);
     ok(!(await page.getAttribute('.cd-page', 'data-celebration')), 'the celebration ends by itself');
     ok(!(await page.$('.cd-spark')), 'sparks removed');
     ok((await stage(page)) === 'welcome', 'welcome');
@@ -177,12 +188,24 @@ async function shot(page, name) { await page.evaluate(() => document.fonts.ready
     await context.close();
   });
 
-  await check('opened just after midnight: a calm welcome, never the live celebration', async () => {
-    const { page, context } = await open({ serverAt: T + 20 * SEC });
-    await waitStage(page, 'welcome');
-    for (let i = 0; i < 5; i++) { ok(!(await page.getAttribute('.cd-page', 'data-celebration')), 'no celebration'); await page.clock.runFor(1_000); }
-    ok(/New Year’s Day · 2027/.test(await page.textContent('.cd-kicker')), 'kicker');
-    await context.close();
+  await check('opened during the celebration: joins it where it is (never from the start); after it: a calm welcome and a labelled replay', async () => {
+    const a = await open({ serverAt: T + 20 * SEC });
+    ok(await a.page.waitForSelector('.cd-page[data-celebration="live"]', { timeout: 3_000 }).then(() => true, () => false), 'joins the live celebration');
+    ok((await a.page.$$('.cd-spark')).length === 0, 'without the midnight reveal (that moment has passed)');
+    ok(!!(await a.page.$('canvas.cd-fireworks')), 'fireworks drawn');
+    ok(!(await a.page.$('.cd-actions')), 'actions wait until 60 s');
+    await a.page.clock.runFor(41_000);
+    ok(!!(await a.page.$('.cd-actions')), 'actions back at 60 s by the server clock');
+    await a.page.clock.runFor(45_000);
+    ok(!(await a.page.getAttribute('.cd-page', 'data-celebration')), 'ends at 105 s by the server clock, not 105 s after opening');
+    ok(!!(await a.page.$('text=Replay midnight')), 'replay offered afterwards');
+    await a.context.close();
+    const b = await open({ serverAt: T + 101 * SEC });
+    await waitStage(b.page, 'welcome');
+    for (let i = 0; i < 5; i++) { ok(!(await b.page.getAttribute('.cd-page', 'data-celebration')), 'no celebration in its last seconds'); await b.page.clock.runFor(1_000); }
+    ok(/New Year’s Day · 2027/.test(await b.page.textContent('.cd-kicker')), 'kicker');
+    ok(!!(await b.page.$('text=Replay midnight')), 'replay offered');
+    await b.context.close();
   });
 
   await check('opened days later: the real Ghana date; from 8 January commemorative with nothing to share', async () => {
@@ -371,6 +394,7 @@ async function shot(page, name) { await page.evaluate(() => document.fonts.ready
     const audio = state.requests.filter(u => /countdown-audio/.test(u));
     ok(audio.some(u => /final-minute\./.test(u)), 'the final-minute build');
     ok(audio.some(u => /ticks\./.test(u)) && audio.some(u => /midnight-fx\./.test(u)), 'the countdown sounds');
+    ok(audio.every(u => /res\.cloudinary\.com\/da6oeat7m\/video\/upload\/mysteryhub\/countdown-audio\/v2\/(webm|mp3)\//.test(u)), 'all from the versioned Cloudinary folder');
     ok(!audio.some(u => /silent-night|first-noel|away-in-a-manger/.test(u)), 'no Christmas tracks in the final minute');
     ok(state.errors.length === 0, state.errors.join('\n'));
     await context.close();

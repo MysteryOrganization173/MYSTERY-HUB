@@ -95,6 +95,8 @@ export interface ClockDeps {
   setTimer: (run: () => void, ms: number) => unknown;
   clearTimer: (timer: unknown) => void;
   onView: (view: ClockView) => void;
+  /** Every good answer, for what it carries besides the time (the countdown's music switch). */
+  onAnswer?: (answer: CountdownAnswer) => void;
   /** 0 ≤ n < 1, for spreading checks and retries across open pages (Math.random unless a test pins it). */
   random?: () => number;
 }
@@ -180,6 +182,7 @@ export function createCountdownClock(deps: ClockDeps) {
       const candidate = result.ok ? anchorFrom(result.data.serverTime, sent, { mono: deps.mono(), wall: deps.wall() }) : null;
       if (candidate) {
         failures = 0;
+        if (result.ok) { try { deps.onAnswer?.(result.data); } catch { /* a listener never breaks the clock */ } }
         if (preferAnchor(anchor, candidate, suspect)) { anchor = candidate; suspect = false; }
         confirming = false;
         // A slow answer is kept, and asked again (twice at most) for a tighter one.
@@ -240,13 +243,17 @@ const monotonic = () => performance.now();
 const wallClock = () => Date.now();
 const pageVisible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
 
-/** The shared engine as a hook. `retry` re-asks the server at once (the "Try again" button). */
-export function useCountdownClock(enabled = true, mono: () => number = monotonic, wall: () => number = wallClock): { view: ClockView; retry: () => void } {
+/**
+ * The shared engine as a hook. `retry` re-asks the server at once (the "Try again" button). `soundOff`: the server
+ * switched the countdown's music off (it stays on until an answer says otherwise).
+ */
+export function useCountdownClock(enabled = true, mono: () => number = monotonic, wall: () => number = wallClock): { view: ClockView; retry: () => void; soundOff: boolean } {
   const [view, setView] = useState<ClockView>({ state: 'syncing', slow: false });
+  const [soundOff, setSoundOff] = useState(false);
   const controller = useRef<ReturnType<typeof createCountdownClock> | null>(null);
   useEffect(() => {
     if (!enabled) return;
-    const clock = createCountdownClock({ fetch: fetchCountdown, mono, wall, visible: pageVisible, setTimer: (run, ms) => setTimeout(run, ms), clearTimer: timer => clearTimeout(timer as ReturnType<typeof setTimeout>), onView: setView });
+    const clock = createCountdownClock({ fetch: fetchCountdown, mono, wall, visible: pageVisible, setTimer: (run, ms) => setTimeout(run, ms), clearTimer: timer => clearTimeout(timer as ReturnType<typeof setTimeout>), onView: setView, onAnswer: answer => setSoundOff(answer.sound === 'off') });
     controller.current = clock;
     const onVisible = () => clock.visibility(), onOnline = () => clock.online();
     document.addEventListener('visibilitychange', onVisible);
@@ -258,7 +265,7 @@ export function useCountdownClock(enabled = true, mono: () => number = monotonic
       document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('pageshow', onVisible); window.removeEventListener('online', onOnline);
     };
   }, [enabled, mono, wall]);
-  return { view, retry: () => controller.current?.retry() };
+  return { view, retry: () => controller.current?.retry(), soundOff };
 }
 
 /** The embedded card's simpler view of the same engine (its states are unchanged since 3.6). */

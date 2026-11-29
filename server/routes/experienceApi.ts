@@ -29,7 +29,7 @@ const bodyError:ErrorRequestHandler=(err,_req,res,_next)=>{res.status(err?.type=
  * network and for the whole process; unqualified ingress (one shared key) is held to the process ceiling.
  */
 export const COUNTDOWN_READS_PER_VISITOR=1200,COUNTDOWN_READS_TOTAL=12000;
-experienceRouter.get('/countdown',privateResponse,createClockAdmission({perVisitor:COUNTDOWN_READS_PER_VISITOR,total:COUNTDOWN_READS_TOTAL,identify:greetingVisitor}),handle(()=>countdownState()));
+experienceRouter.get('/countdown',privateResponse,createClockAdmission({perVisitor:COUNTDOWN_READS_PER_VISITOR,total:COUNTDOWN_READS_TOTAL,identify:greetingVisitor}),handle(()=>countdownState(new Date(),process.env.COUNTDOWN_MUSIC)));
 experienceRouter.use(privateResponse,createRateLimiter({windowMs:60000,max:240,key:visitorRateKey,enforceInTests:true}),jsonBody({limit:'8kb'}),bodyError);
 experienceRouter.get('/state',handle(()=>ExperienceService.state()));
 experienceRouter.get('/templates',handle(req=>{

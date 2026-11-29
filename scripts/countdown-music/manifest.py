@@ -50,12 +50,24 @@ def duration(path: str) -> float:
     return round(float(out.strip()), 2)
 
 
-def files(directory: str, name: str) -> dict:
+FOLDER = 'mysteryhub/countdown-audio/v2'
+HOST = 'https://res.cloudinary.com/da6oeat7m/video/upload'
+
+
+def files(directory: str, name: str, opus_kbps: int = 96) -> dict:
+    """Each format has its own Cloudinary public ID (folder per format), so one upload can never overwrite the other."""
     out = {}
-    for fmt, codec in (('webm', 'Opus in WebM, 96 kbps target, 48 kHz stereo'), ('mp3', 'MP3 VBR (LAME V2), 44.1 kHz stereo')):
+    for fmt, codec in (('webm', f'Opus in WebM, {opus_kbps} kbps target, 48 kHz stereo'), ('mp3', 'MP3 VBR (LAME V2), 44.1 kHz stereo')):
         path = os.path.join(directory, f'{name}.{fmt}')
-        out[fmt] = {'path': f'countdown-audio/v1/{name}.{fmt}', 'codec': codec, 'bytes': os.path.getsize(path), 'seconds': duration(path)}
+        out[fmt] = {'publicId': f'{FOLDER}/{fmt}/{name}', 'url': f'{HOST}/{FOLDER}/{fmt}/{name}.{fmt}', 'codec': codec,
+                    'bytes': os.path.getsize(path), 'seconds': duration(path), 'sha256': sha256(path)}
     return out
+
+
+def sha256(path: str) -> str:
+    import hashlib
+    with open(path, 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest()
 
 
 def reports(path: str) -> dict:
@@ -127,24 +139,41 @@ def main():
             'files': files(a.music, name),
         })
     cues = []
-    for name, what in (('final-minute', 'The final minute: a piano build from T-60 to midnight.'),
-                       ('ticks', 'The final ten seconds: ten cues in 2-second slots, one per visible second.'),
-                       ('midnight-fx', 'Midnight: impact, boom and golden fireworks (synthesised, with piano impact chord).'),
-                       ('midnight-music', 'Midnight: the Auld Lang Syne chorus in festive octaves, then a calm final chord.')):
-        cues.append({
+    timeline_path = os.path.join(a.cues, 'midnight-timeline.json')
+    timeline = json.load(open(timeline_path)) if os.path.exists(timeline_path) else {}
+    mix = timeline.get('mix', {})
+    synthesised = ('Original sound design, synthesised in scripts/countdown-music/fireworks.py from a physical model (shock '
+                   'waves, booms, crackling stars, whistles, comets, an outdoor space). No recordings or samples are used, so '
+                   'there are no recording rights to clear and no attribution is owed for it.')
+    for name, what, performer, kbps in (
+            ('final-minute', 'The final minute: a piano build from T-60 to midnight.', PIANO + '; soft impacts and a riser synthesised in cues.py.', 96),
+            ('ticks', 'The final ten seconds: ten cues in 2-second slots, one per visible second.', PIANO + '; impacts synthesised in cues.py.', 96),
+            ('midnight-fx', 'The celebration\'s effects (about 1 min 50 s): the impact (a full-keyboard piano chord and a deep salute) '
+             'and the fireworks show, 79 fireworks of nine kinds in five movements.', PIANO + ' (the impact chord). Fireworks: ' + synthesised, 128),
+            ('midnight-music', 'The celebration\'s music: Auld Lang Syne twice through (festive octaves over a marching bass, then '
+             'warm thirds in G), a broadening last phrase and the final chord ringing out.', PIANO, 96)):
+        entry = {
             'id': name, 'description': what,
-            'composer': 'Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne motif is traditional.',
-            'performer': PIANO + '; impacts, risers and fireworks synthesised in cues.py (no samples).',
+            'composer': 'Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne is a traditional melody.',
+            'performer': performer,
             'licence': {'composition': 'Original work for Mystery Hub; traditional melody in the public domain.', 'pianoSamples': 'CC BY 3.0', 'pianoSamplesLicenceUrl': CC_BY_3},
             'attribution': ATTRIBUTION,
             'permittedUse': 'As for the playlist.',
-            'files': files(a.cues, name),
-        })
+            'files': files(a.cues, name, kbps),
+        }
+        if name.startswith('midnight-'):
+            entry['mastering'] = ('Levels set by loudness, with no compression: the music at -19 LUFS, the fireworks loud moments '
+                                  f'{mix.get("fx_momentary_p90_lufs", "about -15.5")} LUFS momentary; only the sharpest cracks are held '
+                                  f'under -2.5 dBFS by a 1.5 ms look-ahead limiter that lets go within 40 ms (at most '
+                                  f'{mix.get("crack_limiter_max_db", "5")} dB, {mix.get("crack_limiter_seconds_over_1db", "1.5")} s in all); the two '
+                                  f'stems share one -1 dBTP safety limiter (at most {abs(mix.get("limiter_max_db", 2))} dB, '
+                                  f'{mix.get("limiter_seconds_over_half_db", "0.5")} s over 0.5 dB).')
+        cues.append(entry)
     manifest = {
         'schema': 1,
         'release': 'Mystery Countdown 3.7 final',
         'generatedBy': 'scripts/countdown-music/manifest.py',
-        'servedFrom': '/countdown-audio/v1/ (pending the founder\'s hosting choice)',
+        'servedFrom': f'{HOST}/{FOLDER}/ (Cloudinary, the founder\'s choice of 29 November 2026; uploaded only after creative approval)',
         'summary': {'tracks': len(tracks), 'vocals': False, 'thirdPartyRecordings': 0, 'licencesPurchased': 0},
         'tracks': tracks,
         'cues': cues,

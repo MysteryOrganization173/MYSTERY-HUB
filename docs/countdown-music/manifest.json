@@ -2,7 +2,7 @@
   "schema": 1,
   "release": "Mystery Countdown 3.7 final",
   "generatedBy": "scripts/countdown-music/manifest.py",
-  "servedFrom": "/countdown-audio/v1/ (pending the founder's hosting choice)",
+  "servedFrom": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/ (Cloudinary, the founder's choice of 29 November 2026; uploaded only after creative approval)",
   "summary": {
     "tracks": 11,
     "vocals": false,
@@ -38,16 +38,20 @@
       },
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/silent-night.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/silent-night",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/silent-night.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
           "bytes": 2330399,
-          "seconds": 159.84
+          "seconds": 159.84,
+          "sha256": "32ad4463aa539dfdb405e32abdadeba311ba250e4420d4c3ce86acb72c544214"
         },
         "mp3": {
-          "path": "countdown-audio/v1/silent-night.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/silent-night",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/silent-night.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
           "bytes": 3144141,
-          "seconds": 159.86
+          "seconds": 159.86,
+          "sha256": "b97c58d852938025cbf080f4a54b85133bba657215c15f75777a471cf8dc30c3"
         }
       }
     },
@@ -79,16 +83,20 @@
       },
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/first-noel.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/first-noel",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/first-noel.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
           "bytes": 2328851,
-          "seconds": 159.74
+          "seconds": 159.74,
+          "sha256": "9a0ff01c95d828defe288aaaf444af2baacd8e89598999359006666fabeeac8f"
         },
         "mp3": {
-          "path": "countdown-audio/v1/first-noel.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/first-noel",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/first-noel.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
           "bytes": 3169413,
-          "seconds": 159.77
+          "seconds": 159.77,
+          "sha256": "4dadb7cac242bba485807d71224b72093435226322c14c515ce945a6c4917aa3"
         }
       }
     },
@@ -120,16 +128,20 @@
       },
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/away-in-a-manger.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/away-in-a-manger",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/away-in-a-manger.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
           "bytes": 1845991,
-          "seconds": 124.29
+          "seconds": 124.29,
+          "sha256": "689b676f20f8aaf15ac594e90e995909bfa8be31c893785a2509b02156133c02"
         },
         "mp3": {
-          "path": "countdown-audio/v1/away-in-a-manger.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/away-in-a-manger",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/away-in-a-manger.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
           "bytes": 2405133,
-          "seconds": 124.32
+          "seconds": 124.32,
+          "sha256": "3dd3dab008a6484248a6e85f2e44f0d801a5ffc35b897af8faaba7d2d0bf1e39"
         }
       }
     },
@@ -161,16 +173,20 @@
       },
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/what-child.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/what-child",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/what-child.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
           "bytes": 1978963,
-          "seconds": 136.21
+          "seconds": 136.21,
+          "sha256": "9986d828c5b7b5bf25c8a7fd135cd43cd64b5815988fab691617ca2a970042a4"
         },
         "mp3": {
-          "path": "countdown-audio/v1/what-child.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/what-child",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/what-child.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
           "bytes": 2684637,
-          "seconds": 136.25
+          "seconds": 136.25,
+          "sha256": "3838b5a69c675cf07b32dabaa7cc291d8ea9d0043dbfad7ddd64f798ef6140d7"
         }
       }
     },
@@ -202,16 +218,20 @@
       },
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/bleak-midwinter.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/bleak-midwinter",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/bleak-midwinter.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
           "bytes": 3082975,
-          "seconds": 211.56
+          "seconds": 211.56,
+          "sha256": "7959af79727d9ca663e93430c82a6172eb90302f2193465726377e1e11583c0b"
         },
         "mp3": {
-          "path": "countdown-audio/v1/bleak-midwinter.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/bleak-midwinter",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/bleak-midwinter.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
           "bytes": 4086933,
-          "seconds": 211.58
+          "seconds": 211.58,
+          "sha256": "7252f9e6fabb537d8c5e35166f76268a25479234861d0403346138674156e83e"
         }
       }
     },
@@ -243,16 +263,20 @@
       },
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/o-come-all-ye-faithful.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/o-come-all-ye-faithful",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/o-come-all-ye-faithful.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
           "bytes": 2875273,
-          "seconds": 196.3
+          "seconds": 196.3,
+          "sha256": "b158d96ab5b9680cecf7304842b15535913f035febd045bf1db59a8ae1de9b55"
         },
         "mp3": {
-          "path": "countdown-audio/v1/o-come-all-ye-faithful.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/o-come-all-ye-faithful",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/o-come-all-ye-faithful.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
           "bytes": 3841317,
-          "seconds": 196.32
+          "seconds": 196.32,
+          "sha256": "2d28323aa295cc1c8b511127178588bfbb4cc1ad03711cb77c7634ab28f97c41"
         }
       }
     },
@@ -284,16 +308,20 @@
       },
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/angels-we-have-heard.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/angels-we-have-heard",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/angels-we-have-heard.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
           "bytes": 1828176,
-          "seconds": 125.31
+          "seconds": 125.31,
+          "sha256": "90a941f7f931719618d45e69fff6c81c1f2b357323536b119e58272f2daa3dd8"
         },
         "mp3": {
-          "path": "countdown-audio/v1/angels-we-have-heard.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/angels-we-have-heard",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/angels-we-have-heard.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
           "bytes": 2390805,
-          "seconds": 125.35
+          "seconds": 125.35,
+          "sha256": "a93f75f8e6f9e946496b7e1904091c4e27f011638665c75665f9bc1f1e21e03a"
         }
       }
     },
@@ -325,16 +353,20 @@
       },
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/hark-the-herald.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/hark-the-herald",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/hark-the-herald.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
           "bytes": 2780539,
-          "seconds": 189.31
+          "seconds": 189.31,
+          "sha256": "b7e0713cbe29c21a352c7ad4bf3121bc79370495110d2a46def39031ef2df285"
         },
         "mp3": {
-          "path": "countdown-audio/v1/hark-the-herald.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/hark-the-herald",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/hark-the-herald.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
           "bytes": 3699429,
-          "seconds": 189.34
+          "seconds": 189.34,
+          "sha256": "6160059c40ec67b0fddadebbe45866de1bd85625de8720d541d7dce5263770b2"
         }
       }
     },
@@ -366,16 +398,20 @@
       },
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/joy-to-the-world.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/joy-to-the-world",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/joy-to-the-world.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
           "bytes": 1758123,
-          "seconds": 121.96
+          "seconds": 121.96,
+          "sha256": "d02c190276dee17477c12dff54ab953a07253c2d1d2912bb333495154cb62d95"
         },
         "mp3": {
-          "path": "countdown-audio/v1/joy-to-the-world.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/joy-to-the-world",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/joy-to-the-world.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
           "bytes": 2440557,
-          "seconds": 121.99
+          "seconds": 121.99,
+          "sha256": "a824dca47539cde0dd248fff471bdc1b654d04d66cda8aee25400e4c18a3ee3c"
         }
       }
     },
@@ -407,16 +443,20 @@
       },
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/auld-lang-syne.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/auld-lang-syne",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/auld-lang-syne.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
           "bytes": 2965896,
-          "seconds": 199.38
+          "seconds": 199.38,
+          "sha256": "f0985dda69eb64f82b87a2eb6c2b1a6392ef89acfba608d8e9904e665dde909b"
         },
         "mp3": {
-          "path": "countdown-audio/v1/auld-lang-syne.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/auld-lang-syne",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/auld-lang-syne.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
           "bytes": 3884901,
-          "seconds": 199.42
+          "seconds": 199.42,
+          "sha256": "eb0c49e419e51088adfd04200adba0dcd4c6bd2c6d69e7c6d9aab80eba6ba3cf"
         }
       }
     },
@@ -448,16 +488,20 @@
       },
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/ode-to-joy.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/ode-to-joy",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/ode-to-joy.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
           "bytes": 2186723,
-          "seconds": 150.02
+          "seconds": 150.02,
+          "sha256": "3dc3c56d81b0f36fa03bc73588947b759b55474e80c790279aff3fcd39980b07"
         },
         "mp3": {
-          "path": "countdown-audio/v1/ode-to-joy.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/ode-to-joy",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/ode-to-joy.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
           "bytes": 2964357,
-          "seconds": 150.05
+          "seconds": 150.05,
+          "sha256": "66506f5fa27c8fb438bf6433de548c05a1437f7d96d4a19015fd143a57217112"
         }
       }
     }
@@ -466,8 +510,8 @@
     {
       "id": "final-minute",
       "description": "The final minute: a piano build from T-60 to midnight.",
-      "composer": "Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne motif is traditional.",
-      "performer": "Salamander Grand Piano V3 (Yamaha C5, sampled by Alexander Holm), played by the Mystery Hub offline renderer; impacts, risers and fireworks synthesised in cues.py (no samples).",
+      "composer": "Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne is a traditional melody.",
+      "performer": "Salamander Grand Piano V3 (Yamaha C5, sampled by Alexander Holm), played by the Mystery Hub offline renderer; soft impacts and a riser synthesised in cues.py.",
       "licence": {
         "composition": "Original work for Mystery Hub; traditional melody in the public domain.",
         "pianoSamples": "CC BY 3.0",
@@ -477,24 +521,28 @@
       "permittedUse": "As for the playlist.",
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/final-minute.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/final-minute",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/final-minute.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
           "bytes": 849022,
-          "seconds": 60.01
+          "seconds": 60.01,
+          "sha256": "b156eab71f3e78f80c320621f53fd0fc71803407d6e422db4abfc5134ca8651d"
         },
         "mp3": {
-          "path": "countdown-audio/v1/final-minute.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/final-minute",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/final-minute.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
           "bytes": 1114029,
-          "seconds": 60.02
+          "seconds": 60.02,
+          "sha256": "3243b1517ac26dcb8645574c8c8fa4dc586766bca244197c266516ce6faa055a"
         }
       }
     },
     {
       "id": "ticks",
       "description": "The final ten seconds: ten cues in 2-second slots, one per visible second.",
-      "composer": "Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne motif is traditional.",
-      "performer": "Salamander Grand Piano V3 (Yamaha C5, sampled by Alexander Holm), played by the Mystery Hub offline renderer; impacts, risers and fireworks synthesised in cues.py (no samples).",
+      "composer": "Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne is a traditional melody.",
+      "performer": "Salamander Grand Piano V3 (Yamaha C5, sampled by Alexander Holm), played by the Mystery Hub offline renderer; impacts synthesised in cues.py.",
       "licence": {
         "composition": "Original work for Mystery Hub; traditional melody in the public domain.",
         "pianoSamples": "CC BY 3.0",
@@ -504,24 +552,28 @@
       "permittedUse": "As for the playlist.",
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/ticks.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/ticks",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/ticks.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
           "bytes": 306673,
-          "seconds": 20.01
+          "seconds": 20.01,
+          "sha256": "71988a46e75b8822a77e2e587fd144c8a6b23bf220db7a24b99f63d5b4d4ff43"
         },
         "mp3": {
-          "path": "countdown-audio/v1/ticks.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/ticks",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/ticks.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
           "bytes": 336861,
-          "seconds": 20.04
+          "seconds": 20.04,
+          "sha256": "4ee0d2ee57a1c25916a1905c1541f611276ffd0074afb1edee2b803ff59d87a9"
         }
       }
     },
     {
       "id": "midnight-fx",
-      "description": "Midnight: impact, boom and golden fireworks (synthesised, with piano impact chord).",
-      "composer": "Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne motif is traditional.",
-      "performer": "Salamander Grand Piano V3 (Yamaha C5, sampled by Alexander Holm), played by the Mystery Hub offline renderer; impacts, risers and fireworks synthesised in cues.py (no samples).",
+      "description": "The celebration's effects (about 1 min 50 s): the impact (a full-keyboard piano chord and a deep salute) and the fireworks show, 79 fireworks of nine kinds in five movements.",
+      "composer": "Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne is a traditional melody.",
+      "performer": "Salamander Grand Piano V3 (Yamaha C5, sampled by Alexander Holm), played by the Mystery Hub offline renderer (the impact chord). Fireworks: Original sound design, synthesised in scripts/countdown-music/fireworks.py from a physical model (shock waves, booms, crackling stars, whistles, comets, an outdoor space). No recordings or samples are used, so there are no recording rights to clear and no attribution is owed for it.",
       "licence": {
         "composition": "Original work for Mystery Hub; traditional melody in the public domain.",
         "pianoSamples": "CC BY 3.0",
@@ -531,24 +583,29 @@
       "permittedUse": "As for the playlist.",
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/midnight-fx.webm",
-          "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
-          "bytes": 244125,
-          "seconds": 29.01
+          "publicId": "mysteryhub/countdown-audio/v2/webm/midnight-fx",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/midnight-fx.webm",
+          "codec": "Opus in WebM, 128 kbps target, 48 kHz stereo",
+          "bytes": 2120192,
+          "seconds": 109.01,
+          "sha256": "ed87088df96df74884e742048a1256bf530fc9e43e48930b1c4aaa1a2989eea1"
         },
         "mp3": {
-          "path": "countdown-audio/v1/midnight-fx.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/midnight-fx",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/midnight-fx.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
-          "bytes": 515205,
-          "seconds": 29.04
+          "bytes": 3227229,
+          "seconds": 109.03,
+          "sha256": "54f674e2ec9d7ab7f2d4b6f1d4ca88d401c3ea84b6b6def75be0386b8ebd4e4f"
         }
-      }
+      },
+      "mastering": "Levels set by loudness, with no compression: the music at -19 LUFS, the fireworks loud moments -15.5 LUFS momentary; only the sharpest cracks are held under -2.5 dBFS by a 1.5 ms look-ahead limiter that lets go within 40 ms (at most 5.0 dB, 1.61 s in all); the two stems share one -1 dBTP safety limiter (at most 1.85 dB, 0.52 s over 0.5 dB)."
     },
     {
       "id": "midnight-music",
-      "description": "Midnight: the Auld Lang Syne chorus in festive octaves, then a calm final chord.",
-      "composer": "Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne motif is traditional.",
-      "performer": "Salamander Grand Piano V3 (Yamaha C5, sampled by Alexander Holm), played by the Mystery Hub offline renderer; impacts, risers and fireworks synthesised in cues.py (no samples).",
+      "description": "The celebration's music: Auld Lang Syne twice through (festive octaves over a marching bass, then warm thirds in G), a broadening last phrase and the final chord ringing out.",
+      "composer": "Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne is a traditional melody.",
+      "performer": "Salamander Grand Piano V3 (Yamaha C5, sampled by Alexander Holm), played by the Mystery Hub offline renderer",
       "licence": {
         "composition": "Original work for Mystery Hub; traditional melody in the public domain.",
         "pianoSamples": "CC BY 3.0",
@@ -558,18 +615,23 @@
       "permittedUse": "As for the playlist.",
       "files": {
         "webm": {
-          "path": "countdown-audio/v1/midnight-music.webm",
+          "publicId": "mysteryhub/countdown-audio/v2/webm/midnight-music",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/midnight-music.webm",
           "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
-          "bytes": 383362,
-          "seconds": 29.01
+          "bytes": 1567948,
+          "seconds": 109.01,
+          "sha256": "d977727cfdbf3d616f8ad5b78f62ed54e88a61c69dadaa2f1d43b073d6d3af03"
         },
         "mp3": {
-          "path": "countdown-audio/v1/midnight-music.mp3",
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/midnight-music",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/midnight-music.mp3",
           "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
-          "bytes": 568701,
-          "seconds": 29.04
+          "bytes": 1975869,
+          "seconds": 109.03,
+          "sha256": "144b7c3ae2225210ddd368a0ac04c03fd9ab97c33d8ed500cc6aa9c968959b37"
         }
-      }
+      },
+      "mastering": "Levels set by loudness, with no compression: the music at -19 LUFS, the fireworks loud moments -15.5 LUFS momentary; only the sharpest cracks are held under -2.5 dBFS by a 1.5 ms look-ahead limiter that lets go within 40 ms (at most 5.0 dB, 1.61 s in all); the two stems share one -1 dBTP safety limiter (at most 1.85 dB, 0.52 s over 0.5 dB)."
     }
   ]
 }

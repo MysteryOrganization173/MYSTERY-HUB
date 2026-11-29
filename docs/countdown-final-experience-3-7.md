@@ -1,8 +1,8 @@
 # Mystery Hub 3.7 · Mystery Countdown: the final experience
 
-**Status:** built on branch `claude/project-thread-iqmma9` from `main` at `3bee064` (PR #160). **Waiting for the founder's creative approval.** Nothing is merged or deployed. Section 15 records the approval and release once they happen.
+**Status:** built on branch `claude/project-thread-iqmma9` from `main` at `3bee064` (PR #160). The founder approved the playlist, the layouts, the player, the Ghana wording and the Midnight Dial on 29 November. The second round (section 1A) rebuilt the fireworks and extended the celebration. **Waiting for the founder's final celebration approval.** Nothing is merged, deployed or uploaded. Section 15 records the approval and release once they happen.
 
-**What this release does not do.** It does not switch on Mystery Greetings or Mystery Gifts. It does not touch campaigns, services, Paystack, payments, prices, suppliers, refunds, SMS or broadcasts. It changes no production setting, secret, schema, environment variable or Cloudinary asset. It buys no licence. It stays out of the Website Builder.
+**What this release does not do.** It does not switch on Mystery Greetings or Mystery Gifts. It does not touch campaigns, services, Paystack, payments, prices, suppliers, refunds, SMS or broadcasts. It changes no production setting, secret, schema or environment variable. It adds one optional variable, `COUNTDOWN_MUSIC`, which is unset and changes nothing. No Cloudinary asset is uploaded until the founder approves the celebration. It buys no licence. It stays out of the Website Builder.
 
 **How to read this report.** Four kinds of evidence are kept apart:
 
@@ -21,6 +21,124 @@ I cannot listen to audio. Every judgement about sound quality in this report is 
 | The final ten seconds and midnight are underwhelming. | New sound design throughout: a piano build for the final minute, ten distinct second cues that climb in tension, and a midnight impact. The impact has a deep, controlled low end, golden fireworks across the stereo field, and the chorus of Auld Lang Syne. |
 | The page looks the same on every screen. | Five composed layouts: phone, tablet portrait, landscape (laptop, desktop and TV, two columns), ultrawide, and a centred cinematic focus for the final minute and midnight. The dial and type scale with the screen's height as well as its width. |
 | The page keeps saying Accra. | Ghana-wide wording throughout, said once where it helps rather than everywhere (section 9). The clock is unchanged: `Africa/Accra`, GMT, the server's time, and the target 1 January 2027 00:00 GMT. |
+
+## 1A. Second round: the fireworks, a longer celebration, late arrivals and Cloudinary
+
+The founder's audiovisual feedback of 29 November approved the music, layouts, player, wording and Dial, and asked for five things. This section is the summary. Sections 6 to 8, 11, 13 and 14 have the detail.
+
+| Feedback | What changed |
+|---|---|
+| The fireworks sound excessively compressed, artificial and not powerful enough. | Diagnosed (below) and rebuilt from a physical model. Every firework is its own event, with its own launch, burst, crackle and echo, and the page no longer compresses them. |
+| The celebration should last about 90 to 120 seconds, in five movements, before the Welcome 2027 playlist. | 105 seconds in the founder's five movements, with 79 fireworks of nine kinds. Auld Lang Syne now plays twice through, ending with a ringing final chord. Ode to Joy begins at 105 s. |
+| The visual fireworks should be varied and recognisable, use TVs and immersive mode well, and stay light on phones. | Redrawn from the same list as the sound: nine shapes, three kinds of launch and depth. Every burst lands exactly when it is heard. |
+| Visitors who arrive during the celebration should join it where it is. | They join at the right moment by the server's clock, never from the start. After it ends, the calm Welcome with a labelled *Replay midnight*. |
+| Host the audio on Cloudinary. | Prepared in a versioned folder with one asset per format, plus a music off switch. The upload waits for the founder's approval. |
+
+### Why the old fireworks sounded compressed and weak
+
+Measured on the previous files and the page's audio graph:
+
+1. **They were quieter than the music.** The effects stem measured −20.3 LUFS against the midnight music's −14.0. The fireworks sat about 6 dB under the piano.
+2. **The page compressed them.** Its compressor had a −2 dB threshold, a 20:1 ratio and a 0.2 s release. It caught the summed peaks of every burst and pulled the whole mix down, so each burst "pumped" the music.
+3. **Every burst was built the same way.** All 14 bursts used one recipe and one small shared reverb. Their median crest factor was 6.6 dB, where a real firework is a short, sharp peak over a quiet tail.
+4. **The crackle was encoded too tightly.** Noise-like crackle at 96 kbps Opus smears into hiss.
+
+### The new fireworks sound
+
+All of it is in `scripts/countdown-music/fireworks.py`. Each firework is synthesised from what makes the real sound:
+
+- **The launch:**
+  - a mortar's thump;
+  - a whistle, which climbs in pitch;
+  - or a comet's hissing trail.
+- **The burst:**
+  - a shock wave (a sharp N-wave crack);
+  - a deep boom with its octave;
+  - the shell's body;
+  - a low rumble.
+  - Each is shaped by its distance: far shells are duller, quieter and more echoing. They are never delayed, so each one stays in sync with its burst on screen.
+- **Afterwards:**
+  - crackling stars (hundreds of tiny pops, thinning out);
+  - or a willow's long sizzle.
+- **The space:** each firework is placed in the stereo field, with its own echo from an open outdoor space (discrete reflections and a dark tail).
+- **Groups:** shells are fired in groups, such as a pair either side, a fan of comets, a salute barrage or the finale, never as an unbroken stream.
+
+**Mixed by loudness, not by peaks:**
+
+- The music sits at −19 LUFS during the celebration.
+- The fireworks' loud moments sit 3.5 LU above the music. Together they measure −16 LUFS, the same as the playlist.
+- Only the sharpest cracks are held, at −2.5 dBFS, by a limiter that lets go within 40 ms. It acts for 1.6 s in all.
+- One −1 dBTP safety limiter is shared by both stems. It acts by at most 1.9 dB, for 0.5 s in all.
+- There is no compression.
+- **The page's compressor is now a safety limiter:** −0.5 dB threshold, 1 ms attack, 80 ms release. The files already peak below it, so it rarely acts, and the visitor's volume setting is untouched.
+- The effects are encoded at 128 kbps Opus.
+
+| Measure | Before | Now |
+|---|---|---|
+| Fireworks against the music | about 6 dB quieter | loud moments 3.5 LU louder |
+| Crest factor, median burst | 6.6 dB | 10.9 dB (18.3 dB at the 90th percentile) |
+| Peak-to-loudness ratio, effects | not measured | 17.3 dB |
+| Compression on the page | 20:1 from −2 dB | none (a −0.5 dB safety limiter) |
+| Effects encoding | Opus 96 kbps | Opus 128 kbps |
+| Fireworks | 14, about 16 s | 79 of nine kinds, 105 s |
+
+**This is not the old audio turned up.** The fireworks were rebuilt, the music was brought down to make room for them, and the overall loudness is the same as the playlist.
+
+**No recordings were used.** I looked for real firework recordings that could be licensed for this use, but the build machine cannot reach sound libraries such as Freesound, and no licence purchase is authorised. The sound is therefore entirely synthesised: there are no recording rights to clear and no attribution is owed for it. If the founder would rather have real recordings, two options are open:
+
+- allow `freesound.org` in this environment's network settings and approve specific CC0 recordings to download; I would then blend them in as layers;
+- or buy a licence.
+
+### The celebration's five movements
+
+| Movement | Time | Fireworks | Music |
+|---|---|---|---|
+| Impact | 0–10 s | The midnight chord and a deep salute at 0 s, then 10 more: chrysanthemums either side, crackle, a ring and a palm | Auld Lang Syne begins at 2.4 s in festive octaves over a marching bass |
+| Festive | 10–30 s | 22, the busiest: a fan of comets at about 15 s and a salute barrage at 25 s | Octaves continue |
+| Sustained | 30–60 s | 23, steadier: willows, rings, crossettes and crackle | The second time through, in warm thirds in G, from about 52 s |
+| Relaxed | 60–90 s | 10, spaced out | Thirds continue, a little slower; sharing returns at 60 s |
+| Closing | 90–105 s | 13: a comet fan, then the grand willow finale at 99.5 s | A broadening last phrase; the final chord at 99.5 s rings to 105 s |
+
+After 105 s the Welcome 2027 playlist begins with Ode to Joy, faded in over 1.5 s. Ode to Joy never starts before the celebration ends (a test pins this).
+
+**No irritating repetition.** No two moments repeat: every firework is a separate entry in one 105-second list. Groups are at most 7 bursts in any 2 seconds, and no gap is longer than 4 seconds (tests pin both).
+
+### The visual fireworks
+
+The canvas draws the same list the sound is made from (`src/countdown/fireworksShow.ts`, generated by `fireworks.py`). So every burst is seen exactly when it is heard, and its place on screen matches its place in the stereo field.
+
+- **Nine shapes:**
+  - peony;
+  - chrysanthemum (with trailing stars and glitter);
+  - willow (long golden trails that droop and hang);
+  - ring (a tilted circle);
+  - palm;
+  - crossette (stars that split into four);
+  - crackle;
+  - salute (a small white flash point);
+  - comet.
+- **Three launches:** a mortar's ember, a whistle's wavering spark and a comet's bright tail.
+- **Depth:** far shells are smaller and fainter.
+- **Large screens:** bursts reach up to 1.25 times wider on wide screens and TVs, and the show spreads across the whole width. Immersive mode shows it over the dial with nothing else on screen.
+- **Phones held upright:** the show spreads from the top of the screen to below the dial, with bursts a little larger.
+- **Physics:** sparks slow in the air and then sink at a steady speed. Willows droop and hang instead of streaking off the screen.
+- **No dangerous flashing:**
+  - soft blooms that cover only a small circle;
+  - at most three blooms begin in any second;
+  - no full-screen flash.
+- **Reduced motion:** no fireworks. Only the calm six-second moment.
+- **Cost:** sparks scale with screen area up to a cap, and the canvas keeps its Full-HD pixel budget (section 13 F).
+
+### Late arrivals and replay
+
+- **Opening or returning during the celebration:**
+  - the visitor joins it at the right moment, by the server's clock (`celebrationElapsed` in `audioPlan.ts`);
+  - fireworks, effects and music all start from that point;
+  - the midnight reveal is skipped, because that moment has passed;
+  - the live event never restarts.
+- **In its last 5 seconds, or after it:** the normal Welcome 2027, with **Replay midnight** (labelled "Replay · not live"). The replay plays the full 105 seconds from the start.
+- **Audio never holds anything back.** The visuals follow the clock. The audio joins at the clock's position when it is ready, and is realigned if it drifts by more than 0.2 s.
+- **Sharing** is hidden during the first 60 seconds of the live show. It returns at 60 s, or at once for a visitor who joins after that.
 
 ## 2. Creative direction
 
@@ -106,10 +224,12 @@ A test checks that the manifest agrees with the player's own list.
 |---|---|---|
 | One track (average; range) | 2.36 MB (1.76–3.08) | 3.16 MB (2.39–4.09) |
 | An hour of continuous listening | about 53 MB | about 70 MB |
-| The countdown's own sounds, fetched in the final hour (second cues and midnight effects) | 0.55 MB | 0.85 MB |
+| Second cues, fetched in the final hour (countdown sounds on) | 0.31 MB | 0.34 MB |
+| Midnight effects, streamed from T−60 s (countdown sounds on; 128 kbps Opus) | 2.12 MB | 3.23 MB |
 | Final-minute build (only with music on) | 0.85 MB | 1.11 MB |
-| Midnight music (only with music on) | 0.38 MB | 0.57 MB |
-| **Total storage, all files, both formats** | 27.7 MB | 37.2 MB, **65.0 MB together** |
+| Midnight music (only with music on) | 1.57 MB | 1.98 MB |
+| **One visit with sound on, from the final minute through the celebration** | **4.85 MB** | **6.66 MB** |
+| **Total storage, all files, both formats** | 30.8 MB | 41.4 MB, **72.2 MB together** |
 
 **Total storage is not what a visitor downloads.** A visitor downloads one format, one track at a time, and only after tapping *Play music*.
 
@@ -158,22 +278,22 @@ A test checks that the manifest agrees with the player's own list.
 
 ## 6. Audio delivery
 
-- **Not in the JavaScript.** The recordings are separate files under `/countdown-audio/v1/`, versioned so a file never changes once published.
+- **Not in the JavaScript.** The recordings are separate files on Cloudinary, under `mysteryhub/countdown-audio/v2/` (section 14). The folder is versioned, so a file never changes once published.
 - **Nothing before the tap.** Before the tap, no audio element, audio context or audio file exists.
 - **The sound code is its own download, too.** The player, the controller and the music list (about 7.8 KB compressed) load only when the visitor reaches for **Play music** (hover, keyboard focus or the press itself), so the countdown's own code is the same size as before it had music. The tap unlocks audio straight away (`audioUnlock.ts`), so phones accept it even while the code is still arriving; the music then starts from wherever the clock is.
 - **One track at a time.** After the tap:
   - the current track loads;
   - the next one is fetched 30 seconds before the current one ends (never with Data Saver on, when it simply loads as it starts);
   - the two decks crossfade.
-- **The countdown's own sounds** (second cues and midnight effects) are fetched once the final hour begins, or for a replay. They are decoded once.
+- **The countdown's own sounds:**
+  - The second cues (0.3 MB) are fetched once the final hour begins, or for a replay, and decoded once.
+  - The midnight effects last 109 seconds. Decoded, they would take about 42 MB of memory, so a fourth audio element streams them instead.
+  - That stream starts loading at T−60 s and plays from the clock's position. It keeps playing if the music is paused.
 - **Volume** runs through Web Audio, so it works on iPhones too. They ignore an audio element's own volume.
-- **A safety limiter** guards the sum of the build and a cue. The recordings are mastered, so it rarely acts.
+- **A safety limiter** guards the sum of all four decks (−0.5 dB, 1 ms attack, 80 ms release). It replaces the old compressor, which squashed the fireworks (section 1A). The files are mastered below it, so it rarely acts.
 - **Slow or failed audio never holds the countdown back.** Late audio joins at the moment the clock calls for. Audio that never arrives stays silent while the visuals carry on.
 
-**Where the files live is the founder's choice** (section 14):
-
-- same-origin `public/countdown-audio/v1/`, served by the existing Render static site;
-- or Cloudinary, which needs an account change, so it is prepared here but not done.
+**The files live on Cloudinary**, as the founder chose on 29 November (section 14).
 
 ## 7. The countdown's sound design
 
@@ -191,19 +311,19 @@ All of it is original (`scripts/countdown-music/cues.py`). The piano notes are S
   - Peaks rise from −11 to −5.5 dBTP across the ten, so tension grows without the last one being loud.
   - Each cue starts when the page shows its second, from where that second already is. The clock leads.
   - The last cue gives way, with a 60 ms fade, as midnight lands.
-- **Midnight (29 seconds, two stems that start together):**
-  - **The effects stem:** a full-keyboard F major impact chord with a deep low end, then 14 golden fireworks across the stereo field, in an outdoor space.
-  - **The music stem:** the chorus of Auld Lang Syne in festive octaves, settling into a calm final chord.
+- **Midnight (105 seconds, two stems that start together; section 1A):**
+  - **The effects stem:** a full-keyboard F major impact chord and a deep salute, then 79 fireworks in five movements, in an open outdoor space.
+  - **The music stem:** Auld Lang Syne twice through, first in festive octaves over a marching bass and then in warm thirds in G. A broadening last phrase leads to the final chord, which rings out.
   - With music off, the effects still play. With countdown sounds off, the music still plays.
-  - At T+25 the New Year playlist begins with Ode to Joy.
+  - At T+105 s the New Year playlist begins with Ode to Joy.
 
 **Measured on the previews** (`previews.py`, which mixes them with the page's own timings):
 
 | Preview | Integrated loudness | True peak |
 |---|---|---|
-| Final ten seconds | −14.8 LUFS | −1.6 dBTP |
-| Midnight transition | −16.3 LUFS | −1.3 dBTP |
-| Effects only | −19.1 LUFS | −2.4 dBTP |
+| Final ten seconds (T−13 to T+12) | −14.5 LUFS | −1.2 dBTP |
+| Complete midnight (T−70 to T+140) | −16.5 LUFS | −1.2 dBTP |
+| Fireworks without music (T−12 to T+112) | −18.6 LUFS | −1.3 dBTP |
 
 There is no clipping anywhere.
 
@@ -218,18 +338,18 @@ There is no clipping anywhere.
   - Very large numerals in the dial, one gentle entrance each.
   - The title steps aside.
   - The ten gold segments go out one by one.
-- **Midnight (22 seconds, `CELEBRATION_SECONDS`):**
+- **Midnight (105 seconds, `CELEBRATION_SECONDS`):**
   - A light reveal blooms behind 2027.
   - The ring sweeps to full, with 12 rays and 28 sparks.
   - The outlined 7 fills with light.
-  - **Golden fireworks** are drawn on one canvas over the whole screen. There are 14 bursts, each landing exactly when its sound does, because both use the same list (`FIREWORKS` in `audioPlan.ts`, from `cues.py`).
-  - The kicker reads "Afehyia pa! · Happy New Year". Sharing is hidden while it plays.
-  - The show ends by itself when its last spark fades, at about 16 s.
+  - **Golden fireworks** are drawn on one canvas over the whole screen. There are 79 of nine kinds, each landing exactly when its sound does, because both come from the same list (`SHOW` in `fireworksShow.ts`, generated by `fireworks.py`; section 1A).
+  - The kicker reads "Afehyia pa! · Happy New Year". Sharing is hidden for the first 60 seconds.
+  - The show ends by itself at 105 s, when its last spark fades.
 - **How the fireworks stay light:**
   - The positions are worked out from time rather than stepped frame by frame, so a slow device never falls behind.
   - The particle count scales with the screen up to a cap.
   - The canvas has a pixel budget of one Full-HD screen (up to 1.5× on phones). A 4K screen draws the sparks at half resolution and the browser scales them up; at full 4K resolution the show made the page's main thread about three times busier in the lab.
-  - The fireworks code (1.5 KB compressed) loads during the final minute, or when **Replay midnight** is pressed, never with the page.
+  - The fireworks code loads during the final minute, or when **Replay midnight** is pressed, never with the page.
   - The random generator is seeded, so every visit and every recording draws the same show.
   - Nothing flashes.
 - **After:** a calm Welcome 2027 with the lit dial, warm wishes, New Year sharing, **Replay midnight** (labelled "Replay · not live"), the way home, and Ode to Joy.
@@ -290,14 +410,14 @@ Screenshots of every required size are in section 13.
 
 **Handled:**
 
-- **Late arrival:** joins the build where it is.
+- **Late arrival:** joins the build, or the celebration, where it is (section 1A).
 - **Hidden tab:** pauses, and the clock re-checks on return.
 - **Sleep across midnight:** the clock confirms with the server. Music waits during "Synchronising" and never guesses.
 - **Device clock changed:** the count stays the server's.
 - **Failed audio:** silence while the visuals carry on.
 - **Refused autoplay:** said plainly.
 - **Replay:** labelled, with the effects fetched for it. Afterwards the paused track resumes.
-- **One live celebration per page load.** Someone who arrives later gets a calm Welcome and never a live midnight.
+- **One live celebration per page load, never restarted.** Someone who arrives during it joins at the right moment; someone who arrives after it gets the calm Welcome and *Replay midnight*.
 
 ## 12. Accessibility
 
@@ -363,33 +483,64 @@ The recordings are real time. The phone recordings captured 43 to 50 frames a se
 
 **These are browser emulation only.** No physical phone, tablet or television was used. The brand mark in the screenshots is a local copy, because the sandbox cannot reach Cloudinary.
 
-## 14. Hosting plan (founder decision)
+## 14. Hosting: Cloudinary (founder decision, 29 November)
 
-**Option 1, recommended: same origin, with no account change.**
+**Where:** cloud `da6oeat7m` (Free plan), folder `mysteryhub/countdown-audio/v2/`, uploaded as `resource_type: video`.
 
-- Add the 30 files (65 MB) to `public/countdown-audio/v1/`. Render's static site serves them from `/countdown-audio/v1/`, as it already serves `/og/` images.
-- Range requests and caching should work as for any other static file. This has not been checked on the live host, because the sandbox cannot reach the domain.
-- No CORS is involved.
-- **Cost:** the repository grows by about 65 MB, and audio counts toward the Render bandwidth allowance.
-- This is how the local review build was staged.
+**One asset per format**, so one upload can never overwrite the other:
 
-**Option 2: Cloudinary.** This needs the founder's approval for the account change.
+- public ID `mysteryhub/countdown-audio/v2/webm/<id>` for Opus;
+- public ID `mysteryhub/countdown-audio/v2/mp3/<id>` for MP3.
 
-- Upload the same 30 files as `resource_type: video` to the folder `mysteryhub/countdown-audio/v1/`, with public IDs equal to the file names without extension (for example `silent-night`, uploaded once as `.webm` and once as `.mp3`).
-- Then set `AUDIO_BASE` to `https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v1/`.
-- The player routes audio through Web Audio, so the files must be served with `Access-Control-Allow-Origin`. Cloudinary's delivery URLs normally send `*`, but this must be confirmed after upload.
-- **Cost:** bandwidth counts toward Cloudinary credits.
-- The sandbox cannot reach Cloudinary, so this cannot be tested from here.
+That makes 30 files, 72 MB in all. The largest is 4.1 MB, and the plan allows up to 100 MB per file.
+
+**URL:** `https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/<format>/<id>.<format>`. The file is delivered as it was uploaded, with no transformation. `music.ts` builds these URLs (`audioUrl`), and the manifest records each one's public ID, URL, size and SHA-256.
+
+**Status:** all 30 files are staged in this layout. **Nothing is uploaded yet.** The founder authorised the upload once the celebration is approved.
+
+**How the upload will be done:** each upload is signed through the Cloudinary connector, then posted to `api.cloudinary.com`. This environment's network does not allow that host yet. The founder can allow it in the environment's network settings, or the upload can run from another machine with the same commands.
+
+**Checks after upload**, against the live URLs:
+
+- `Access-Control-Allow-Origin` present (Web Audio needs CORS);
+- byte ranges: `206 Partial Content` with `Content-Range`;
+- content types `audio/webm` and `audio/mpeg`;
+- long caching (`Cache-Control`);
+- sizes and SHA-256 equal to the manifest;
+- Web Audio playback, and the MP3 fallback;
+- a blocked or missing file leaves the countdown silent, with the visuals unaffected.
+
+The review builds were already checked against those exact URLs. A local route (`scripts/countdownAudioRoute.cjs`) answered them cross-origin, in the way Cloudinary does: CORS, ranges, content types and a 30-day cache. The browser regression and recordings ran through it.
+
+**Bandwidth.** Visitors who never tap *Play music* download no audio at all.
+
+| Who | Opus | MP3 |
+|---|---|---|
+| A visitor with sound on, from the final minute through the celebration | 4.85 MB | 6.66 MB |
+| An hour of continuous playlist listening | about 53 MB | about 70 MB |
+
+- **The account's headroom:** on 28 November the account had used 4.0 of its 25 monthly credits (2.6 GB of bandwidth). One credit is 1 GB of bandwidth.
+- **What that allows:** if December's other use is similar, about 20 GB is free for audio. That is roughly 4,000 midnight visits with sound on, or about 380 hours of playlist listening, or a mix of the two.
+- **If the credits run out:** Cloudinary may stop serving files until the next cycle. The countdown then plays silently, and its visuals are unaffected.
+
+**The music off switch.** `COUNTDOWN_MUSIC=off`, set on the server, does two things:
+
+- it removes the countdown's music and sounds for new answers of the clock;
+- open pages stop the player at their next clock check, within 30 minutes.
+
+Leaving it unset, or setting any other value, keeps the music on. It is documented in `.env.example`. Setting it is a production change, so it is the founder's to make. **Recommended:** check Cloudinary usage on 31 December, and use the switch if the credits run low.
 
 ## 15. Approval and release
 
-- Founder creative approval: **pending.**
+- Founder creative approval: music, layouts, player, wording and Dial **approved on 29 November**. The rebuilt fireworks and extended celebration: **pending.**
 - **Before approval (done):** type check and build are clean. All 3,834 tests in the suite ran, with 3,771 passing and 62 skipped. The one failure was a stale 3.7.3 pin on the old seconds-light layer; it was updated for the new arm, and the countdown suites (81 tests) pass. The browser regression passed 45/45, including axe WCAG 2.1 AA on seven views.
-- **After approval:** independent review, PR, CI, merge, deployment and live verification.
+- **After approval:** the Cloudinary upload and its checks (section 14), independent review, full regression, PR, CI, merge, deployment and live verification.
 
 ## 16. Remaining limitations
 
-- **The quality of the music is unverified by ear.** I cannot hear it, and the founder's audition decides.
+- **The quality of the music and the fireworks is unverified by ear.** I cannot hear it, and the founder's audition decides.
+- **The fireworks are synthesised, not recorded** (section 1A).
+- **Cloudinary delivery is not yet verified live.** It was checked against an emulation of the same URLs; the live checks follow the upload.
 - **No physical device or TV testing.** Safari and Firefox were not run; Chromium only.
 - **iPhone:** the MP3 fallback and Web Audio routing follow documented Safari behaviour, but have not been tested on a device.
 - **Rights:** reasoned carefully, but not reviewed by a lawyer (section 3).

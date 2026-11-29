@@ -1,6 +1,6 @@
 import { Suspense, lazy, memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ArrowRight, Link2, Loader2, Maximize2, MessageCircle, Music, RefreshCw, RotateCcw, Share2, X } from 'lucide-react';
-import { useCountdownClock, countdownParts, type ClockView } from '../greetings/countdown';
+import { COUNTDOWN_TARGET_MS, useCountdownClock, countdownParts, type ClockView } from '../greetings/countdown';
 import { GREETINGS_MARK } from '../greetings/chrome';
 import { analyticsAllowed, trackExperience } from '../greetings/analytics';
 import { trackGrowth } from '../utils/growthAnalytics';
@@ -10,7 +10,7 @@ import { STAGE_ANNOUNCEMENT, isAfter, isCounting, remainingSentence, shownSecond
 import { canShareNatively, copyCountdownLink, countdownWhatsappHref, shareCountdown, COUNTDOWN_URL } from './share';
 import { fullscreenAvailable, fullscreenEvents, isFullscreen, keepScreenOn, leaveFullscreen, requestFullscreen } from './immersive';
 import { NOTE_TEXT, loadSoundRuntime, useCountdownSound } from './soundLoader';
-import { CELEBRATION_REDUCED_SECONDS, CELEBRATION_SECONDS } from './audioPlan';
+import { CELEBRATION_ACTIONS_AT, CELEBRATION_REDUCED_SECONDS, CELEBRATION_SECONDS, celebrationElapsed } from './audioPlan';
 import type { PlayerState } from './sound';
 
 // Loaded only when needed, so the countdown itself stays as light as before: the player after the tap on "Play music",
@@ -24,9 +24,10 @@ const Fireworks = lazy(() => loadFireworks().then(m => ({ default: m.Fireworks }
  *
  * Its own small surface (no app shell, account, checkout or Marketplace code). Time always comes from the server
  * through the shared engine in greetings/countdown.ts, which the card under New Year greetings also uses. The page
- * moves from calm anticipation to the final ten seconds, then one finite celebration for those who are actually here
- * at midnight; anyone arriving later gets a calm Welcome 2027 (with an optional, clearly labelled replay), and from
- * 8 January a quiet commemorative page.
+ * moves from calm anticipation to the final ten seconds, then one finite celebration (about 1 min 45 s) at midnight. A
+ * visitor who opens or returns to the page during it joins where it is by the server's clock (it never restarts);
+ * anyone arriving later gets a calm Welcome 2027 (with an optional, clearly labelled replay of the whole celebration),
+ * and from 8 January a quiet commemorative page.
  *
  * 3.7 final: a solo piano soundtrack with its own player (off until tapped), the countdown's own sounds for the final
  * ten seconds and midnight, a cinematic final minute, golden fireworks for a finite celebration, and layouts composed for
@@ -37,22 +38,29 @@ const Fireworks = lazy(() => loadFireworks().then(m => ({ default: m.Fireworks }
 let livePlayed = false;
 export const resetLiveCelebrationForTests = () => { livePlayed = false; };
 const CELEBRATION_MS = CELEBRATION_SECONDS * 1000;
+const CELEBRATION_REDUCED_MS = CELEBRATION_REDUCED_SECONDS * 1000;
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 
 export function CountdownPage() {
-  const { view, retry } = useCountdownClock(true);
-  return <CountdownExperience view={view} retry={retry} />;
+  const { view, retry, soundOff } = useCountdownClock(true);
+  return <CountdownExperience view={view} retry={retry} soundOff={soundOff} />;
 }
 
-/** The whole experience for one clock view (separate from the hook, so every phase can be rendered and tested). */
-export function CountdownExperience({ view, retry }: { view: ClockView; retry: () => void }) {
+/**
+ * The whole experience for one clock view (separate from the hook, so every phase can be rendered and tested).
+ * `soundOff`: the server's switch for music (COUNTDOWN_MUSIC=off), which takes the player away.
+ */
+export function CountdownExperience({ view, retry, soundOff = false }: { view: ClockView; retry: () => void; soundOff?: boolean }) {
   const stage = stageOf(view);
   const remaining = view.state === 'running' ? view.remainingMs : 0;
   const serverNow = view.state === 'running' || view.state === 'arrived' ? view.serverNow : null;
   const seconds = shownSeconds(remaining);
   const [celebration, setCelebration] = useState<null | 'live' | 'replay'>(null);
+  /** performance.now() at the celebration's own midnight (earlier than now for a visitor who joined late). */
   const [celebratedAt, setCelebratedAt] = useState(0);
+  const [joined, setJoined] = useState(0);
+  const [actionsBack, setActionsBack] = useState(false);
   const [motion, setMotion] = useState(true);
   const [announcement, setAnnouncement] = useState('');
   const [immersive, setImmersive] = useState(false);
@@ -72,19 +80,40 @@ export function CountdownExperience({ view, retry }: { view: ClockView; retry: (
   const opened = view.state === 'running' || view.state === 'arrived';
   useEffect(() => { if (opened) trackExperience('countdown_open'); }, [opened]);
 
-  // Midnight, live: one celebration, once. A visitor who arrives after midnight is never shown it as if live.
+  // Sound follows the clock: one call each time the shown second changes (or the stage does), never more often.
+  const { supported, sound, state: player, loading, start: startSound, warm, sync: syncSound, celebrate, stop: stopSound } = useCountdownSound();
+
+  /** Starts the celebration `elapsed` seconds in (0 for midnight itself and for a replay). Sound joins at the same point. */
+  const begin = useCallback((kind: 'live' | 'replay', elapsed: number) => {
+    const length = reducedMotion() ? CELEBRATION_REDUCED_MS : CELEBRATION_MS;
+    celebrate(kind, elapsed);
+    setJoined(elapsed);
+    setActionsBack(kind === 'live' && elapsed >= CELEBRATION_ACTIONS_AT);
+    setCelebratedAt(performance.now() - elapsed * 1000);
+    // With reduced motion the calm moment may already be over for a late arrival: the sound still joins.
+    setCelebration(length - elapsed * 1000 > 0 ? kind : null);
+  }, [celebrate]);
+
+  // Midnight: one celebration, once, by the server's clock. A visitor who opens or returns to the page during it joins
+  // where it is (it never restarts); after it, the calm Welcome 2027 with an optional, labelled replay.
   const live = view.state === 'arrived' && view.live;
+  const arrivedAt = view.state === 'arrived' ? view.serverNow : null;
   useEffect(() => {
-    if (!live || livePlayed) return;
+    if (arrivedAt === null || livePlayed) return;
+    const elapsed = celebrationElapsed(arrivedAt, COUNTDOWN_TARGET_MS);
+    if (elapsed === null) return;
     livePlayed = true;
-    setCelebration('live');
-  }, [live]);
+    begin('live', elapsed);
+  }, [arrivedAt, begin]);
   useEffect(() => {
     if (!celebration) return;
-    setCelebratedAt(performance.now());
-    const timer = window.setTimeout(() => setCelebration(null), reducedMotion() ? CELEBRATION_REDUCED_SECONDS * 1000 : CELEBRATION_MS);
-    return () => window.clearTimeout(timer);
-  }, [celebration]);
+    const length = reducedMotion() ? CELEBRATION_REDUCED_MS : CELEBRATION_MS;
+    const left = Math.max(0, celebratedAt + length - performance.now());
+    const timer = window.setTimeout(() => setCelebration(null), left);
+    // The live celebration has the screen to itself for its first minute; then the way back and sharing return.
+    const back = celebration === 'live' && !actionsBack ? window.setTimeout(() => setActionsBack(true), Math.max(0, celebratedAt + CELEBRATION_ACTIONS_AT * 1000 - performance.now())) : undefined;
+    return () => { window.clearTimeout(timer); window.clearTimeout(back); };
+  }, [celebration, celebratedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Spoken once per stage change while counting (or at a live midnight). Never each second.
   const previous = useRef<Stage>(stage);
@@ -98,15 +127,14 @@ export function CountdownExperience({ view, retry }: { view: ClockView; retry: (
 
   useEffect(() => { if (isAfter(stage)) document.title = stage === 'welcome' ? 'Happy New Year 2027 · Afehyia pa! — Mystery Hub' : 'Welcome to a beautiful 2027 — Mystery Hub'; }, [stage]);
 
-  // Sound follows the clock: one call each time the shown second changes (or the stage does), never more often.
-  const { supported, sound, state: player, loading, start: startSound, warm, sync: syncSound, celebrate } = useCountdownSound();
   const holding = live && celebration === null && !livePlayed;
-  useEffect(() => { if (celebration) celebrate(celebration); }, [celebration, celebrate]);
   useEffect(() => { syncSound({ stage, remainingMs: remaining, serverNow, holding }); }, [syncSound, stage, seconds, holding, player.started]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The server's off switch for music: the player closes and is not offered again.
+  useEffect(() => { if (soundOff) stopSound(); }, [soundOff, stopSound]);
   // The fireworks arrive during the final minute, long before midnight needs them.
   useEffect(() => { if (motion && (stage === 'minute' || stage === 'final')) void loadFireworks().catch(() => undefined); }, [motion, stage]);
 
-  const replay = useCallback(() => { void loadFireworks().catch(() => undefined); setCelebration('replay'); }, []);
+  const replay = useCallback(() => { void loadFireworks().catch(() => undefined); begin('replay', 0); }, [begin]);
   const after = isAfter(stage);
   const copy = stageCopy(stage, serverNow);
   // While the first answer is on its way, the page keeps the shape of the most likely view (the days count, with its
@@ -125,9 +153,9 @@ export function CountdownExperience({ view, retry }: { view: ClockView; retry: (
       data-motion={motion ? undefined : 'reduced'} data-player={player.started || undefined}>
       <Sky />
       {igniting && motion && <Suspense fallback={null}><Fireworks key={celebratedAt} startedAt={celebratedAt} /></Suspense>}
-      {igniting && <span key={`r${celebratedAt}`} className="cd-reveal" aria-hidden="true" />}
+      {igniting && joined < 1 && <span key={`r${celebratedAt}`} className="cd-reveal" aria-hidden="true" />}
       <div className="cd-shell">
-        <TopBar sound={supported ? { loading, start: startSound, warm } : null} player={player} immersive={immersive} onImmersive={setImmersive} root={root} />
+        <TopBar sound={supported && !soundOff ? { loading, start: startSound, warm } : null} player={player} immersive={immersive} onImmersive={setImmersive} root={root} />
         <header className="cd-head">
           <p className="cd-kicker">{kicker}</p>
           <h1 className={`cd-title${hideTitle ? ' cd-title-quiet' : ''}`} tabIndex={-1}>{igniting || stage === 'welcome' ? 'Welcome, 2027' : copy.title}</h1>
@@ -142,9 +170,9 @@ export function CountdownExperience({ view, retry }: { view: ClockView; retry: (
         </section>
         <div className="cd-time"><Timer view={view} stage={stage} retry={retry} /></div>
 
-        {/* The live celebration has the screen to itself; a replay keeps its button (and the keyboard focus on it). */}
-        {!immersive && celebration !== 'live' && <Actions stage={stage} replay={after ? replay : null} playing={celebration !== null} />}
-        {sound && player.started && <Suspense fallback={null}><Player sound={sound} state={player} immersive={immersive} /></Suspense>}
+        {/* The live celebration has the screen to itself for a minute; a replay keeps its button (and the keyboard focus on it). */}
+        {!immersive && (celebration !== 'live' || actionsBack) && <Actions stage={stage} replay={after && celebration !== 'live' ? replay : null} playing={celebration !== null} />}
+        {sound && player.started && !soundOff && <Suspense fallback={null}><Player sound={sound} state={player} immersive={immersive} /></Suspense>}
         <p className="cd-sr" aria-live="polite">{announcement}</p>
       </div>
     </main>

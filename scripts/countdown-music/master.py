@@ -67,12 +67,13 @@ def normalise(audio: np.ndarray, target: float = TARGET_LUFS, ceiling: float = C
     return limited, report
 
 
-def encode(wav: str, base: str, fade_in: float = 0.0) -> dict:
+def encode(wav: str, base: str, fade_in: float = 0.0, opus_kbps: int = 96) -> dict:
     """Opus (WebM, 96k target: transparent for solo piano, about a quarter smaller than MP3) for browsers that play it,
-    MP3 (LAME V2) for every other browser. Returns sizes and durations."""
+    MP3 (LAME V2) for every other browser. Returns sizes and durations. The fireworks use 128k: their crackle is
+    broadband noise, which Opus smears into a soft hiss at lower rates."""
     out = {}
     targets = {
-        'webm': ['-c:a', 'libopus', '-b:a', '96k', '-vbr', 'on', '-compression_level', '10', '-application', 'audio'],
+        'webm': ['-c:a', 'libopus', '-b:a', f'{opus_kbps}k', '-vbr', 'on', '-compression_level', '10', '-application', 'audio'],
         'mp3': ['-c:a', 'libmp3lame', '-q:a', '2'],
     }
     for ext, args in targets.items():

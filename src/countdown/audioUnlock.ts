@@ -4,7 +4,7 @@
  * only after that tap, so a visitor who never taps never downloads it.
  *
  * Phones allow sound only from inside a tap. So the tap itself creates the audio context, asks it to run, and plays a
- * tiny silent clip on each of the three audio elements; the controller then takes these over when it arrives, and the
+ * tiny silent clip on each of the four audio elements; the controller then takes these over when it arrives, and the
  * elements may play later without another tap.
  */
 export type AudioCtor = typeof AudioContext;
@@ -19,8 +19,9 @@ export const soundSupported = (win: Window | undefined = typeof window === 'unde
 /** A tiny silent clip: played on each deck within the first tap, so phones let the decks play later without one. */
 export const SILENCE = 'data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
 
-/** Two playlist decks and the final-minute deck. */
-export const DECKS = 3;
+/** Two playlist decks, the final-minute deck, and the celebration's effects (the fourth). */
+export const DECKS = 4;
+export const FX_DECK = 3;
 
 export interface UnlockedAudio { context: AudioContext; elements: HTMLAudioElement[] }
 

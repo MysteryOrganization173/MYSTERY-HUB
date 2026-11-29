@@ -93,11 +93,12 @@ export type ReportReason = 'abuse' | 'spam' | 'privacy';
 export const reportGreeting = (shareId: string, reason: ReportReason) =>
   call<{ accepted: true }>(`/api/experiences/greetings/${encodeURIComponent(shareId)}/report`, json({ reason }), 10_000, body => (body as { accepted?: unknown } | null)?.accepted === true ? { accepted: true } : null);
 
-export interface CountdownAnswer { remainingMs: number; serverTime: string; passed: boolean }
+/** `sound`: the countdown's music switch (only an explicit 'off' turns it off; older answers have no field). */
+export interface CountdownAnswer { remainingMs: number; serverTime: string; passed: boolean; sound?: 'on' | 'off' }
 export const fetchCountdown = () => call<CountdownAnswer>('/api/experiences/countdown', {}, 8_000, body => {
-  const b = body as { schemaVersion?: unknown; remainingMs?: unknown; serverTime?: unknown; passed?: unknown; target?: unknown } | null;
+  const b = body as { schemaVersion?: unknown; remainingMs?: unknown; serverTime?: unknown; passed?: unknown; target?: unknown; sound?: unknown } | null;
   return b && b.schemaVersion === 1 && b.target === '2027-01-01T00:00:00.000Z' && typeof b.remainingMs === 'number' && Number.isFinite(b.remainingMs) && b.remainingMs >= 0 && typeof b.serverTime === 'string' && typeof b.passed === 'boolean'
-    ? { remainingMs: b.remainingMs, serverTime: b.serverTime, passed: b.passed } : null;
+    ? { remainingMs: b.remainingMs, serverTime: b.serverTime, passed: b.passed, sound: b.sound === 'off' ? 'off' : 'on' } : null;
 });
 
 /** Interaction events only: consent and bot filtering are enforced in analytics.ts and again by the server. */

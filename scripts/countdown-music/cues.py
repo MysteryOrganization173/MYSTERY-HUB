@@ -287,91 +287,98 @@ def ticks() -> np.ndarray:
     return out
 
 
-# ───────────────────────── Midnight ─────────────────────────
+# ───────────────────────── Midnight: the celebration ─────────────────────────
+# About 1 min 50 s, in the founder's five movements (29 November 2026):
+#   0-10 s   the impact (a full-keyboard F major with a deep salute) and the opening fireworks;
+#   10-30 s  festive: Auld Lang Syne in octaves over a marching left hand, a busy, varied sky;
+#   30-60 s  sustained: the tune's second half, a lift into G major, sequences of fireworks;
+#   60-90 s  relaxed: the tune again in warm thirds, fewer and larger fireworks;
+#   90 s on  the closing: a broadening final phrase, a great golden willow on the final chord, and the chord ringing out.
+# The welcome playlist (Ode to Joy first) starts only after that, when the last spark has gone.
 
-CHORUS = [  # Auld Lang Syne's chorus (bars 9-16) in F, beats; pickup D5 at -1
-    (-1, 'D5', 1), (0, 'C5', 1.5), (1.5, 'A4', .5), (2, 'A4', 1), (3, 'F4', 1), (4, 'G4', 1.5), (5.5, 'F4', .5), (6, 'G4', 1), (7, 'D5', 1),
-    (8, 'C5', 1.5), (9.5, 'A4', .5), (10, 'A4', 1), (11, 'C5', 1), (12, 'D5', 3), (15, 'D5', 1),
-    (16, 'C5', 1.5), (17.5, 'A4', .5), (18, 'A4', 1), (19, 'F4', 1), (20, 'G4', 1.5), (21.5, 'F4', .5), (22, 'G4', 1), (23, 'A4', .5), (23.5, 'G4', .5),
-    (24, 'F4', 1.5), (25.5, 'D4', .5), (26, 'D4', 1), (27, 'C4', 1), (28, 'F4', 4)]
-CHORUS_HARM = [(0, 'F2', 'A3 C4 F4'), (2, 'D2', 'A3 D4 F4'), (4, 'G1', 'Bb3 D4 G4'), (6, 'C2', 'Bb3 E4 G4'), (8, 'F2', 'A3 C4 F4'),
-               (10, 'A1', 'A3 C4 E4'), (12, 'Bb1', 'Bb3 D4 F4'), (16, 'C2', 'A3 C4 F4'), (18, 'D2', 'A3 D4 F4'), (20, 'G1', 'Bb3 D4 G4'),
-               (22, 'C2', 'Bb3 E4 G4'), (24, 'D2', 'A3 D4 F4'), (26, 'G1', 'Bb3 D4 G4'), (27, 'C2', 'Bb3 E4 G4'), (28, 'F1', 'A3 C4 F4')]
-FIREWORKS = [  # (seconds after midnight, pan -1..1, size, height 0..1 for the visuals)
-    (0.55, -0.55, 1.0, .62), (1.35, 0.6, 0.9, .55), (2.2, 0.0, 1.1, .74), (3.05, -0.75, 0.8, .5), (3.9, 0.7, 1.0, .66),
-    (5.0, -0.2, 1.2, .78), (6.3, 0.45, 0.8, .52), (7.2, -0.6, 0.9, .6), (8.6, 0.15, 1.25, .8), (10.2, -0.4, 0.8, .56),
-    (11.4, 0.65, 0.9, .64), (13.0, 0.0, 1.3, .82), (13.35, -0.5, 0.7, .58), (13.7, 0.5, 0.7, .6)]
-CHORUS_START = 2.4   # seconds after midnight
-CHORUS_BPM = 86
+CHORUS_START = 2.4     # seconds after midnight: the tune's pickup note
+CELEBRATION_BPM = 82
 
 
-def midnight() -> tuple[np.ndarray, np.ndarray, dict]:
-    """Two stems that sum to the full celebration, so effects still play with music off and vice versa:
-    effects = the impact (full-keyboard chord, sparkle, low boom, crack) and the fireworks;
-    music   = the Auld Lang Syne chorus and its final chord."""
-    length = 29.0
-    beat = 60 / CHORUS_BPM
-    notes: list[tuple[float, int, float, float]] = []
-    pedal: list[tuple[float, bool]] = []
-    r = np.random.default_rng(1)
+def celebration_piece():
+    from abcread import parse
+    from arrange import Builder, Pass, Piece
+    from pieces import ALS_CHORDS, AULD_LANG_SYNE_MELODY
+    piece = Piece(tune=parse(AULD_LANG_SYNE_MELODY), bpm=CELEBRATION_BPM, seed=27, intro_bars=0, final_hold=8.0,
+                  passes=[Pass(melody='octaves', texture='stride', level=.64, chords=ALS_CHORDS),
+                          Pass(melody='thirds', texture='flow', fills=True, transpose=2, bridge='D7sus4:2 D7:2', level=.5, swell=.06,
+                               chords=ALS_CHORDS, tempo=.96)],
+                  final_chord='Fadd9')
+    builder = Builder(piece).build()
+    perf = builder.perform()
+    return builder, perf
+
+
+def midnight() -> tuple[np.ndarray, np.ndarray, dict, list[dict]]:
+    """Two stems that sum to the whole celebration, so the fireworks play with music off and the music without them:
+    effects = the impact (the full-keyboard chord and the midnight salute) and the fireworks show (fireworks.py);
+    music   = Auld Lang Syne, twice through, and its final chord ringing out."""
+    import fireworks as fw
+    builder, perf = celebration_piece()
+    first = min(n.t for n in perf.notes)
+    shift = CHORUS_START - first
+    final = round(shift + builder.final_time, 2)        # the final chord, seconds after midnight
+    events = fw.show(final)
+    show_end = round(max(e['at'] for e in events) + 5.0, 1)
+    length = round(max(builder.end_time + shift, show_end) + 1.5, 1)
+    n = int(length * RATE)
+    dry = render(perf, length=builder.end_time + 4)
+    music = np.zeros((n, 2))
+    place(music, room(dry, wet=0.3), shift)
     # The impact: F major across the whole keyboard, struck at once (a fast roll from the bottom), then a high sparkle.
-    for i, x in enumerate(chordm('F1 F2 C3 F3 A3 C4 F4 A4 C5 F5 A5')):
-        notes.append((0.0 + i * 0.006, x, 108 - (6 if i > 6 else 0), 2.0))
-    for i, x in enumerate(chordm('C6 F6 A6 C7 F7')):
-        notes.append((0.32 + i * 0.07, x, 74 - i * 3, 1.5))
-    impact = piano(notes, [(0.0, True), (CHORUS_START - 0.02, False)], length=length + 2, wet=0.32)[: int(length * RATE)]
-    notes = []
-    pedal += [(CHORUS_START + 0.05, True)]
-    # The chorus in festive octaves, a little slower as it closes.
-    def at(b):
-        # gentle broadening over the last 6 beats
-        stretch = 0.0 if b < 22 else (b - 22) ** 2 * 0.012
-        return CHORUS_START + b * beat + stretch * beat
-    for (b, name, d) in CHORUS:
-        x = m(name) + 12
-        lv = 88 - max(0, b - 16) * 0.9
-        notes.append((at(b) - 0.01 + float(r.normal(0, .003)), x, lv, d * beat * .97))
-        notes.append((at(b) + float(r.normal(0, .004)), x - 12, lv - 12, d * beat * .97))
-    for i, (b, bass, upper) in enumerate(CHORUS_HARM):
-        nxt = CHORUS_HARM[i + 1][0] if i + 1 < len(CHORUS_HARM) else b + 4
-        lv = 80 - max(0, b - 16) * 1.2
-        pedal += [(at(b) + 0.004, False), (at(b) + 0.06, True)]
-        lo = m(bass)
-        notes.append((at(b), lo, lv, (nxt - b) * beat))
-        notes.append((at(b), lo + 12, lv - 6, (nxt - b) * beat))
-        span = nxt - b
-        for k in range(int(span * 2)):
-            for x in chordm(upper):
-                if b >= 28 and k > 0:
-                    break
-                notes.append((at(b + k * 0.5) + float(r.normal(0, .004)), x, lv - 16 + (5 if k % 2 == 0 else 0), beat * .45 if b < 28 else 6))
-    # Last chord rings, and a final high chime.
-    for i, x in enumerate(chordm('F5 A5 C6 F6')):
-        notes.append((at(29.5) + i * 0.45, x, 52 - i * 3, 4))
-    pedal.append((length - 0.4, False))
-    music = piano(notes, pedal, length=length + 2, wet=0.32)[: int(length * RATE)]
-    out = impact.copy()
-    # The low impact and the first bloom.
-    place(out, stereo(boom(f0=84, f1=40, decay=1.1, length=3.0, body=0.45, click=0.14)), 0.0, 0.55)
-    crack = lp(rng.standard_normal(int(0.6 * RATE)), 5200) * np.exp(-np.arange(int(0.6 * RATE)) / RATE / 0.09) * 0.09
-    place(out, stereo(crack, 0), 0.0)
-    # The impact is set to land at -2.5 dBTP after the opening level (-6 dB), so the limiter only guards the sum.
-    out *= min(1.0, 10 ** ((-2.5 - (true_peak_db(out) - 6.0)) / 20))
-    # Fireworks, spread left to right, under the music.
-    sky = np.zeros_like(out)
-    for i, (when, pan, size, _) in enumerate(FIREWORKS):
-        fw = firework(size=size, distance=1.25 + 0.3 * (i % 3), seed=100 + i)
-        a = (pan + 1) * math.pi / 4
-        fw = np.stack([fw[:, 0] * math.cos(a) * 1.4 + fw[:, 1] * 0.15, fw[:, 1] * math.sin(a) * 1.4 + fw[:, 0] * 0.15], axis=1)
-        place(sky, fw, when, 0.5)
-    # An outdoor space for the fireworks (longer and darker than the piano's hall).
-    ir = hall_impulse(seconds=3.8, seed=31)
-    space = np.stack([fftconvolve(sky[:, 0], ir[:, 0])[: len(sky)], fftconvolve(sky[:, 1], ir[:, 1])[: len(sky)]], axis=1)
-    out += sky * 0.75 + lp(space, 3000) * 0.55
-    env = envelope(len(out), [0, 2.2, 4.5, 20, 29], [-6.0, -5.5, -5.0, -5.0, -5.0])[:, None]
-    timeline = {'fireworks': [{'at': w, 'x': round(0.5 + p * 0.42, 3), 'y': round(1 - h, 3), 'size': s} for (w, p, s, h) in FIREWORKS],
-                'chorusStart': CHORUS_START, 'chorusEnd': round(at(28), 2), 'settled': round(at(28) + 2.5, 2), 'length': length}
-    return music * env, out * env, timeline
+    notes = [(0.0 + i * 0.006, x, 108 - (6 if i > 6 else 0), 2.0) for i, x in enumerate(chordm('F1 F2 C3 F3 A3 C4 F4 A4 C5 F5 A5'))]
+    notes += [(0.32 + i * 0.07, x, 74 - i * 3, 1.5) for i, x in enumerate(chordm('C6 F6 A6 C7 F7'))]
+    impact = np.zeros((n, 2))
+    place(impact, piano(notes, [(0.0, True), (CHORUS_START - 0.02, False)], length=6.0, wet=0.32), 0.0)
+    # The midnight salute under it: a near, deep report (the crack and the boom you feel), in the same outdoor space.
+    salute = [{'at': 0.0, 'kind': 'salute', 'x': .5, 'y': .3, 'z': .12, 'size': 1.6, 'launch': None, 'rise': 0.0, 'from': .5, 'tone': 'white'}]
+    sky, notes_fx = fw.render_sky(salute + events, length)
+    music_g, fx_g, report = balance(music, impact, sky)
+    timeline = {'final': final, 'end': show_end, 'length': length, 'chorusStart': CHORUS_START, 'events': events, 'mix': report}
+    return music * music_g, (impact * report['impact_gain'] + sky * fx_g), timeline, events
+
+
+def momentary(audio: np.ndarray, window: float = 0.4, hop: float = 0.1) -> np.ndarray:
+    """Momentary loudness (LUFS over 400 ms windows, every 100 ms), as a loudness meter shows it."""
+    import pyloudnorm
+    meter = pyloudnorm.Meter(RATE, block_size=window)
+    k, h = int(window * RATE), int(hop * RATE)
+    out = []
+    for i in range(0, len(audio) - k, h):
+        seg = audio[i:i + k]
+        out.append(meter.integrated_loudness(seg) if np.max(np.abs(seg)) > 1e-5 else -90.0)
+    return np.array(out)
+
+
+def balance(music: np.ndarray, impact: np.ndarray, sky: np.ndarray) -> tuple[float, float, dict]:
+    """Levels by loudness, not by squashing. The music sits about 2 LU under the playlist; the fireworks are set so their
+    loud moments rise clearly above it (as they do outdoors), and their peaks are left as they are, under full scale."""
+    music_g = 10 ** ((MUSIC_LUFS - lufs(music)) / 20)
+    m = momentary(sky)
+    loud = float(np.percentile(m[m > -60], 90))
+    sky_g = 10 ** ((MUSIC_LUFS + FX_ABOVE_MUSIC_LU - loud) / 20)
+    impact_g = 10 ** ((IMPACT_PEAK_DB - true_peak_db(impact)) / 20)
+    # The sharpest cracks (a few milliseconds each) are held under FX_CEILING_DB by a fast look-ahead limiter that lets go
+    # within 40 ms, so the bodies and booms after them keep their full weight; every other moment is untouched.
+    from fireworks import _peak_gain
+    crack_g = _peak_gain(sky * sky_g, 10 ** (FX_CEILING_DB / 20), lookahead=0.0015, release=0.04)
+    reduction = -20 * np.log10(crack_g)
+    return music_g, sky_g * crack_g[:, None], {
+        'music_gain_db': round(20 * math.log10(music_g), 2), 'fx_gain_db': round(20 * math.log10(sky_g), 2),
+        'fx_momentary_p90_lufs': round(loud + 20 * math.log10(sky_g), 1), 'impact_gain': impact_g,
+        'crack_limiter_max_db': round(float(reduction.max()), 1), 'crack_limiter_seconds_over_1db': round(float(np.sum(reduction > 1) / RATE), 2),
+        'crack_limiter_moments': int(np.sum((reduction[1:] > 1) & (reduction[:-1] <= 1)))}
+
+
+MUSIC_LUFS = -19.0       # the celebration's piano: 3 LU under the playlist, so the sky has room above it
+FX_ABOVE_MUSIC_LU = 3.5  # the fireworks' loud moments (90th percentile, momentary) above the music's loudness
+FX_CEILING_DB = -2.5     # sample peak for the sharpest cracks
+IMPACT_PEAK_DB = -4.0    # the impact chord
 
 
 def limiter_gain(audio: np.ndarray, peak_db: float) -> np.ndarray:
@@ -381,7 +388,8 @@ def limiter_gain(audio: np.ndarray, peak_db: float) -> np.ndarray:
     return limit_gain(audio, peak_db - 0.3)
 
 
-def finish(audio: np.ndarray, name: str, out_dir: str, peak_db: float, gain_db: float = 0.0, gain: np.ndarray | None = None) -> dict:
+def finish(audio: np.ndarray, name: str, out_dir: str, peak_db: float, gain_db: float = 0.0, gain: np.ndarray | None = None,
+           opus_kbps: int = 96) -> dict:
     audio = audio * 10 ** (gain_db / 20)
     if gain is not None:
         audio = audio * gain[:, None]
@@ -392,27 +400,56 @@ def finish(audio: np.ndarray, name: str, out_dir: str, peak_db: float, gain_db: 
     import soundfile as sf
     sf.write(wav, audio.astype('float32'), RATE, subtype='FLOAT')
     rep = {'name': name, 'seconds': round(len(audio) / RATE, 2), 'lufs': round(lufs(audio), 2), 'true_peak_db': round(true_peak_db(audio), 2),
-           'files': encode(wav, os.path.join(out_dir, name))}
+           'files': encode(wav, os.path.join(out_dir, name), opus_kbps=opus_kbps)}
     return rep
 
 
+def crest_report(audio: np.ndarray, window: float = 0.05) -> dict:
+    """How punchy a stem is: the median and 90th percentile of peak-to-RMS over 50 ms windows that carry sound, and the
+    peak-to-loudness ratio of the whole (true peak minus integrated loudness)."""
+    mono = audio.mean(axis=1)
+    k = int(window * RATE)
+    frames = mono[: len(mono) // k * k].reshape(-1, k)
+    rms = np.sqrt(np.mean(frames ** 2, axis=1)) + 1e-12
+    peak = np.max(np.abs(frames), axis=1)
+    live = rms > 10 ** (-50 / 20)
+    crest = 20 * np.log10(peak[live] / rms[live])
+    return {'crest_median_db': round(float(np.median(crest)), 1), 'crest_p90_db': round(float(np.percentile(crest, 90)), 1),
+            'plr_db': round(true_peak_db(audio) - lufs(audio), 1)}
+
+
 if __name__ == '__main__':
-    out_dir = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/work/cues'
+    import argparse
+    import fireworks as fw
+    ap = argparse.ArgumentParser()
+    ap.add_argument('out', nargs='?', default='/home/claude/work/cues')
+    ap.add_argument('--only-midnight', action='store_true', help='keep the final minute and the ticks as they are')
+    ap.add_argument('--ts', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', 'countdown', 'fireworksShow.ts'))
+    a = ap.parse_args()
+    out_dir = a.out
     os.makedirs(out_dir, exist_ok=True)
     reports = []
-    fm = final_minute()
-    reports.append(finish(fm, 'final-minute', out_dir, -1.5, gain_db=0.0))
-    tk = ticks()
-    reports.append(finish(tk, 'ticks', out_dir, -1.5))
-    music, fx, timeline = midnight()
+    if not a.only_midnight:
+        fm = final_minute()
+        reports.append(finish(fm, 'final-minute', out_dir, -1.5, gain_db=0.0))
+        tk = ticks()
+        reports.append(finish(tk, 'ticks', out_dir, -1.5))
+    music, fx, timeline, events = midnight()
     full = music + fx
+    # One safety limiter for the sum (so the two stems still add up exactly when the page plays them together).
     g = np.minimum(np.minimum(limiter_gain(full, -1.0), limiter_gain(music, -1.0)), limiter_gain(fx, -1.0))
-    print('midnight limiter: most reduction', round(float(20 * np.log10(g.min())), 2), 'dB;',
-          'time under -0.5 dB of reduction', round(float(np.sum(g < 10 ** (-0.5 / 20)) / RATE), 2), 's')
+    timeline['mix']['limiter_max_db'] = round(float(20 * np.log10(g.min())), 2)
+    timeline['mix']['limiter_seconds_over_half_db'] = round(float(np.sum(g < 10 ** (-0.5 / 20)) / RATE), 2)
+    print('midnight limiter: most reduction', timeline['mix']['limiter_max_db'], 'dB;',
+          'time under -0.5 dB of reduction', timeline['mix']['limiter_seconds_over_half_db'], 's')
     reports.append(finish(music, 'midnight-music', out_dir, -1.0, gain=g))
-    reports.append(finish(fx, 'midnight-fx', out_dir, -1.0, gain=g))
-    reports.append(finish(full, 'midnight', out_dir, -1.0, gain=g))  # the two together, for review
+    reports.append(finish(fx, 'midnight-fx', out_dir, -1.0, gain=g, opus_kbps=128))
+    reports.append(finish(full, 'midnight', out_dir, -1.0, gain=g, opus_kbps=128))  # the two together, for review
+    for r, stem in zip(reports[-3:], (music * g[:, None], fx * g[:, None], full * g[:, None])):
+        r.update(crest_report(stem))
+    timeline.pop('events')
     with open(os.path.join(out_dir, 'midnight-timeline.json'), 'w') as f:
-        json.dump(timeline, f, indent=2)
+        json.dump({**timeline, 'fireworks': events}, f, indent=2)
+    fw.write_ts(events, {'final': timeline['final'], 'end': timeline['end'], 'length': timeline['length']}, os.path.abspath(a.ts))
     for r in reports:
         print(json.dumps(r))

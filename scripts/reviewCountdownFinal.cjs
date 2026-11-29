@@ -1,8 +1,8 @@
 /*
  * Mystery Countdown 3.7 final: founder review evidence. LOCAL ONLY, synthetic time only.
  *
- * Runs Playwright Chromium against a LOCAL production build with the recordings staged beside it
- * (`npm run build`, copy the audio into dist/countdown-audio/v1/, `npx vite preview --port 4173`). The server's clock is a
+ * Runs Playwright Chromium against a LOCAL production build (`npm run build`, `npx vite preview --port 4173`), with the
+ * recordings served at their Cloudinary URLs from a local copy (countdownAudioRoute.cjs). The server's clock is a
  * controlled answer from /api/experiences/countdown (intercepted in the browser); nothing reaches production and no
  * real time override exists anywhere.
  *
@@ -23,6 +23,7 @@
  * this script only; the page itself never records anything. Requires Playwright and ffmpeg (not project dependencies).
  */
 const { chromium } = require('playwright');
+const { routeCountdownAudio } = require('./countdownAudioRoute.cjs');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -87,6 +88,7 @@ async function open(browser, { serverAt, width, height, ua, clock = true, reduce
     await r.fulfill({ status: 200, contentType: 'application/json', headers: { 'cache-control': 'no-store' }, body: JSON.stringify({ schemaVersion: 1, timeZone: 'Africa/Accra', target: '2027-01-01T00:00:00.000Z', serverTime: new Date(now).toISOString(), remainingMs: Math.max(0, T - now), passed: now >= T }) }).catch(() => undefined);
   });
   if (MARK) await page.route('https://res.cloudinary.com/**', r => r.fulfill({ status: 200, contentType: 'image/png', body: fs.readFileSync(MARK) }));
+  await routeCountdownAudio(page, { onServe: s => (state.audio = state.audio || []).push(s) });
   await page.route('**/api/analytics/**', r => r.fulfill({ status: 204, body: '' }));
   await page.route('**/api/experiences/events', r => r.fulfill({ status: 503, contentType: 'application/json', body: '{}' }));
   await page.goto(base + '/countdown', { waitUntil: 'domcontentloaded' });
@@ -169,7 +171,7 @@ async function immersive(filter) {
  * One recording: the page from `from` (ms before midnight, negative) for `seconds`, sound started with a real tap,
  * screencast frames with their timestamps and the page's own audio, muxed into an MP4.
  */
-async function record(browser, { name, width, height, from, seconds, start = true, effectsOnly = false }) {
+async function record(browser, { name, width, height, from, seconds, start = true, effectsOnly = false, cast = null }) {
   const { page, context, state } = await open(browser, { serverAt: T + from, width, height, clock: false, init: AUDIO_TAP });
   const cdp = await context.newCDPSession(page);
   const dir = path.join(OUT, `rec-${name}`);
@@ -182,7 +184,7 @@ async function record(browser, { name, width, height, from, seconds, start = tru
     await cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => undefined);
   });
   await page.waitForSelector('.cd-dial');
-  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 82, maxWidth: width, maxHeight: height, everyNthFrame: 1 });
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 82, maxWidth: cast?.maxWidth ?? width, maxHeight: cast?.maxHeight ?? height, everyNthFrame: 1 });
   let audioStart = null;
   if (start) {
     await sleep(800);
@@ -212,7 +214,7 @@ async function record(browser, { name, width, height, from, seconds, start = tru
     audioFile = path.join(dir, 'audio.webm');
     fs.writeFileSync(audioFile, Buffer.from(b64, 'base64'));
   }
-  const audioRequests = state.requests.filter(u => /countdown-audio/.test(u)).map(u => u.replace(/^.*countdown-audio\/v1\//, ''));
+  const audioRequests = state.requests.filter(u => /countdown-audio/.test(u)).map(u => u.replace(/^.*countdown-audio\/v2\/(webm|mp3)\//, ''));
   await context.close();
   // A variable-frame-rate list from the real timestamps, then a steady 30 fps H.264 MP4 with the audio in step.
   // The screen only sends a frame when something changes, so the last frame holds until the recording stopped.
@@ -287,6 +289,13 @@ async function cost(filter) {
       for (const sound of [false, true]) cases.push({ label: `midnight ${size} ${build} sound-${sound ? 'on' : 'off'}`, base, width, height, throttle, serverAt: T - 20 * SEC, tapAfter: 600, warm: 7_400, seconds: 32, sound });
     }
   }
+  // The extended celebration's busiest stretches (the branch only; main's show ends after 22 s): the festive barrage
+  // (joined at T+20 s, measured over 20 s) and the finale (joined at T+86 s, measured to the last spark).
+  for (const [size, width, height, throttle] of [['phone', 390, 844, 4], ['tv-fhd', 1920, 1080, 1], ['tv-4k', 3840, 2160, 1]]) {
+    for (const [part, at, seconds] of [['festive', 20, 20], ['finale', 86, 18]]) {
+      for (const sound of [false, true]) cases.push({ label: `${part} ${size} branch sound-${sound ? 'on' : 'off'}`, base: BASE, width, height, throttle, serverAt: T + at * SEC, tapAfter: 600, warm: 1_000, seconds, sound });
+    }
+  }
   for (const [build, base] of [['main', MAIN], ['branch', BASE]]) {
     for (const sound of [false, true]) cases.push({ label: `days phone ${build} sound-${sound ? 'on' : 'off'}`, base, width: 390, height: 844, throttle: 4, serverAt: T - 3 * DAY, tapAfter: 600, warm: 4_000, seconds: 20, sound });
   }
@@ -311,9 +320,12 @@ async function cost(filter) {
   if (mode === 'record') {
     const browser = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] });
     const plan = [
-      { name: 'midnight-mobile-390x844', width: 390, height: 844, from: -75 * SEC, seconds: 118 },
-      { name: 'midnight-tv-1920x1080', width: 1920, height: 1080, from: -75 * SEC, seconds: 118 },
-      { name: 'final-ten-effects-only-390x844', width: 390, height: 844, from: -16 * SEC, seconds: 36, effectsOnly: true },
+      // From T-75 s to 20 s after the welcome music begins (T+105 s): never cut before the celebration has finished.
+      { name: 'midnight-mobile-390x844', width: 390, height: 844, from: -75 * SEC, seconds: 200 },
+      // The TV is captured at 1280x720 from a 1920x1080 screen (the layout is the TV's; fewer pixels per frame keep the
+      // capture smooth on this machine, which has no graphics chip).
+      { name: 'midnight-tv-1920x1080', width: 1920, height: 1080, from: -75 * SEC, seconds: 200, cast: { maxWidth: 1280, maxHeight: 720 } },
+      { name: 'final-ten-effects-only-390x844', width: 390, height: 844, from: -16 * SEC, seconds: 140, effectsOnly: true },
     ].filter(p => !filter || new RegExp(filter).test(p.name));
     const results = [];
     for (const p of plan) results.push(await record(browser, p));

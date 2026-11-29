@@ -43,7 +43,7 @@ export function useCountdownSound() {
   const [sound, setSound] = useState<CountdownSound | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadNote, setLoadNote] = useState<SoundNote>('');
-  const moment = useRef<Moment | null>(null), celebration = useRef<'live' | 'replay' | null>(null);
+  const moment = useRef<Moment | null>(null), celebration = useRef<{ kind: 'live' | 'replay'; at: number } | null>(null);
   const created = useRef<CountdownSound | null>(null), closed = useRef(false), busy = useRef(false);
   useEffect(() => { setSupported(soundSupported()); }, []);
   useEffect(() => () => { closed.current = true; created.current?.close(); }, []);
@@ -59,7 +59,13 @@ export function useCountdownSound() {
 
   /** The page reports each shown second; the controller hears it now, or as soon as it exists. */
   const sync = useCallback((next: Moment) => { moment.current = next; created.current?.sync(next); }, []);
-  const celebrate = useCallback((kind: 'live' | 'replay') => { celebration.current = kind; created.current?.celebrate(kind); }, []);
+  const celebrate = useCallback((kind: 'live' | 'replay', elapsed = 0) => {
+    // Kept with its own start time, so a controller that arrives later joins at the right point.
+    celebration.current = { kind, at: performance.now() - elapsed * 1000 };
+    created.current?.celebrate(kind, elapsed);
+  }, []);
+  /** The server switched music off: everything stops (the page no longer offers the player). */
+  const stop = useCallback(() => { created.current?.stop(); }, []);
   /** Hovering, focusing or pressing the button fetches the code a moment before the tap needs it. */
   const warm = useCallback(() => { void loadSoundRuntime().catch(() => undefined); }, []);
 
@@ -78,7 +84,7 @@ export function useCountdownSound() {
       if (!controller) return;
       created.current = controller;
       if (moment.current) controller.sync(moment.current);
-      if (celebration.current) controller.celebrate(celebration.current);
+      if (celebration.current) controller.celebrate(celebration.current.kind, (performance.now() - celebration.current.at) / 1000);
       setSound(controller);
       void controller.start();
     }, () => {
@@ -91,5 +97,5 @@ export function useCountdownSound() {
   const read = useCallback(() => sound ? snapshot(sound) : EMPTY, [sound]);
   const shown = useSyncExternalStore(subscribe, read, () => EMPTY);
   const state = !sound && loadNote ? { ...shown, note: loadNote } : shown;
-  return { supported, sound, state, loading, start, warm, sync, celebrate };
+  return { supported, sound, state, loading, start, warm, sync, celebrate, stop };
 }

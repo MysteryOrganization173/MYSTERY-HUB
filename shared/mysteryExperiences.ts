@@ -26,9 +26,13 @@ export function seasonalState(config: ExperienceConfig|null, now = new Date(), d
   const next = override ? overrideEnd : [...CALENDAR.map(p=>Date.parse(p[0])), Date.parse(EXPERIENCE_END)].find(t=>t>time);
   return {...base,active:phase!==null,appearance:phase?'seasonal':'normal',experienceId:phase?EXPERIENCE_ID:null,themeVersion:phase?EXPERIENCE_VERSION:null,phase,nextTransitionAt:next?new Date(next).toISOString():null};
 }
-export function countdownState(now=new Date()) {
+/**
+ * The countdown's answer. `sound`: the music switch (the server's COUNTDOWN_MUSIC=off turns the page's player off, for
+ * example to stop audio bandwidth; anything else, or nothing, leaves it on).
+ */
+export function countdownState(now=new Date(),music:string|undefined=undefined) {
   const remainingMs=Math.max(0,Date.parse(COUNTDOWN_TARGET)-now.getTime());
-  return {schemaVersion:1,timeZone:'Africa/Accra',target:COUNTDOWN_TARGET,serverTime:now.toISOString(),remainingMs,passed:remainingMs===0};
+  return {schemaVersion:1,timeZone:'Africa/Accra',target:COUNTDOWN_TARGET,serverTime:now.toISOString(),remainingMs,passed:remainingMs===0,sound:music?.trim().toLowerCase()==='off'?'off' as const:'on' as const};
 }
 export const GREETING_TEMPLATES = [
   {id:'christmas-afehyia-v1',occasion:'christmas-2026',category:'ghanaian',message:'Afehyia pa! Wishing you a Christmas full of good food, laughter and the people you love.'},
