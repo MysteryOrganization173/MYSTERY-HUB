@@ -555,7 +555,11 @@ Leaving it unset, or setting any other value, keeps the music on. It is document
 ## 15. Approval and release
 
 - Founder creative approval: music, layouts, player, wording and Dial **approved on 29 November**. The rebuilt fireworks and extended celebration: **pending.**
-- **Before approval (done):** type check and build are clean. All 3,834 tests in the suite ran, with 3,771 passing and 62 skipped. The one failure was a stale 3.7.3 pin on the old seconds-light layer; it was updated for the new arm, and the countdown suites (81 tests) pass. The browser regression passed 45/45, including axe WCAG 2.1 AA on seven views.
+- **Round 2, before approval (done):**
+  - Type check and build are clean.
+  - All 3,838 tests in the suite ran: 3,776 passed, 62 skipped, none failed. The countdown suites have 61 tests.
+  - The browser regression had 49 checks, including axe WCAG 2.1 AA, with the late-arrival and wide-screen sharing checks added. On the first run, 44 passed. The 5 that failed found the layout fault and the replayed midnight moment (section 13). Both were fixed, and those 5 checks and the midnight, reduced-motion and sound checks were run again: all passed.
+- **Round 1, before approval (done):** type check and build are clean. All 3,834 tests in the suite ran, with 3,771 passing and 62 skipped. The one failure was a stale 3.7.3 pin on the old seconds-light layer; it was updated for the new arm, and the countdown suites (81 tests) pass. The browser regression passed 45/45, including axe WCAG 2.1 AA on seven views.
 - **After approval:** the Cloudinary upload and its checks (section 14), independent review, full regression, PR, CI, merge, deployment and live verification.
 
 ## 16. Remaining limitations
