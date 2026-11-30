@@ -12,7 +12,7 @@ The last 12 seconds of 2026 and the first 18 seconds of 2027, at TV/desktop size
 | --- | --- | --- |
 | T−12 to T−10 | Final minute ring, seconds light | Orchestral trailer intro; distant city fireworks on the left |
 | T−10 to T−1 | Ten gold segments, numerals, light gathers on the dial | Music builds, then a one-second breath |
-| Midnight | Silver-white shell (footage) behind the dial, gold sweep, the 7 fills, warm wash | The music's drop and one big real shell with its outdoor echo |
+| Midnight | Gold and white peony (footage) opening behind the dial, gold sweep, the 7 fills, warm wash | The music's drop and one big real shell with its outdoor echo |
 | T+1 to T+18 | Champagne-gold palms, gold willows, a green-and-gold finale (footage), sparks synced to each burst, green halo on the dial | Deep shells, whistling shells, a New Year crowd, an escalating finale |
 
 ## Creative direction
