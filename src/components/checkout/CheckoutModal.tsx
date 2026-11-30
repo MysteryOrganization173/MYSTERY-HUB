@@ -402,6 +402,7 @@ export const CheckoutModal: React.FC = () => {
     if(isRegularData){checkpoint(knownReference.current||undefined);recoveryLocked.current=true;setRecoveryOnly(true);}
     return initializeServerPayment({
       isActive:active,
+      supplierFundingRequestId: isRegularData ? undefined : requestId,
       commercial:isRegularData?{requestId:directRequest.current,expectedTotalMinor:commercial.totalMinor,expectedRegularMinor:commercial.regularMinor,expectedStandardMinor:commercial.standardMinor,pricingRevision:commercial.pricingRevision,promotionRevision:commercial.promotionRevision}:undefined,
       productId: checkoutBundle.id,
       recipientPhone: phone.trim(),
@@ -445,7 +446,11 @@ export const CheckoutModal: React.FC = () => {
         if(['SERVICE_TEMPORARILY_UNAVAILABLE','PACKAGE_UNAVAILABLE'].includes(details?.code??(err as any)?.code))void refreshServiceStatus(true);
         if(details?.code==='ACTIVE_MTN_ORDER'&&details.paymentState==='not_started'&&!knownReference.current){recoveryLocked.current=false;setRecoveryOnly(false);clearDirectAttempt(sessionStorage,key,requestId);setActiveMtnConflict({orderRef:err.existingOrderReference,status:err.existingOrderStatus});return;}
         if(err.existingOrderReference){knownReference.current=err.existingOrderReference;setAttemptRef(err.existingOrderReference);checkpoint(err.existingOrderReference);}
-        if(!isRegularData){if(err.code==='ACTIVE_MTN_ORDER'||err.code==='ACTIVE_MTN_ORDER_EXISTS'){setActiveMtnConflict({orderRef:err.existingOrderReference,status:err.existingOrderStatus});return;}setServerError(err.message||'We could not confirm this payment. Check the existing order before trying again.');return;}
+        if(!isRegularData){
+          if(err.code==='ACTIVE_MTN_ORDER'||err.code==='ACTIVE_MTN_ORDER_EXISTS'){setActiveMtnConflict({orderRef:err.existingOrderReference,status:err.existingOrderStatus});return;}
+          if (err.existingOrderReference || details?.paymentState === 'unconfirmed') { recoveryLocked.current=true;setRecoveryOnly(true); }
+          setServerError(err.message||'We could not confirm this payment. Check the existing order before trying again.');return;
+        }
         if(details?.paymentState==='not_started'&&details.retryAllowed&&!knownReference.current){
           recoveryLocked.current=false;setRecoveryOnly(false);clearDirectAttempt(sessionStorage,key,requestId);
           const view=checkoutFailurePresentation(details.code);

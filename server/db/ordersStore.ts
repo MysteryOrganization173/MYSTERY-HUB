@@ -1,3 +1,4 @@
+import { fundingTransaction, isFundedTelecom, supplierFundingEnabled, SupplierFundingStore, SupplierFundingUnavailable } from './supplierFundingStore.js';
 import {legacySuccessBizHubIdentity} from '../suppliers/supplierRouting.js';
 import {ADMIN_PAYMENT_VIEW_SQL,matchesAdminPaymentView,type AdminPaymentView} from '../../shared/adminPaymentView.js';
 import {campaignForNewOrder} from '../services/campaignContext.js';
@@ -228,6 +229,7 @@ export class OrdersStore {
           order.campaign_context?JSON.stringify(order.campaign_context):null,
         ];
         await client.query(insertQuery, values);
+        await SupplierFundingStore.reserve(client, order);
         await client.query('COMMIT');
         return { success: true, order };
       } catch (err) {
@@ -364,6 +366,15 @@ export class OrdersStore {
   static async createOrder(order: OrderRecord, client?: PoolClient): Promise<OrderRecord> {
     const campaign=devMemoryStore.has(order.id)?devMemoryStore.get(order.id)!.campaign_context:campaignForNewOrder(order);
     order={...order};if(campaign)order.campaign_context=campaign;else delete order.campaign_context;
+    const needsFunding = supplierFundingEnabled() && isFundedTelecom(order);
+    if (needsFunding && !client) {
+      try {
+        return await fundingTransaction(tx => this.createOrder(order, tx));
+      } catch (error) {
+        if ((error as {code?: string})?.code === '23505') throw error; // Existing idempotency recovery.
+        throw new SupplierFundingUnavailable();
+      }
+    }
     const pool = client || getPool();
     if (pool) {
       const query = `
@@ -438,6 +449,7 @@ export class OrdersStore {
         order.campaign_context ? JSON.stringify(order.campaign_context) : null,
       ];
       await pool.query(query, values);
+      if (client) await SupplierFundingStore.reserve(client, order);
       return order;
     } else {
       devMemoryStore.set(order.id, order);
@@ -614,12 +626,13 @@ export class OrdersStore {
       updated_at: nowIso,
     };
 
+    const guarded = existing.service_type === 'afa' || existing.service_type === 'results_checker' || (supplierFundingEnabled() && isFundedTelecom(existing));
     const pool = getPool();
     if (pool) {
       const query = `
         UPDATE orders
         SET status = $1, payment_status = $2, failure_reason = $3, payment_closed_at = $4, updated_at = $5
-        WHERE id = $6 ${existing.service_type === 'afa' || existing.service_type === 'results_checker' ? "AND status = 'pending_payment' AND payment_status = 'pending' RETURNING *" : ''};
+        WHERE id = $6 ${guarded ? "AND status = 'pending_payment' AND payment_status = 'pending' AND paid_at IS NULL RETURNING *" : ''};
       `;
       const result = await pool.query(query, [
         updated.status,
@@ -629,10 +642,10 @@ export class OrdersStore {
         updated.updated_at,
         existing.id,
       ]);
-      if ((existing.service_type === 'afa' || existing.service_type === 'results_checker') && !result.rows[0]) { const current=await this.findOrder(ref); return {order:current,cancelled:false,alreadyPaid:current?.payment_status==='success'}; }
+      if (guarded && !result.rows[0]) { const current=await this.findOrder(ref); return {order:current,cancelled:false,alreadyPaid:current?.payment_status==='success'}; }
     } else {
       const current = devMemoryStore.get(existing.id);
-      if ((existing.service_type === 'afa' || existing.service_type === 'results_checker') && current?.payment_status === 'success') return {order:current,cancelled:false,alreadyPaid:true};
+      if (guarded && current?.payment_status === 'success') return {order:current,cancelled:false,alreadyPaid:true};
       devMemoryStore.set(existing.id, updated);
       devMemoryStore.set(`payref:${existing.payment_reference}`, updated);
       devMemoryStore.set(`pubref:${existing.public_reference}`, updated);
@@ -671,12 +684,13 @@ export class OrdersStore {
       updated_at: nowIso,
     };
 
+    const guarded = existing.service_type === 'afa' || existing.service_type === 'results_checker' || (supplierFundingEnabled() && isFundedTelecom(existing));
     const pool = getPool();
     if (pool) {
       const query = `
         UPDATE orders
         SET status = $1, payment_status = $2, failure_reason = $3, payment_closed_at = $4, updated_at = $5
-        WHERE id = $6 ${existing.service_type === 'afa' || existing.service_type === 'results_checker' ? "AND status = 'pending_payment' AND payment_status = 'pending' RETURNING *" : ''};
+        WHERE id = $6 ${guarded ? "AND status = 'pending_payment' AND payment_status = 'pending' AND paid_at IS NULL RETURNING *" : ''};
       `;
       const result = await pool.query(query, [
         updated.status,
@@ -686,10 +700,10 @@ export class OrdersStore {
         updated.updated_at,
         existing.id,
       ]);
-      if ((existing.service_type === 'afa' || existing.service_type === 'results_checker') && !result.rows[0]) { const current=await this.findOrder(ref); return {order:current,expired:false,alreadyPaid:current?.payment_status==='success'}; }
+      if (guarded && !result.rows[0]) { const current=await this.findOrder(ref); return {order:current,expired:false,alreadyPaid:current?.payment_status==='success'}; }
     } else {
       const current = devMemoryStore.get(existing.id);
-      if ((existing.service_type === 'afa' || existing.service_type === 'results_checker') && current?.payment_status === 'success') return {order:current,expired:false,alreadyPaid:true};
+      if (guarded && current?.payment_status === 'success') return {order:current,expired:false,alreadyPaid:true};
       devMemoryStore.set(existing.id, updated);
       devMemoryStore.set(`payref:${existing.payment_reference}`, updated);
       devMemoryStore.set(`pubref:${existing.public_reference}`, updated);
@@ -764,10 +778,19 @@ export class OrdersStore {
           .slice(0, limit);
       }
 
+      if (supplierFundingEnabled()) {
+        try { candidates.push(...await SupplierFundingStore.claimClosedPayments()); }
+        catch { console.warn('[Stale Reconciler] Closed supplier commitments unavailable; retaining funding.'); }
+      }
       scanned = candidates.length;
 
       for (const order of candidates) {
         try {
+          if (await SupplierFundingStore.releaseUnstarted(order)) {
+            const expired = await this.expireOrder(order.id, 'supplier_funding_initialization_never_started');
+            if (expired.expired) expiredCount++;
+            continue;
+          }
           const txRes = await PaystackServerService.verifyTransaction(order.payment_reference);
           await CommercialService.paymentFailed(order,txRes);
 
