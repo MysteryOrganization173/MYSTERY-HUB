@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Countdown concept</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@1,9..144,500;1,9..144,600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=block" rel="stylesheet">
+<style>
+/* Concept only: every motion here is computed from one time value so frames render exactly. */
+:root {
+  --ink: #020806; --night: #04110c; --pine: #0b2a20; --velvet: #0f3a2b; --green: #00a859; --green-light: #3ddc97;
+  --gold: #e9b949; --champagne: #f3d79a; --gold-deep: #a8771d; --ivory: #fbf4e6; --silver: #d9dee6;
+  --berry: #b3263f; --wine: #3a0f1c; --text-2: #d3cbbb; --text-3: #aea590;
+  --serif: 'Fraunces', Georgia, serif; --sans: 'Plus Jakarta Sans', system-ui, sans-serif; --display: 'Outfit', system-ui, sans-serif;
+  --s: 1px;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--ink); color: var(--ivory); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+.stage { position: fixed; inset: 0; overflow: hidden; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#sky { z-index: 0; } #foot { z-index: 1; mix-blend-mode: screen; } #fx { z-index: 3; }
+.scrim { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgba(2,8,6,.82) 0%, rgba(2,8,6,.55) 13%, rgba(2,8,6,0) 26%); }
+.ui { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; padding: calc(var(--s)*20) calc(var(--s)*28); }
+.ui.top { z-index: 4; pointer-events: none; }
+.topbar { width: 100%; display: flex; align-items: center; justify-content: space-between; min-height: calc(var(--s)*48); }
+.mark { display: inline-flex; align-items: center; gap: calc(var(--s)*9); font: 600 calc(var(--s)*13.5)/1 var(--display); letter-spacing: .04em; color: var(--text-2); }
+.mark img { width: calc(var(--s)*24); height: auto; display: block; }
+.tools { display: flex; gap: calc(var(--s)*8); }
+.tool { display: inline-flex; align-items: center; gap: calc(var(--s)*7); height: calc(var(--s)*40); padding: 0 calc(var(--s)*14); border-radius: 999px; border: 1px solid #f3d79a33; background: #0b2a2066; color: var(--champagne);
+  font: 600 calc(var(--s)*12.5)/1 var(--sans); backdrop-filter: blur(6px); }
+.tool svg { width: calc(var(--s)*15); height: calc(var(--s)*15); }
+.tool.is-on { border-color: #00a85977; color: #bff3d9; background: #003d2266; }
+.tool .dot { width: calc(var(--s)*6); height: calc(var(--s)*6); border-radius: 50%; background: var(--green-light); box-shadow: 0 0 8px var(--green); }
+.kicker { font: 700 calc(var(--s)*12)/1.3 var(--display); letter-spacing: .26em; text-transform: uppercase; color: var(--champagne); }
+.kicker .sep { color: var(--gold-deep); margin: 0 .5em; }
+.title { margin-top: .28em; font: italic 500 calc(var(--s)*56)/1.04 var(--serif); letter-spacing: -.02em; color: var(--ivory); }
+.title em { font-style: italic; background: linear-gradient(100deg, #fff6dc, var(--champagne) 40%, var(--gold) 75%, #c99a3a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lede { margin-top: calc(var(--s)*14); font-size: calc(var(--s)*16.5); line-height: 1.5; color: var(--text-2); max-width: 34em; }
+.focus-head { margin-top: calc(var(--s)*24); text-align: center; }
+.dial-wrap { position: relative; flex: 1; width: 100%; display: grid; place-items: center; }
+.dial { position: relative; aspect-ratio: 1; }
+.dial svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.dial-center { position: absolute; inset: 15%; display: grid; place-items: center; text-align: center; container-type: inline-size; }
+.num { font: italic 600 60cqi/1 var(--serif); letter-spacing: -.04em; background: linear-gradient(170deg, #fffaf0 10%, var(--champagne) 45%, var(--gold) 75%, #b9862c); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 2.2cqi #e9b94955); }
+.year { position: relative; display: inline-flex; font: italic 500 31cqi/1 var(--serif); letter-spacing: -.03em; color: var(--ivory); }
+.year .seven { position: relative; display: inline-block; }
+.year .seven .outline { color: transparent; -webkit-text-stroke: .35cqi #f3d79aaa; }
+.year .seven .fill { position: absolute; inset: 0; overflow: hidden; }
+.year .seven .fill span { display: block; background: linear-gradient(180deg, #fff3d0, var(--champagne) 35%, var(--gold) 70%, #b9862c); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 3cqi #e9b94988); }
+.caption { margin-top: 3.5cqi; font: 700 4cqi/1 var(--display); letter-spacing: .3em; text-transform: uppercase; color: #cfd6cf; opacity: .85; }
+.counter { display: inline-flex; gap: 0; margin-top: calc(var(--s)*26); border: 1px solid #f3d79a2e; border-radius: calc(var(--s)*16); background: linear-gradient(180deg, #0f3a2b55, #04110c88); }
+.counter div { padding: calc(var(--s)*12) calc(var(--s)*18) calc(var(--s)*10); text-align: center; border-left: 1px solid #f3d79a1f; }
+.counter div:first-child { border-left: 0; }
+.counter b { display: block; font: 600 calc(var(--s)*34)/1 var(--display); color: var(--ivory); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.counter small { display: block; margin-top: calc(var(--s)*6); font: 700 calc(var(--s)*9.5)/1 var(--display); letter-spacing: .2em; text-transform: uppercase; color: var(--text-3); }
+.when { margin-top: calc(var(--s)*12); font-size: calc(var(--s)*13); color: var(--text-3); }
+.invite { margin-top: calc(var(--s)*22); font-size: calc(var(--s)*14); color: var(--text-2); }
+.actions { display: flex; gap: calc(var(--s)*10); margin-top: calc(var(--s)*12); }
+.btn { display: inline-flex; align-items: center; gap: calc(var(--s)*8); height: calc(var(--s)*44); padding: 0 calc(var(--s)*18); border-radius: 999px; font: 700 calc(var(--s)*14)/1 var(--sans); }
+.btn.primary { background: var(--green); color: #031b10; box-shadow: 0 6px 22px #00a85944; }
+.btn.ghost { border: 1px solid #f3d79a44; color: var(--champagne); background: #0b2a2066; }
+.btn svg { width: calc(var(--s)*17); height: calc(var(--s)*17); }
+.split { flex: 1; width: 100%; max-width: calc(var(--s)*1240); display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: calc(var(--s)*40); }
+.split .copy { padding-left: calc(var(--s)*24); }
+.split .dial-wrap { height: 100%; }
+.mode-phone .split { grid-template-columns: 1fr; gap: 0; align-content: start; text-align: center; }
+.mode-phone .split .copy { padding: 0; display: flex; flex-direction: column; align-items: center; }
+.mode-phone .title { font-size: calc(var(--s)*33); }
+.mode-phone .lede { font-size: calc(var(--s)*14.5); margin-top: calc(var(--s)*8); }
+.mode-phone .counter b { font-size: calc(var(--s)*26); } .mode-phone .counter div { padding: calc(var(--s)*10) calc(var(--s)*12) calc(var(--s)*8); }
+.mode-phone .ui { padding: calc(var(--s)*10) calc(var(--s)*16); }
+.mode-phone .tool span.lbl { display: none; } .mode-phone .tool { padding: 0 calc(var(--s)*12); }
+.mode-phone .kicker { font-size: calc(var(--s)*10.5); }
+.mode-phone .btn { height: calc(var(--s)*42); padding: 0 calc(var(--s)*15); font-size: calc(var(--s)*13.5); }
+.season-tag { display: inline-flex; align-items: center; gap: calc(var(--s)*8); padding: calc(var(--s)*6) calc(var(--s)*13) calc(var(--s)*6) calc(var(--s)*9); border-radius: 999px; border: 1px solid #e9b94955; background: linear-gradient(90deg, #3a141ccc, #1d1a12cc); color: #fbe7c4; font: 600 calc(var(--s)*12.5)/1.2 var(--sans); }
+.foot-note { margin-top: calc(var(--s)*18); font-size: calc(var(--s)*12); color: var(--text-3); }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <canvas id="sky"></canvas>
+  <canvas id="foot"></canvas>
+  <div class="scrim" id="scrim"></div>
+  <div class="ui" id="ui"></div>
+  <canvas id="fx"></canvas>
+  <div class="ui top" id="uitop"></div>
+</div>
+<script>
+/* ───────── helpers ───────── */
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => 1 - Math.pow(1 - clamp(x), 3);
+const easeIO = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const mix = (a, b, k) => a + (b - a) * k;
+function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+const hash = (a, b) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
+const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+const PAL = {
+  champagne: hex('#f7e3b0'), gold: hex('#f0c25a'), white: hex('#fff7e6'), silver: hex('#e8edf5'),
+  green: hex('#3ddc97'), berry: hex('#ff5c7c'), amber: hex('#ffb55a'),
+};
+let W = 0, H = 0, DPR = 1, MODE = 'tv';
+const sky = document.getElementById('sky'), foot = document.getElementById('foot'), fx = document.getElementById('fx');
+function size() {
+  W = innerWidth; H = innerHeight; DPR = window.devicePixelRatio || 1;
+  for (const c of [sky, foot, fx]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
+  MODE = W < 700 ? 'phone' : 'tv';
+  document.body.classList.toggle('mode-phone', MODE === 'phone');
+  const s = MODE === 'phone' ? 1 : clamp(Math.min(W / 1440, H / 900), .8, 2.4);
+  document.documentElement.style.setProperty('--s', s + 'px');
+}
+
+/* ───────── the Midnight Dial (same geometry as Dial.tsx: 320 box, r 136) ───────── */
+const SIZE = 320, C = 160, R = 136, RING = 2 * Math.PI * R;
+function dialSVG(o) {
+  // o: { ticks, major, segments: lit|null, ringLit (0..1), sweep (0..1), secondAngle|null, star (0..1), glow (0..1), season }
+  let s = `<svg viewBox="0 0 ${SIZE} ${SIZE}" aria-hidden="true"><defs>
+    <radialGradient id="face" cx="50%" cy="40%" r="62%"><stop offset="0" stop-color="#14503b" stop-opacity=".55"/><stop offset=".62" stop-color="#0a2a1f" stop-opacity=".42"/><stop offset="1" stop-color="#020806" stop-opacity="0"/></radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3d0"/><stop offset=".45" stop-color="#f3d79a"/><stop offset=".8" stop-color="#e9b949"/><stop offset="1" stop-color="#a8771d"/></linearGradient>
+    <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4f6fa"/><stop offset="1" stop-color="#9aa6b4"/></linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3.2"/></filter>
+  </defs>`;
+  s += `<circle cx="${C}" cy="${C}" r="${R + 22}" fill="url(#face)"/>`;
+  s += `<circle cx="${C}" cy="${C}" r="${R + 17}" fill="none" stroke="#f3d79a" stroke-opacity=".16" stroke-width=".8"/>`;
+  s += `<circle cx="${C}" cy="${C}" r="${R - 16}" fill="none" stroke="#d9dee6" stroke-opacity=".10" stroke-width=".8"/>`;
+  if (o.ticks) {
+    s += '<g>';
+    for (let i = 0; i < o.ticks; i++) { const big = i % o.major === 0, a = i / o.ticks * 360;
+      s += `<line x1="${C}" y1="${C - R - (big ? 13 : 9)}" x2="${C}" y2="${C - R - 5}" transform="rotate(${a} ${C} ${C})" stroke="${big ? '#f3d79a' : '#d9dee6'}" stroke-opacity="${big ? .55 : .22}" stroke-width="${big ? 1.4 : .9}" stroke-linecap="round"/>`; }
+    s += '</g>';
+  }
+  if (o.segments !== null && o.segments !== undefined) {
+    const gap = 5, span = 36 - gap;
+    for (let i = 0; i < 10; i++) {
+      const st = (i * 36 + gap / 2 - 90) * Math.PI / 180, en = (i * 36 + gap / 2 + span - 90) * Math.PI / 180;
+      const d = `M ${C + R * Math.cos(st)} ${C + R * Math.sin(st)} A ${R} ${R} 0 0 1 ${C + R * Math.cos(en)} ${C + R * Math.sin(en)}`;
+      const lit = i >= 10 - Math.ceil(o.segments), fade = i === 10 - Math.ceil(o.segments) ? clamp((o.segments % 1 || 1) * 1.6) : 1;
+      s += lit ? `<path d="${d}" fill="none" stroke="url(#gold)" stroke-width="6" stroke-linecap="round" opacity="${(.35 + .65 * fade).toFixed(3)}"/><path d="${d}" fill="none" stroke="#f3d79a" stroke-width="9" stroke-linecap="round" opacity="${(.25 * fade).toFixed(3)}" filter="url(#soft)"/>`
+        : `<path d="${d}" fill="none" stroke="#d9dee6" stroke-opacity=".14" stroke-width="4" stroke-linecap="round"/>`;
+    }
+  } else {
+    s += `<circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="#d9dee6" stroke-opacity=".12" stroke-width="3"/>`;
+    const lit = clamp(o.ringLit);
+    if (lit > 0) {
+      s += `<circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="url(#gold)" stroke-width="${o.sweep ? 5 : 4}" stroke-linecap="round" transform="rotate(-90 ${C} ${C})" stroke-dasharray="${RING} ${RING}" stroke-dashoffset="${-(1 - lit) * RING}"/>`;
+      s += `<circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="#f3d79a" stroke-width="10" opacity="${(.18 + .3 * (o.glow || 0)).toFixed(3)}" filter="url(#soft)" transform="rotate(-90 ${C} ${C})" stroke-dasharray="${RING} ${RING}" stroke-dashoffset="${-(1 - lit) * RING}"/>`;
+    }
+    if (o.greenHalo) s += `<circle cx="${C}" cy="${C}" r="${R + 17}" fill="none" stroke="#00a859" stroke-width="1.6" opacity="${o.greenHalo.toFixed(3)}"/><circle cx="${C}" cy="${C}" r="${R + 17}" fill="none" stroke="#3ddc97" stroke-width="7" opacity="${(o.greenHalo * .35).toFixed(3)}" filter="url(#soft)"/>`;
+  }
+  if (o.secondAngle !== null && o.secondAngle !== undefined) {
+    const a = (o.secondAngle - 90) * Math.PI / 180, x = C + R * Math.cos(a), y = C + R * Math.sin(a);
+    s += `<circle cx="${x}" cy="${y}" r="9" fill="#f3d79a" opacity=".28" filter="url(#soft)"/><circle cx="${x}" cy="${y}" r="3.3" fill="#fff6dc"/>`;
+  }
+  const st = 1 + .25 * (o.star || 0);
+  s += `<g transform="translate(${C} ${C - R - 19}) scale(${st})"><path d="M0 -8 l3.2 8.8 l8.8 3.2 l-8.8 3.2 l-3.2 8.8 l-3.2 -8.8 l-8.8 -3.2 l8.8 -3.2 z" transform="translate(0 -4)" fill="#fff6dc"/></g>`;
+  if (o.star) s += `<circle cx="${C}" cy="${C - R - 19}" r="${16 + 20 * o.star}" fill="#fff3d0" opacity="${(.35 * o.star).toFixed(3)}" filter="url(#soft)"/>`;
+  return s + '</svg>';
+}
+
+/* ───────── UI per state ───────── */
+const ICON = {
+  music: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
+  full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  wa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-11.8 7L4 20l1.1-4A8 8 0 1 1 20 12z"/></svg>',
+  link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+};
+function topbar(playing) {
+  return `<div class="topbar"><span class="mark"><img src="assets/mark.png" alt="">Mystery Hub</span><span class="tools">
+    <span class="tool ${playing ? 'is-on' : ''}">${playing ? '<i class="dot"></i>' : ICON.music}<span class="lbl">${playing ? 'Music on' : 'Play music'}</span></span>
+    <span class="tool">${ICON.full}<span class="lbl">Full screen</span></span></span></div>`;
+}
+function yearMark(fill) {
+  return `<span class="year">202<span class="seven"><span class="outline">7</span><span class="fill" style="clip-path: inset(${((1 - fill) * 100).toFixed(2)}% 0 0 0)"><span>7</span></span></span></span>`;
+}
+
+/* ───────── sky ───────── */
+const STARS = (() => { const r = rng(7); return Array.from({ length: 170 }, () => ({ x: r(), y: r() * .85, s: .4 + r() * 1.3, a: .25 + r() * .6, tw: r() * 6.28 })); })();
+function drawSky(st) {
+  const g = sky.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
+  // base: deep evergreen night, never navy
+  let bg = g.createRadialGradient(W * .5, -H * .15, 0, W * .5, -H * .15, Math.max(W, H) * 1.25);
+  const top = st.season === 'christmas' ? '#134432' : '#0c3326';
+  bg.addColorStop(0, top); bg.addColorStop(.34, '#072019'); bg.addColorStop(.66, '#03110c'); bg.addColorStop(1, '#010504');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // horizon warmth: berry and wine at Christmas, champagne gold on New Year's Eve
+  const hz = g.createRadialGradient(W * .5, H * 1.18, 0, W * .5, H * 1.18, Math.max(W * .85, H * .9));
+  if (st.season === 'christmas') { hz.addColorStop(0, 'rgba(179,38,63,.5)'); hz.addColorStop(.35, 'rgba(111,20,48,.22)'); hz.addColorStop(.7, 'rgba(58,15,28,.08)'); hz.addColorStop(1, 'rgba(58,15,28,0)'); }
+  else { hz.addColorStop(0, `rgba(233,185,73,${.12 * st.horizon})`); hz.addColorStop(.4, `rgba(168,119,29,${.05 * st.horizon})`); hz.addColorStop(1, 'rgba(168,119,29,0)'); }
+  g.fillStyle = hz; g.fillRect(0, 0, W, H);
+  if (st.season === 'christmas') { // a second, gold glow keeps it warm rather than red
+    const gg = g.createRadialGradient(W * .78, H * 1.05, 0, W * .78, H * 1.05, W * .5); gg.addColorStop(0, 'rgba(233,185,73,.16)'); gg.addColorStop(1, 'rgba(233,185,73,0)'); g.fillStyle = gg; g.fillRect(0, 0, W, H);
+  }
+  // stars: silver, sparse, kept off the middle
+  for (const s of STARS) {
+    const dx = (s.x - .5) / .34, dy = (s.y - .42) / .46, keep = clamp((Math.hypot(dx, dy) - .6) / .5);
+    const a = s.a * keep * st.stars * (.75 + .25 * Math.sin(st.t * 1.3 + s.tw));
+    if (a <= .01) continue; g.fillStyle = rgba(st.season === 'christmas' ? [255, 240, 214] : [232, 237, 245], a.toFixed(3));
+    g.beginPath(); g.arc(s.x * W, s.y * H, s.s * (MODE === 'phone' ? .9 : 1.1), 0, 6.283); g.fill();
+  }
+  // final ten seconds: light gathers at the dial; midnight: one warm wash that rises and settles
+  if (st.gather > 0) { const c = g.createRadialGradient(st.cx, st.cy, Math.min(W, H) * .12, st.cx, st.cy, Math.min(W, H) * .5); c.addColorStop(0, `rgba(243,215,154,${.13 * st.gather})`); c.addColorStop(1, 'rgba(243,215,154,0)'); g.fillStyle = c; g.fillRect(0, 0, W, H); }
+  if (st.focus > 0) { const v = g.createRadialGradient(st.cx, st.cy, Math.min(W, H) * .3, st.cx, st.cy, Math.max(W, H) * .75); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, `rgba(0,0,0,${.55 * st.focus})`); g.fillStyle = v; g.fillRect(0, 0, W, H); }
+  if (st.wash > 0) { const w = g.createRadialGradient(st.cx, st.cy, 0, st.cx, st.cy, Math.max(W, H) * .8); w.addColorStop(0, `rgba(255,246,222,${.5 * st.wash})`); w.addColorStop(.22, `rgba(243,215,154,${.22 * st.wash})`); w.addColorStop(.6, `rgba(233,185,73,${.05 * st.wash})`); w.addColorStop(1, 'rgba(233,185,73,0)'); g.fillStyle = w; g.fillRect(0, 0, W, H); }
+}
+
+/* ───────── fireworks: real footage, screen-blended into the night ───────── */
+const CLIPS = { // folder, frames (30 fps), per-layer grade
+  4244: { n: 53, filter: 'saturate(.5) contrast(1.25) brightness(.92)' },
+  4151: { n: 479, filter: 'saturate(1.0)' },
+  4064: { n: 375, filter: 'saturate(.72) sepia(.12)' },
+  45739: { n: 150, filter: 'saturate(.85)' },
+};
+const IMG = new Map();
+function frameImg(id, i) {
+  const key = `${id}/${String(i).padStart(4, '0')}`; if (IMG.has(key)) return IMG.get(key);
+  const im = new Image(); im.src = `foot/${key}.jpg`; const p = im.decode().then(() => im).catch(() => null); IMG.set(key, p); return p;
+}
+let FOOT = []; // [{clip, at, from, len, fin, fout, alpha, rect:(W,H)=>[x,y,w,h], mask:'bottom'|null}]
+async function drawFoot(t) {
+  const g = foot.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, 0, 0); g.clearRect(0, 0, W, H);
+  const jobs = [];
+  for (const L of FOOT) {
+    const u = t - L.at; if (u < 0 || u > L.len) continue;
+    const a = L.alpha * Math.min(L.fin ? clamp(u / L.fin) : 1, L.fout ? clamp((L.len - u) / L.fout) : 1); if (a <= .005) continue;
+    const i = clamp(Math.floor((L.from + u) * 30) + 1, 1, CLIPS[L.clip].n);
+    jobs.push(frameImg(L.clip, i).then(im => ({ L, a, im })));
+  }
+  const ready = await Promise.all(jobs);
+  for (const { L, a, im } of ready) {
+    if (!im) continue; const [x, y, w, h] = L.rect(W, H);
+    // draw to a scratch canvas with the clip's mask, then screen it in
+    const sc = scratch(w, h); const sg = sc.getContext('2d'); sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, sc.width, sc.height);
+    sg.filter = CLIPS[L.clip].filter; sg.drawImage(im, 0, 0, sc.width, sc.height); sg.filter = 'none';
+    sg.globalCompositeOperation = 'destination-in';
+    // feathered on every edge, so no frame edge can ever show
+    const fxm = sg.createLinearGradient(0, 0, sc.width, 0); fxm.addColorStop(0, 'rgba(0,0,0,0)'); fxm.addColorStop(.2, 'rgba(0,0,0,1)'); fxm.addColorStop(.8, 'rgba(0,0,0,1)'); fxm.addColorStop(1, 'rgba(0,0,0,0)');
+    sg.fillStyle = fxm; sg.fillRect(0, 0, sc.width, sc.height);
+    const fym = sg.createLinearGradient(0, 0, 0, sc.height); fym.addColorStop(0, 'rgba(0,0,0,0)'); fym.addColorStop(.14, 'rgba(0,0,0,1)'); fym.addColorStop(.78, 'rgba(0,0,0,1)'); fym.addColorStop(1, 'rgba(0,0,0,0)');
+    sg.fillStyle = fym; sg.fillRect(0, 0, sc.width, sc.height);
+    if (L.mask === 'bottom') { const b = sg.createLinearGradient(0, sc.height * .62, 0, sc.height * .86); b.addColorStop(0, 'rgba(0,0,0,1)'); b.addColorStop(1, 'rgba(0,0,0,0)'); sg.fillStyle = b; sg.fillRect(0, 0, sc.width, sc.height); }
+    g.globalCompositeOperation = 'lighter'; g.globalAlpha = a; g.drawImage(sc, x, y, w, h); g.globalAlpha = 1;
+  }
+  g.globalCompositeOperation = 'source-over';
+}
+const SCR = document.createElement('canvas');
+function scratch(w, h) { const k = Math.min(1, 1280 / w); SCR.width = Math.round(w * k); SCR.height = Math.round(h * k); return SCR; }
+
+/* ───────── fireworks: synced sparks for every burst you hear ───────── */
+let BURSTS = [];
+function buildBursts(events, T0) {
+  const r = rng(2027); const out = [];
+  for (const e of events) {
+    const pre = e.t < T0 - .2;
+    if (pre) { // distant city fireworks before midnight: small, low, on the side you hear them
+      out.push(mkBurst(r, e.t, { x: .5 + e.pan * .38 + (r() - .5) * .08, y: (MODE === 'phone' ? .8 : .62) + r() * .1, scale: .16 + r() * .08, kind: r() < .5 ? 'peony' : 'chrys', colors: [PAL.amber, PAL.champagne], n: 46, far: true, launch: false }));
+      continue;
+    }
+    if (e.s < .3 && !pre) continue;
+    const big = e.s > .82, mid = e.t >= T0 - .2 && e.t < T0 + .3;
+    const kinds = ['peony', 'willow', 'chrys', 'palm', 'crackle'];
+    let kind = mid ? 'willow' : kinds[Math.floor(r() * kinds.length)];
+    const pal = mid ? [PAL.champagne, PAL.gold, PAL.white] : [[PAL.champagne, PAL.gold], [PAL.silver, PAL.white], [PAL.gold, PAL.green], [PAL.champagne, PAL.silver], [PAL.gold, PAL.berry]][Math.floor(r() * 5)];
+    const side = e.pan * .9 + (r() - .5) * .5;
+    let x = mid ? .5 : clamp(.5 + side * .42, .08, .92), y = mid ? .3 : .2 + r() * .32;
+    if (!mid && Math.abs(x - .5) < .2 && y < .3) y += .12; // keep the words at the top readable
+    out.push(mkBurst(r, e.t, { x, y, scale: mid ? 1.35 : (big ? .85 : .6) + r() * .25, kind, colors: pal, n: mid ? 240 : big ? 150 : 110, launch: !mid, whistle: e.t > T0 + 1 && e.t < T0 + 10 && r() < .45 }));
+    if (mid) { // midnight answers from both sides a beat later
+      out.push(mkBurst(r, e.t + .22, { x: .2, y: .3, scale: .8, kind: 'palm', colors: [PAL.gold, PAL.champagne], n: 120, launch: false }));
+      out.push(mkBurst(r, e.t + .38, { x: .8, y: .27, scale: .8, kind: 'palm', colors: [PAL.silver, PAL.white], n: 120, launch: false }));
+    }
+  }
+  BURSTS = out;
+}
+function mkBurst(r, t, o) {
+  const P = [];
+  const n = o.n;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + r() * .08, el = Math.acos(1 - 2 * ((i * 0.618034) % 1)); // sphere, projected
+    const sp = Math.sin(el) * (o.kind === 'chrys' ? 1 : .92 + r() * .16);
+    const v = (o.kind === 'willow' ? 260 : o.kind === 'palm' ? 300 : 330) * sp * (.85 + r() * .3);
+    P.push({ vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30, c: o.colors[i % o.colors.length], life: (o.kind === 'willow' ? 3.2 : o.kind === 'palm' ? 2.2 : 1.7) * (.8 + r() * .4), tw: r() * 10, size: .9 + r() * .7 });
+  }
+  return { t, ...o, P, seed: r() * 1000 };
+}
+function pos(p, tau, kind, k = 1) {
+  const drag = kind === 'willow' ? 1.6 : kind === 'palm' ? 1.9 : 2.4, grav = kind === 'willow' ? 70 : 45;
+  const e = 1 - Math.exp(-drag * tau);
+  return [p.vx * k / drag * e, p.vy * k / drag * e + grav * k * (tau - e / drag) / drag * 1.6];
+}
+function drawFx(t) {
+  const g = fx.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, 0, 0); g.clearRect(0, 0, W, H);
+  g.globalCompositeOperation = 'lighter';
+  const unit = Math.min(W, H) / 900 * (MODE === 'phone' ? 1.25 : 1);
+  for (const b of BURSTS) {
+    const tau = t - b.t;
+    const bx = b.x * W, by = b.y * H;
+    // launch: a rising trail (a wavering one for whistling shells)
+    if (b.launch && tau < 0 && tau > -1.0) {
+      const k = 1 + tau; const sx = bx + (b.whistle ? Math.sin(k * 26) * 6 * unit : 0), sy = mix(H * 1.02, by, ease(k));
+      for (let j = 0; j < 9; j++) { const kk = clamp(k - j * .018); const yy = mix(H * 1.02, by, ease(kk)); const xx = bx + (b.whistle ? Math.sin(kk * 26) * 6 * unit : 0);
+        g.fillStyle = rgba(PAL.champagne, (.55 * (1 - j / 9) * (b.far ? .4 : 1)).toFixed(3)); g.beginPath(); g.arc(xx, yy, (1.6 - j * .12) * unit * (b.far ? .6 : 1), 0, 6.283); g.fill(); }
+      continue;
+    }
+    if (tau < 0 || tau > 4.2) continue;
+    const S = b.scale * unit;
+    // the flash lights the sky around it
+    const fl = Math.exp(-tau / .28) * (b.far ? .25 : 1);
+    if (fl > .01) { const rad = 260 * S + 160 * unit; const gr = g.createRadialGradient(bx, by, 0, bx, by, rad); gr.addColorStop(0, rgba(b.colors[0], (.45 * fl).toFixed(3))); gr.addColorStop(.35, rgba(b.colors[0], (.12 * fl).toFixed(3))); gr.addColorStop(1, rgba(b.colors[0], 0)); g.fillStyle = gr; g.fillRect(bx - rad, by - rad, rad * 2, rad * 2);
+      g.fillStyle = rgba(PAL.white, (.9 * fl).toFixed(3)); g.beginPath(); g.arc(bx, by, (5 + 10 * fl) * S, 0, 6.283); g.fill(); }
+    for (let i = 0; i < b.P.length; i++) {
+      const p = b.P[i]; const lt = tau / p.life; if (lt >= 1) continue;
+      const [x1, y1] = pos(p, tau, b.kind, S), [x0, y0] = pos(p, Math.max(0, tau - (b.kind === 'willow' ? .22 : .09)), b.kind, S);
+      let a = (1 - lt) ** (b.kind === 'willow' ? .8 : 1.6);
+      if (b.kind === 'crackle' && lt > .45) a *= hash(i, Math.floor(t * 24)) > .55 ? 1.6 : .15; // glitter at the end
+      if (b.kind === 'chrys' && lt > .6) a *= .6 + .4 * Math.sin(t * 40 + p.tw);
+      a *= b.far ? .55 : 1; if (a < .02) continue;
+      const c = lt < .12 ? PAL.white : p.c;
+      const lg = g.createLinearGradient(bx + x0, by + y0, bx + x1, by + y1); lg.addColorStop(0, rgba(c, 0)); lg.addColorStop(1, rgba(c, a.toFixed(3)));
+      g.strokeStyle = lg; g.lineWidth = p.size * unit * (b.far ? .8 : 1.5) * (b.kind === 'willow' ? 1.1 : 1); g.lineCap = 'round';
+      g.beginPath(); g.moveTo(bx + x0, by + y0); g.lineTo(bx + x1, by + y1); g.stroke();
+      if (!b.far && a > .25) { g.fillStyle = rgba(PAL.white, (a * .55).toFixed(3)); g.beginPath(); g.arc(bx + x1, by + y1, p.size * unit * 1.1, 0, 6.283); g.fill(); }
+    }
+  }
+  g.globalCompositeOperation = 'source-over';
+}
+
+/* ───────── states ───────── */
+const ui = document.getElementById('ui'), uitop = document.getElementById('uitop');
+function pad(n) { return String(n).padStart(2, '0'); }
+function renderUI(st) {
+  const playing = st.playing;
+  if (st.layout === 'split') {
+    const xmas = st.season === 'christmas';
+    const head = `${xmas ? `<span class="season-tag">✦ Christmas at Mystery Hub</span>` : `<span class="kicker">${st.kicker}</span>`}
+      <h1 class="title" style="${xmas ? 'margin-top:.42em' : ''}">${st.title}</h1>
+      <p class="lede">${st.lede}</p>`;
+    const rest = `<div class="counter">${st.counter.map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('')}</div>
+      <p class="when">Midnight, 1 January 2027 · GMT</p>
+      ${MODE === 'phone' ? '' : `<p class="invite">Invite your people to count down with you.</p>`}
+      <div class="actions"><span class="btn primary">${ICON.wa}WhatsApp</span><span class="btn ghost">${ICON.link}Copy link</span></div>`;
+    ui.innerHTML = topbar(playing) + (MODE === 'phone'
+      ? `<div class="split"><div class="copy" style="margin-top:${xmas ? 46 : 14}px">${head}</div><div class="dial-wrap" style="margin:16px 0 4px"><div class="dial" id="dial"></div></div><div class="copy">${rest}</div></div>`
+      : `<div class="split"><div class="copy">${head}${rest}</div><div class="dial-wrap"><div class="dial" id="dial"></div></div></div>`);
+  } else {
+    ui.innerHTML = topbar(playing) + `<div class="focus-head"><div class="kicker" style="opacity:${st.headA}; transform: translateY(${(1 - st.headA) * 14}px)">${st.kicker}</div>
+      <h1 class="title" style="opacity:${st.headA2 ?? st.headA}; transform: translateY(${(1 - (st.headA2 ?? st.headA)) * 18}px); font-size: calc(var(--s) * ${MODE === 'phone' ? 34 : 58})">${st.title}</h1></div>
+      <div class="dial-wrap"><div class="dial" id="dial"></div></div><div style="height: calc(var(--s) * ${MODE === 'phone' ? 70 : 40})"></div>`;
+  }
+  const dial = document.getElementById('dial');
+  const ds = st.layout === 'split' ? (MODE === 'phone' ? Math.min(W * .7, H * .33) : Math.min(W * .4, H * .62)) : (MODE === 'phone' ? Math.min(W * .86, H * .5) : Math.min(H * .62, W * .5));
+  dial.style.width = dial.style.height = (ds * (st.breath || 1)) + 'px';
+  dial.innerHTML = dialSVG(st.dial) + `<div class="dial-center">${st.center}</div>`;
+  const rc = dial.getBoundingClientRect(); st.cx = rc.left + rc.width / 2; st.cy = rc.top + rc.height / 2;
+  if (st.layout === 'split' && MODE === 'phone') { /* the dial sits above the copy on phones */ }
+}
+
+const T0 = 12.0;
+function concept(t) { // the 30-second midnight concept
+  const rem = T0 - t, st = { t, season: 'newyear', layout: 'focus', playing: true, stars: .4, horizon: 1, gather: 0, focus: 1, wash: 0 };
+  if (rem > 0) {
+    const sec = Math.ceil(rem);
+    st.kicker = 'The final seconds'; st.title = rem > 10 ? 'Midnight is moments away' : 'Ten seconds to <em>2027</em>'; st.headA = 1;
+    st.gather = rem <= 10 ? clamp(1 - rem / 10) : 0;
+    if (rem > 10) st.dial = { ticks: 60, major: 5, segments: null, ringLit: 1 - rem / 60, secondAngle: (60 - rem) * 6 % 360 };
+    else st.dial = { ticks: 0, segments: rem, star: clamp(1 - rem / 2) * .3 };
+    const k = rem % 1, pulse = 1 + .06 * Math.exp(-(1 - k) * 7);
+    st.center = `<span class="num" style="display:inline-block; transform: scale(${pulse.toFixed(3)})">${sec}</span>`;
+  } else {
+    const u = -rem; st.season = 'newyear';
+    st.kicker = 'Afehyia pa! <span class="sep">·</span> Happy New Year'; st.title = 'Welcome, <em>2027</em>';
+    st.headA = ease((u - .5) / .9); st.headA2 = ease((u - .9) / 1.1);
+    st.focus = mix(1, .45, ease(u / 3)); st.stars = .25; st.wash = u < 3.2 ? Math.sin(Math.PI * clamp(u / 3.2)) * (u < .5 ? ease(u / .5) : 1) : 0;
+    st.dial = { ticks: 0, segments: null, ringLit: ease(u / 1.25), sweep: 1, star: Math.exp(-u / 1.4), glow: Math.exp(-u / 2), greenHalo: clamp((u - .9) / 1.2) * .7 };
+    st.breath = 1 + .035 * Math.sin(Math.PI * clamp(u / 1.8)) - .02 * clamp(1 - u / .25);
+    st.center = `<div>${yearMark(easeIO((u - .15) / 1.4))}<div class="caption">Midnight · Ghana</div></div>`;
+  }
+  return st;
+}
+function still(name) {
+  const base = { t: 4, playing: false, stars: .8, horizon: 1, gather: 0, focus: 0, wash: 0 };
+  if (name === 'christmas') return { ...base, season: 'christmas', layout: 'split', playing: true,
+    title: 'Counting down to <em>2027</em>', lede: 'Christmas is here. Midnight on New Year’s Eve is on its way: share the countdown with the people you’ll welcome the new year with.',
+    counter: [['21', 'Days'], ['05', 'Hours'], ['12', 'Minutes'], ['09', 'Seconds']],
+    dial: { ticks: 31, major: 7, segments: null, ringLit: 1 - 21.2 / 31 },
+    center: `<div>${yearMark(0)}<div class="caption">Midnight · Ghana</div></div>` };
+  if (name === 'eve') return { ...base, season: 'newyear', layout: 'split', stars: .9,
+    kicker: 'New Year’s Eve', title: 'Tonight we welcome <em>2027</em>', lede: 'The final hours of 2026. Gather your people.',
+    counter: [['06', 'Hours'], ['14', 'Minutes'], ['30', 'Seconds']],
+    dial: { ticks: 24, major: 6, segments: null, ringLit: 1 - 6.24 / 24, secondAngle: 180 },
+    center: `<div>${yearMark(0)}<div class="caption">Midnight · Ghana</div></div>` };
+  return null;
+}
+async function render(spec) {
+  size();
+  const st = spec.still ? still(spec.still) : concept(spec.t);
+  renderUI(st); drawSky(st);
+  await drawFoot(spec.still ? -1 : spec.t);
+  if (!spec.still) drawFx(spec.t); else fx.getContext('2d').clearRect(0, 0, fx.width, fx.height);
+  if (spec.still === 'christmas') drawLights();
+  return true;
+}
+function drawLights() { // a strand of warm lights across the top, as on the Christmas homepage
+  const g = fx.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, 0, 0); g.globalCompositeOperation = 'source-over';
+  const y0 = MODE === 'phone' ? 58 : 86, sag = MODE === 'phone' ? 14 : 26, n = MODE === 'phone' ? 11 : 26;
+  g.strokeStyle = 'rgba(76,90,79,.9)'; g.lineWidth = 1.2; g.beginPath();
+  for (let i = 0; i <= 60; i++) { const x = i / 60 * W, y = y0 + Math.sin(i / 60 * Math.PI * (MODE === 'phone' ? 2 : 3)) ** 2 * sag; i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke();
+  const cols = ['#e9b949', '#b3263f', '#f3d79a', '#00a859', '#e9b949', '#ff8a5c'];
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < n; i++) { const k = (i + .5) / n, x = k * W, y = y0 + Math.sin(k * Math.PI * (MODE === 'phone' ? 2 : 3)) ** 2 * sag + 7; const c = hex(cols[i % cols.length]);
+    const gr = g.createRadialGradient(x, y, 0, x, y, 22); gr.addColorStop(0, rgba(c, .55)); gr.addColorStop(1, rgba(c, 0)); g.fillStyle = gr; g.fillRect(x - 22, y - 22, 44, 44);
+    g.fillStyle = rgba(c, .95); g.beginPath(); g.ellipse(x, y, 3.6, 5.4, 0, 0, 6.283); g.fill(); g.fillStyle = 'rgba(255,250,235,.8)'; g.beginPath(); g.arc(x - 1, y - 1.5, 1.4, 0, 6.283); g.fill(); }
+  g.globalCompositeOperation = 'source-over';
+  if (MODE !== 'phone') for (const [k, len, col, r0] of [[.035, 120, ['#fff1c4', '#e9b949', '#7a5410'], 17], [.075, 70, ['#ff9aa8', '#b3263f', '#4a0c1c'], 13], [.962, 104, ['#ffd6dd', '#b3263f', '#4a0c1c'], 18], [.925, 60, ['#fff1c4', '#e9b949', '#7a5410'], 12]]) {
+    const x = k * W, y = y0 + Math.sin(k * Math.PI * 3) ** 2 * sag; // baubles hang from the strand
+    g.strokeStyle = 'rgba(243,215,154,.55)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + len); g.stroke();
+    g.fillStyle = '#c9a24a'; g.fillRect(x - 4, y + len - 2, 8, 6);
+    const cy = y + len + 4 + r0, gr = g.createRadialGradient(x - r0 * .35, cy - r0 * .4, r0 * .1, x, cy, r0);
+    gr.addColorStop(0, col[0]); gr.addColorStop(.45, col[1]); gr.addColorStop(1, col[2]); g.fillStyle = gr; g.beginPath(); g.arc(x, cy, r0, 0, 6.283); g.fill();
+    g.strokeStyle = 'rgba(255,240,200,.35)'; g.lineWidth = 1; g.beginPath(); g.ellipse(x, cy, r0, r0 * .28, 0, 0, 6.283); g.stroke();
+    const hl = g.createRadialGradient(x, cy, r0, x, cy, r0 * 2.6); hl.addColorStop(0, 'rgba(233,185,73,.14)'); hl.addColorStop(1, 'rgba(233,185,73,0)'); g.fillStyle = hl; g.fillRect(x - r0 * 3, cy - r0 * 3, r0 * 6, r0 * 6);
+  }
+}
+window.setup = async function (events) {
+  size(); buildBursts(events.bursts, events.T0);
+  FOOT = [
+    { clip: 4244, at: T0 - .35, from: 0, len: 1.75, fin: .12, fout: .55, alpha: .85, mask: 'bottom', rect: (w, h) => [w * .5 - w * .42, -h * .04, w * .84, w * .84 * 9 / 16] },
+    { clip: 4151, at: T0 + 1.0, from: 0, len: 15.9, fin: .8, fout: .6, alpha: .9, rect: (w, h) => MODE === 'phone' ? [-w * .9, -h * .02, w * 2.8, w * 2.8 * 9 / 16] : [w * .02, -h * .06, w * .96, w * .96 * 9 / 16] },
+    { clip: 4064, at: T0 + 3.5, from: 0, len: 12.5, fin: 1.2, fout: 1, alpha: .55, rect: (w, h) => MODE === 'phone' ? [-w * .6, h * .32, w * 2.2, w * 2.2 * 9 / 16] : [-w * .06, h * .18, w * .62, w * .62 * 9 / 16] },
+    { clip: 45739, at: T0 + 8, from: 0, len: 5, fin: .3, fout: 1, alpha: .75, rect: (w, h) => MODE === 'phone' ? [w * .1, h * .02, w * 1.2, w * 1.2 * 9 / 16] : [w * .56, -h * .02, w * .5, w * .5 * 9 / 16] },
+  ];
+  await document.fonts.ready;
+  return true;
+};
+window.render = render;
+</script>
+</body>
+</html>

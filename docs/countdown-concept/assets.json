@@ -1,0 +1,31 @@
+{
+  "purpose": "Mystery Countdown 3.7 creative redo: assets used in the 30-second midnight concept (2026-11-30). Concept only: nothing here is uploaded or shipped yet.",
+  "licence_check": "Each licence read on the asset's own page on 2026-11-30. Simple check, not legal review.",
+  "music": [
+    { "role": "Final seconds into midnight and the celebration (the drop lands on midnight)", "title": "Celebration Christmas Movie Trailer", "artist": "Amaksi", "source": "https://pixabay.com/music/main-title-celebration-christmas-movie-trailer-204651/", "licence": "Pixabay Content License (free, no attribution)", "used": "35.84 s to 65.84 s of the track; midnight = 47.84 s", "popularity": "25,284 plays, 2,445 downloads", "ai_generated": false }
+  ],
+  "fireworks_recordings": [
+    { "role": "Midnight: one big shell with its outdoor echo", "id": 212673, "title": "fireworks, closed.wav", "author": "monotraum", "source": "https://freesound.org/people/monotraum/sounds/212673/", "licence": "CC0 1.0" },
+    { "role": "Deep, separated shells", "id": 106219, "title": "FireWorks_PortCarbon2004_FSP4816.wav", "author": "ericstrausser", "source": "https://freesound.org/people/ericstrausser/sounds/106219/", "licence": "CC0 1.0" },
+    { "role": "Whistling shells", "id": 15000, "title": "RomanCandlesandShells.mp3", "author": "Mr Sensible", "source": "https://freesound.org/people/Mr%20Sensible/sounds/15000/", "licence": "CC0 1.0" },
+    { "role": "Escalating finale", "id": 367486, "title": "firework 1", "author": "Andy_Gardner", "source": "https://freesound.org/people/Andy_Gardner/sounds/367486/", "licence": "CC0 1.0" },
+    { "role": "New Year crowd", "id": 141253, "title": "New Year's Fireworks Crowd", "author": "OroborosNZ", "source": "https://freesound.org/people/OroborosNZ/sounds/141253/", "licence": "CC0 1.0" },
+    { "role": "City fireworks in the distance before midnight", "id": 372088, "title": "New Year's Eve in Athens, Greece", "author": "felix.blume", "source": "https://freesound.org/people/felix.blume/sounds/372088/", "licence": "CC0 1.0" }
+  ],
+  "fireworks_footage": [
+    { "role": "Midnight: silver-white shell", "id": 4244, "source": "https://mixkit.co/free-stock-video/fireworks/", "file": "https://assets.mixkit.co/videos/4244/4244-1080.mp4", "licence": "Mixkit Stock Video Free License" },
+    { "role": "Champagne-gold palms, green and gold finale", "id": 4151, "file": "https://assets.mixkit.co/videos/4151/4151-1080.mp4", "licence": "Mixkit Stock Video Free License" },
+    { "role": "Gold willows (second depth layer)", "id": 4064, "file": "https://assets.mixkit.co/videos/4064/4064-1080.mp4", "licence": "Mixkit Stock Video Free License" },
+    { "role": "Gold peony, far right", "id": 45739, "file": "https://assets.mixkit.co/videos/45739/45739-720.mp4", "licence": "Mixkit Stock Video Free License" }
+  ],
+  "music_shortlist_for_full_version": [
+    { "role": "Christmas, warm", "title": "Enchanted Chimes", "artist": "Top-Flow", "source": "https://pixabay.com/music/christmas-enchanted-chimes-177906/", "popularity": "890,601 plays, 169,745 downloads" },
+    { "role": "Christmas, warm", "title": "Christmas Orchestral", "artist": "AtlasAudio", "source": "https://pixabay.com/music/christmas-christmas-orchestral-625691/", "popularity": "13,816 plays, 1,668 downloads" },
+    { "role": "Christmas, warm", "title": "Gloria In Excelsis Deo", "artist": "Bernhard_Schuermann", "source": "https://pixabay.com/music/christmas-gloria-in-excelsis-deo-176393/", "popularity": "12,086 plays, 1,626 downloads" },
+    { "role": "New Year's Eve, building", "title": "Carol of the Bells (Christmas Epic Trailer)", "artist": "VasilYatsevich", "source": "https://pixabay.com/music/christmas-carol-of-the-bells-christmas-epic-trailer-443834/", "popularity": "22,966 plays, 1,620 downloads" },
+    { "role": "New Year's Eve, building", "title": "Epic Christmas Winter Spirit", "artist": "AudioCoffee", "source": "https://pixabay.com/music/christmas-epic-christmas-winter-spirit-128536/", "popularity": "33,218 plays, 1,284 downloads", "note": "artist asks for credit" },
+    { "role": "After midnight, uplifting", "title": "Winning Awards - Celebration Symphony", "artist": "Sonican", "source": "https://pixabay.com/music/main-title-winning-awards-celebration-symphony-424004/", "popularity": "4,471 plays, 513 downloads" },
+    { "role": "After midnight, uplifting", "title": "Uplifting Orchestral For Christmas Celebration", "artist": "Sonican", "source": "https://pixabay.com/music/orchestral-uplifting-orchestral-for-christmas-celebration-452330/", "popularity": "2,068 plays, 196 downloads" }
+  ],
+  "excluded": "Pixabay tracks flagged AI-generated (The_Mountain 'Celebration', EchoGateStudios 'Everyday Christmas Magic'); Freesound NonCommercial and Sampling+ recordings; urban firecracker recordings."
+}
