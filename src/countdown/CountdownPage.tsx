@@ -18,6 +18,8 @@ import type { PlayerState } from './sound';
 const Player = lazy(() => loadSoundRuntime().then(m => ({ default: m.Player })));
 const loadFireworks = () => import('./Fireworks');
 const Fireworks = lazy(() => loadFireworks().then(m => ({ default: m.Fireworks })));
+const loadFootage = () => import('./Footage');
+const Footage = lazy(() => loadFootage().then(m => ({ default: m.Footage })));
 
 /**
  * Mystery Countdown (/countdown): an original, shareable New Year countdown to midnight in Ghana (GMT).
@@ -71,7 +73,7 @@ export function CountdownExperience({ view, retry, soundOff = false }: { view: C
     setMotion(!reducedMotion());
     const theme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     const before = theme?.content;
-    if (theme) theme.content = '#050817';
+    if (theme) theme.content = '#020a07';
     if (analyticsAllowed()) trackGrowth('page_view', { page: 'countdown' });
     return () => { if (theme && before) theme.content = before; };
   }, []);
@@ -132,7 +134,7 @@ export function CountdownExperience({ view, retry, soundOff = false }: { view: C
   // The server's off switch for music: the player closes and is not offered again.
   useEffect(() => { if (soundOff) stopSound(); }, [soundOff, stopSound]);
   // The fireworks arrive during the final minute, long before midnight needs them.
-  useEffect(() => { if (motion && (stage === 'minute' || stage === 'final')) void loadFireworks().catch(() => undefined); }, [motion, stage]);
+  useEffect(() => { if (motion && (stage === 'minute' || stage === 'final')) { void loadFireworks().catch(() => undefined); void loadFootage().catch(() => undefined); } }, [motion, stage]);
 
   const replay = useCallback(() => { void loadFireworks().catch(() => undefined); begin('replay', 0); }, [begin]);
   const after = isAfter(stage);
@@ -155,6 +157,7 @@ export function CountdownExperience({ view, retry, soundOff = false }: { view: C
     <main ref={root} className="cd-page" data-stage={stage} data-celebration={celebration ?? undefined} data-focus={focus || undefined} data-immersive={immersive || undefined}
       data-motion={motion ? undefined : 'reduced'} data-player={player.started || undefined}>
       <Sky />
+      {igniting && motion && <Suspense fallback={null}><Footage key={`f${celebratedAt}`} startedAt={celebratedAt} /></Suspense>}
       {igniting && motion && <Suspense fallback={null}><Fireworks key={celebratedAt} startedAt={celebratedAt} /></Suspense>}
       {fresh && <span key={`r${celebratedAt}`} className="cd-reveal" aria-hidden="true" />}
       <div className="cd-shell">
@@ -363,10 +366,12 @@ export const STARS = Array.from({ length: 64 }, (_, i) => ({ x: (i * 61.8 + (i %
 const Sky = memo(function Sky() {
   return (
     <div className="cd-sky" aria-hidden="true">
+      <span className="cd-sky-layer is-christmas" />
       <span className="cd-sky-layer is-eve" />
       <span className="cd-sky-layer is-focus" />
       <span className="cd-sky-layer is-final" />
       <span className="cd-sky-layer is-bloom" />
+      <span className="cd-sky-layer is-new" />
       <svg className="cd-stars" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">
         {STARS.map((s, i) => <circle key={i} cx={s.x} cy={s.y} r={s.r * 0.12} opacity={s.o} className={s.twinkle ? 'is-twinkle' : undefined} style={s.twinkle ? { animationDelay: `${(i % 4) * 0.7}s` } : undefined} />)}
       </svg>

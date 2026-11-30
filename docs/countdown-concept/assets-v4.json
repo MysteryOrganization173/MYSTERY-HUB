@@ -1,0 +1,247 @@
+{
+ "checked": "2026-11-30, on each asset page (simple check, not legal review)",
+ "music": [
+  {
+   "source": "Pixabay",
+   "page": "https://pixabay.com/music/modern-classical-joy-to-the-world-128868/",
+   "author": "Music_For_Videos",
+   "title": "Joy To The World (orchestral)",
+   "licence": "Pixabay Content License (not AI-flagged on its page)",
+   "use": "midnight music; its first beat is midnight"
+  },
+  {
+   "source": "Pixabay",
+   "page": "https://pixabay.com/music/christmas-christmas-choir-124636/",
+   "author": "Music_For_Videos",
+   "title": "Christmas Choir",
+   "licence": "Pixabay Content License (not AI-flagged on its page)",
+   "use": "proposed to follow at T+44 s"
+  },
+  {
+   "source": "Pixabay",
+   "page": "https://pixabay.com/music/christmas-hark-the-herald-angels-sing-classical-piano-and-orchestral-strings-315s-11501/",
+   "author": "23843807",
+   "title": "Hark The Herald Angels Sing (Classical Piano and Orchestral Strings)",
+   "licence": "Pixabay Content License (not AI-flagged on its page)",
+   "use": "playlist candidate"
+  },
+  {
+   "source": "Pixabay",
+   "page": "https://pixabay.com/music/christmas-gloria-in-excelsis-deo-176393/",
+   "author": "Bernhard_Schuermann",
+   "title": "Gloria In Excelsis Deo",
+   "licence": "Pixabay Content License (not AI-flagged on its page)",
+   "use": "playlist candidate"
+  },
+  {
+   "source": "Pixabay",
+   "page": "https://pixabay.com/music/gospel-gospel-hymn-choir-amp-organ-music-638697/",
+   "author": "Sonican",
+   "title": "Gospel Hymn - Choir & Organ Music",
+   "licence": "Pixabay Content License (not AI-flagged on its page)",
+   "use": "playlist candidate"
+  },
+  {
+   "source": "Pixabay",
+   "page": "https://pixabay.com/music/christmas-hark-the-herald-angels-sing-traditional-english-christmas-carol-178364/",
+   "author": "JuliusH",
+   "title": "Hark, The Herald Angels Sing - Traditional English Christmas Carol",
+   "licence": "Pixabay Content License (not AI-flagged on its page)",
+   "use": "playlist candidate"
+  },
+  {
+   "source": "Pixabay",
+   "page": "https://pixabay.com/music/christmas-carol-of-the-bells-christmas-epic-trailer-443834/",
+   "author": "VasilYatsevich",
+   "title": "Carol of the Bells - Christmas Epic Trailer",
+   "licence": "Pixabay Content License (not AI-flagged on its page)",
+   "use": "New Year's Eve playlist candidate"
+  },
+  {
+   "source": "Pixabay",
+   "page": "https://pixabay.com/music/main-title-epic-cinematic-new-year-countdown-439439/",
+   "author": "Sound4Stock",
+   "title": "Epic Cinematic New Year Countdown",
+   "licence": "Pixabay Content License (not AI-flagged on its page)",
+   "use": "New Year's Eve playlist candidate"
+  },
+  {
+   "source": "Pixabay",
+   "page": "https://pixabay.com/music/christmas-enchanted-chimes-177906/",
+   "author": "Top-Flow",
+   "title": "Enchanted Chimes",
+   "licence": "Pixabay Content License (not AI-flagged on its page)",
+   "use": "playlist candidate"
+  },
+  {
+   "source": "Salamander Grand Piano V3 (npm @audio-samples/piano-velocity1..16)",
+   "author": "Alexander Holm",
+   "licence": "CC BY 3.0 (credit required)",
+   "use": "the piano buildup and the ten numbers (our own arrangement)"
+  }
+ ],
+ "fireworks": [
+  {
+   "id": "212673",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/monotraum/sounds/212673/",
+   "author": "monotraum",
+   "title": "Fireworks",
+   "licence": "CC0 1.0",
+   "use": "midnight salute (layer)"
+  },
+  {
+   "id": "106219",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/ericstrausser/sounds/106219/",
+   "author": "ericstrausser",
+   "title": "Fireworks",
+   "licence": "CC0 1.0",
+   "use": "midnight salute (layer) and near shells"
+  },
+  {
+   "id": "607210",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/leekenn/sounds/607210/",
+   "author": "leekenn",
+   "title": "2021/11/05 Fireworks.aif",
+   "licence": "CC0 1.0",
+   "use": "midnight salute (layer) and near shells"
+  },
+  {
+   "id": "791946",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/MaciekKubera/sounds/791946/",
+   "author": "MaciekKubera",
+   "title": "Fireworks New Year 2025 close by and further away",
+   "licence": "CC0 1.0",
+   "use": "near and far shells, crackle"
+  },
+  {
+   "id": "404999",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/kyles/sounds/404999/",
+   "author": "kyles",
+   "title": "fireworks firecrackers close nice fizzle and pops",
+   "licence": "CC0 1.0",
+   "use": "crackle"
+  },
+  {
+   "id": "721166",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/dr19/sounds/721166/",
+   "author": "dr19",
+   "title": "Fireworks finale",
+   "licence": "CC0 1.0",
+   "use": "distant bed"
+  },
+  {
+   "id": "336008",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/Rudmer_Rotteveel/sounds/336008/",
+   "author": "Rudmer_Rotteveel",
+   "title": "Whistle and Explosion Single_Firework",
+   "licence": "CC0 1.0",
+   "use": "whistle rising into a shell"
+  },
+  {
+   "id": "347351",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/Kinoton/sounds/347351/",
+   "author": "Kinoton",
+   "title": "Firework: Single \"Luftpfeifer\"",
+   "licence": "CC0 1.0",
+   "use": "screaming whistle"
+  },
+  {
+   "id": "372088",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/felix.blume/sounds/372088/",
+   "author": "felix.blume",
+   "title": "crowd and fireworks",
+   "licence": "CC0 1.0",
+   "use": "distant crowd"
+  }
+ ],
+ "percussion": [
+  {
+   "id": "373926",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/sgossner/sounds/373926/",
+   "author": "sgossner",
+   "title": "Timpani - E3 (v1)",
+   "licence": "CC0 1.0",
+   "use": "tick timpani"
+  },
+  {
+   "id": "373931",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/sgossner/sounds/373931/",
+   "author": "sgossner",
+   "title": "Timpani - E3 (v3)",
+   "licence": "CC0 1.0",
+   "use": "tick timpani"
+  },
+  {
+   "id": "373935",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/sgossner/sounds/373935/",
+   "author": "sgossner",
+   "title": "Timpani - E3 (v4)",
+   "licence": "CC0 1.0",
+   "use": "tick and midnight timpani (retuned to A and D)"
+  },
+  {
+   "id": "373429",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/sgossner/sounds/373429/",
+   "author": "sgossner",
+   "title": "Percussion - crash cymbal",
+   "licence": "CC0 1.0",
+   "use": "reversed into midnight, and the midnight crash"
+  },
+  {
+   "id": "375557",
+   "source": "Freesound",
+   "page": "https://freesound.org/people/sgossner/sounds/375557/",
+   "author": "sgossner",
+   "title": "Gong (gong_smack_low_1)",
+   "licence": "CC0 1.0",
+   "use": "under the midnight strike"
+  }
+ ],
+ "footage": [
+  {
+   "source": "Mixkit",
+   "id": "45739",
+   "page": "https://mixkit.co/free-stock-video/45739/",
+   "licence": "Mixkit Stock Video Free License",
+   "use": "the midnight peony, and again at T+8 s"
+  },
+  {
+   "source": "Mixkit",
+   "id": "4151",
+   "page": "https://mixkit.co/free-stock-video/4151/",
+   "licence": "Mixkit Stock Video Free License",
+   "use": "the city show across the sky"
+  },
+  {
+   "source": "Mixkit",
+   "id": "4064",
+   "page": "https://mixkit.co/free-stock-video/4064/",
+   "licence": "Mixkit Stock Video Free License",
+   "use": "lower-left show"
+  }
+ ],
+ "vocal_references_official_embeds_only": [
+  "Mariah Carey - O Holy Night",
+  "Celine Dion - O Holy Night",
+  "Josh Groban - O Holy Night",
+  "Pentatonix - Mary, Did You Know? / Carol of the Bells / O Come, All Ye Faithful / Joy to the World / Little Drummer Boy",
+  "Boney M. - Mary's Boy Child / Oh My Lord; When a Child Is Born",
+  "Andrea Bocelli - Adeste Fideles / Silent Night",
+  "Carrie Underwood - Hark! The Herald Angels Sing",
+  "Michael Buble - It's Beginning to Look a Lot Like Christmas",
+  "Home Free - Auld Lang Syne"
+ ]
+}

@@ -1,6 +1,7 @@
 /*
  * Mystery Countdown (/countdown). Loaded only with this page.
- * Midnight navy and plum, champagne gold, silver and ivory. Every decorative motion is transform or opacity, runs once
+ * Mystery Hub's seasonal palette: deep evergreen night, berry and wine at Christmas, champagne gold, silver and ivory,
+ * Mystery green (#00A859) as the one accent after midnight. Every decorative motion is transform or opacity, runs once
  * (or follows the clock itself), and stops with reduced motion. Nothing loops forever.
  *
  * 3.7 final: one scale unit (--s) sizes the page, so each class of screen gets its own composition rather than a
@@ -8,9 +9,9 @@
  * 1024×768 to 1px at 1440×900), and TVs up to 4K (to 2.4px), always bounded by the screen's height so nothing scrolls.
  */
 .cd-page {
-  --cd-ink: #03040c; --cd-navy: #070b22; --cd-navy-2: #141c4a; --cd-plum: #3a1a50;
-  --cd-gold: #e3c27a; --cd-gold-2: #f6e3b0; --cd-gold-3: #b8924a; --cd-silver: #c9cde0;
-  --cd-ivory: #f7f2e6; --cd-text-2: #c9cbdb; --cd-text-3: #9ea2bb;
+  --cd-ink: #020a07; --cd-navy: #071b13; --cd-navy-2: #175239; --cd-plum: #3a0f1c; --cd-berry: #b3263f; --cd-green: #00a859;
+  --cd-gold: #e6c06e; --cd-gold-2: #f3d79a; --cd-gold-3: #b98d3e; --cd-silver: #d9dee6;
+  --cd-ivory: #fbf4e6; --cd-text-2: #cfd8d1; --cd-text-3: #9fb3a8;
   --cd-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
   --cd-sans: 'Plus Jakarta Sans', 'Noto Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --cd-display: 'Outfit', 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -27,20 +28,30 @@
 
 /* ───────── The sky: a fixed backdrop with a few stage layers that only ever change opacity ───────── */
 .cd-sky { position: fixed; inset: 0; z-index: -2; overflow: hidden;
-  background: radial-gradient(130% 85% at 50% -12%, var(--cd-navy-2) 0%, #0b1131 40%, var(--cd-navy) 62%, var(--cd-ink) 100%); }
+  /* Depth: an evergreen vault lit from above, an emerald veil and a silver haze high on either side, wine at the floor. */
+  background:
+    radial-gradient(46% 34% at 14% 16%, #1f6b4d38, #1f6b4d00 72%),
+    radial-gradient(40% 30% at 88% 24%, #d9dee612, #d9dee600 70%),
+    radial-gradient(80% 46% at 50% 112%, #3a0f1c73, #3a0f1c00 72%),
+    radial-gradient(130% 85% at 50% -12%, var(--cd-navy-2) 0%, #0f3527 38%, var(--cd-navy) 66%, var(--cd-ink) 100%); }
 .cd-sky-layer { position: absolute; inset: 0; opacity: 0; transition: opacity 2.4s ease; }
-.cd-sky-layer.is-eve { background: radial-gradient(95% 55% at 50% 108%, #3a1a50cc, #2a124000 72%); }
+/* Christmas: berry and wine warm the horizon. New Year's Eve: the horizon cools to midnight teal and silver. */
+.cd-sky-layer.is-christmas { background: radial-gradient(90% 52% at 50% 110%, #b3263f59, #3a0f1c4d 45%, #3a0f1c00 75%), radial-gradient(60% 30% at 50% 100%, #e6c06e1f, #e6c06e00 70%); }
+.cd-sky-layer.is-eve { background: radial-gradient(95% 55% at 50% 108%, #0e3d3acc, #0b2b2a00 72%), radial-gradient(70% 40% at 50% 104%, #d9dee614, #d9dee600 70%); }
+/* After midnight the whole sky changes: gold rises from the horizon and an emerald light lifts behind the dial. */
+.cd-sky-layer.is-new { background: radial-gradient(110% 60% at 50% 112%, #e6c06e47, #b98d3e1f 40%, #e6c06e00 72%), radial-gradient(46% 38% at 50% 44%, #00a85917, #00a85900 70%), radial-gradient(60% 40% at 50% -10%, #f3d79a1f, #f3d79a00 70%); }
 .cd-sky-layer.is-focus { background: radial-gradient(closest-side circle at 50% 46%, #00000000 52%, #000000b8 100%); }
-.cd-sky-layer.is-final { background: radial-gradient(circle at 50% 46%, #e3c27a33, #e3c27a00 48%); }
-.cd-sky-layer.is-bloom { background: radial-gradient(circle at 50% 44%, #f6e3b05e, #e3c27a1f 34%, #e3c27a00 66%); }
-.cd-stars { position: absolute; inset: 0; width: 100%; height: 100%; fill: #f4f1ff; transition: opacity 2.4s ease;
+.cd-sky-layer.is-final { background: radial-gradient(circle at 50% 46%, #e6c06e3d, #e6c06e00 48%), radial-gradient(70% 50% at 50% 46%, #f3d79a12, #f3d79a00 70%); }
+.cd-sky-layer.is-bloom { background: radial-gradient(circle at 50% 44%, #f3d79a66, #e6c06e24 34%, #00a85914 52%, #e6c06e00 70%); }
+.cd-stars { position: absolute; inset: 0; width: 100%; height: 100%; fill: #eef3f0; transition: opacity 2.4s ease;
   /* Stars keep clear of the words and the dial in the middle of the page. */
   -webkit-mask-image: radial-gradient(ellipse 34% 46% at 50% 40%, #0000 55%, #000 100%); mask-image: radial-gradient(ellipse 34% 46% at 50% 40%, #0000 55%, #000 100%); }
 .cd-stars .is-twinkle { animation: cd-twinkle 1.2s ease-in-out 2 alternate both; }
 .cd-horizon { position: absolute; left: -25%; right: -25%; bottom: -38vh; height: 62vh; border-radius: 50%;
-  background: radial-gradient(closest-side, #e3c27a1a, #3a1a5012 60%, #00000000); }
+  background: radial-gradient(closest-side, #e6c06e1f, #3a0f1c1a 60%, #00000000); }
 
-.cd-page[data-stage="days"] .is-eve { opacity: .4; }
+.cd-page[data-stage="days"] .is-christmas { opacity: 1; }
+.cd-page[data-stage="days"] .is-eve { opacity: .15; }
 .cd-page[data-stage="eve"] .is-eve { opacity: 1; }
 .cd-page[data-stage="hour"] .is-eve, .cd-page[data-stage="hour"] .is-focus { opacity: 1; }
 .cd-page[data-stage="minute"] .is-eve { opacity: .7; }
@@ -57,10 +68,13 @@
 .cd-page[data-stage="commemorative"] .is-bloom { opacity: .2; }
 .cd-page[data-celebration] .is-bloom { animation: cd-bloom 4.2s ease-out both; }
 .cd-page[data-celebration] .is-focus { opacity: .55; }
+.cd-page[data-celebration] .is-new { opacity: 1; transition: opacity 3.2s ease .2s; }
+.cd-page[data-stage="welcome"] .is-new { opacity: .7; }
+.cd-page[data-stage="commemorative"] .is-new { opacity: .35; }
 
 /* Midnight's reveal: one warm wash of light that rises and settles (once, slowly: never a strobe). */
 .cd-reveal { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0;
-  background: radial-gradient(120% 90% at 50% 46%, #fff3d0 0%, #e3c27a99 28%, #3a1a5000 70%);
+  background: radial-gradient(120% 90% at 50% 46%, #fff3d0 0%, #e6c06e99 28%, #00a8591f 50%, #0f3a2b00 72%);
   animation: cd-reveal 3.2s cubic-bezier(.2, .6, .2, 1) both; }
 /* Over the dial (the sparks pass in front of it), under the top bar and the player. */
 .cd-fireworks { position: fixed; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; }
@@ -81,11 +95,11 @@
   color: var(--cd-text-2); background: #ffffff0a; border: 1px solid #ffffff1f; font: 600 calc(var(--s) * 12.5)/1 var(--cd-display); letter-spacing: .02em;
   -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: background-color .2s ease, color .2s ease; }
 .cd-tool:hover { color: var(--cd-ivory); background: #ffffff14; }
-.cd-tool.is-music { color: var(--cd-gold-2); border-color: #e3c27a59; background: #e3c27a14; }
-.cd-tool.is-music:hover { background: #e3c27a24; }
+.cd-tool.is-music { color: var(--cd-gold-2); border-color: #e6c06e59; background: #e6c06e14; }
+.cd-tool.is-music:hover { background: #e6c06e24; }
 /* What the sound is doing (a refusal), out of the flow so nothing moves. */
 .cd-sound-note { position: absolute; top: 100%; right: 0; z-index: 2; max-width: 100%; margin: 0; padding: 3px 10px; border-radius: 999px; pointer-events: none;
-  background: #0b1030e6; border: 1px solid #ffffff1a; font: 500 calc(var(--s) * 12)/1.4 var(--cd-display); color: var(--cd-text-2); }
+  background: #0a1d16e6; border: 1px solid #ffffff1a; font: 500 calc(var(--s) * 12)/1.4 var(--cd-display); color: var(--cd-text-2); }
 @media (max-width: 499px) {
   .cd-tool:not(.is-music) { padding: 0; }
   .cd-tool:not(.is-music) .cd-tool-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -108,9 +122,9 @@
 .cd-dial { position: relative; width: min(84vw, 46vh, 440px); width: min(84vw, 46dvh, 440px); aspect-ratio: 1; container-type: inline-size; transition: width .9s var(--cd-ease); }
 .cd-dial-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .cd-ring-hair { fill: none; stroke: #ffffff14; stroke-width: 1; }
-.cd-ring-hair.is-inner { stroke: #e3c27a14; }
-.cd-ticks line { stroke: #c9cde052; stroke-width: 1.2; stroke-linecap: round; }
-.cd-ticks line.is-major { stroke: #e3c27ab0; stroke-width: 1.8; }
+.cd-ring-hair.is-inner { stroke: #e6c06e14; }
+.cd-ticks line { stroke: #d9dee652; stroke-width: 1.2; stroke-linecap: round; }
+.cd-ticks line.is-major { stroke: #e6c06eb0; stroke-width: 1.8; }
 .cd-ring-track { fill: none; stroke: #ffffff12; stroke-width: 3; }
 .cd-ring-lit { fill: none; stroke: url(#cd-gold); stroke-width: 3.4; stroke-linecap: round; }
 /* 3.7.3: only the final minute's ring travels far enough each second to glide (14 of its 854 units); before that it
@@ -131,15 +145,15 @@
 .cd-dial[data-celebrating] .cd-ring-lit { animation: cd-sweep 1.25s cubic-bezier(.45, 0, .2, 1) both; }
 .cd-dial-center { position: absolute; inset: 15%; display: grid; place-items: center; text-align: center; }
 .cd-center-stack { display: grid; justify-items: center; }
-.cd-center-caption { margin-top: .9em; font: 700 .62rem/1 var(--cd-display); font-size: 3.3cqi; letter-spacing: .26em; text-transform: uppercase; color: #c9cde0b8; }
+.cd-center-caption { margin-top: .9em; font: 700 .62rem/1 var(--cd-display); font-size: 3.3cqi; letter-spacing: .26em; text-transform: uppercase; color: #d9dee6b8; }
 
 /* 2027: ivory "202", and a waiting outlined 7 that fills with light from below at midnight. */
 .cd-year { position: relative; display: inline-flex; align-items: baseline; font: italic 600 clamp(3rem, 19vw, 7.4rem)/1 var(--cd-serif); font-size: 25cqi; letter-spacing: -.035em; color: #ece7da; }
 .cd-year[data-small] { font-size: clamp(1.4rem, 7vw, 2.4rem); font-size: 10cqi; }
 .cd-year-base { background: linear-gradient(180deg, #ffffff, #cfd2e2); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; transition: filter 1.2s ease; }
 .cd-year-seven { position: relative; display: inline-block; padding-right: .04em; }
-.cd-year-seven::before { content: ''; position: absolute; left: 50%; top: 52%; width: 1.5em; height: 1.5em; margin: -.75em 0 0 -.75em; border-radius: 50%; background: radial-gradient(closest-side, #e3c27a38, #e3c27a00); opacity: 0; transition: opacity 1.2s ease; pointer-events: none; }
-.cd-seven-outline { position: relative; color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1.4px #e3c27acc; }
+.cd-year-seven::before { content: ''; position: absolute; left: 50%; top: 52%; width: 1.5em; height: 1.5em; margin: -.75em 0 0 -.75em; border-radius: 50%; background: radial-gradient(closest-side, #e6c06e38, #e6c06e00); opacity: 0; transition: opacity 1.2s ease; pointer-events: none; }
+.cd-seven-outline { position: relative; color: transparent; -webkit-text-fill-color: transparent; -webkit-text-stroke: 1.4px #e6c06ecc; }
 .cd-seven-fill { position: absolute; inset: 0; overflow: hidden; transform: translateY(102%); }
 .cd-seven-fill > span { display: block; transform: translateY(-102%); background: linear-gradient(180deg, #fff6dc, var(--cd-gold) 55%, var(--cd-gold-3)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .cd-page[data-stage="eve"] .cd-year-seven::before, .cd-page[data-stage="hour"] .cd-year-seven::before { opacity: .45; }
@@ -157,30 +171,30 @@
 /* The final ten seconds: one big numeral at a time, each arriving with its own weight. */
 .cd-final-number { display: block; font: italic 600 clamp(6rem, 40vw, 15rem)/1 var(--cd-serif); font-size: 56cqi; letter-spacing: -.04em; font-variant-numeric: lining-nums;
   background: linear-gradient(180deg, #fff8e4 15%, var(--cd-gold) 70%, var(--cd-gold-3)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 0 2cqi #e3c27a40); animation: cd-count .62s cubic-bezier(.2, .8, .2, 1) both; }
-.cd-replay-note { margin: 10px 0 0; padding: 6px 12px; border-radius: 999px; border: 1px solid #e3c27a40; color: var(--cd-gold-2); font: 700 calc(var(--s) * 10.6)/1 var(--cd-display); letter-spacing: .2em; text-transform: uppercase; }
+  filter: drop-shadow(0 0 2cqi #e6c06e40); animation: cd-count .62s cubic-bezier(.2, .8, .2, 1) both; }
+.cd-replay-note { margin: 10px 0 0; padding: 6px 12px; border-radius: 999px; border: 1px solid #e6c06e40; color: var(--cd-gold-2); font: 700 calc(var(--s) * 10.6)/1 var(--cd-display); letter-spacing: .2em; text-transform: uppercase; }
 
 /* The single celebration: rays and champagne sparks out of the ring, once. */
 .cd-burst { position: absolute; inset: 0; pointer-events: none; }
 .cd-ray { position: absolute; left: 50%; top: 50%; width: 20cqi; height: 1.5px; margin-top: -.75px; transform-origin: 0 50%; opacity: 0;
-  background: linear-gradient(90deg, #f6e3b0, #f6e3b000); animation: cd-ray 1.6s cubic-bezier(.2, .7, .2, 1) calc(.35s + var(--d)) both; }
+  background: linear-gradient(90deg, #f3d79a, #f3d79a00); animation: cd-ray 1.6s cubic-bezier(.2, .7, .2, 1) calc(.35s + var(--d)) both; }
 .cd-spark { position: absolute; left: 50%; top: 50%; width: var(--sz); height: var(--sz); margin: calc(var(--sz) / -2) 0 0 calc(var(--sz) / -2); border-radius: 50%; opacity: 0;
-  background: #fff3d0; box-shadow: 0 0 6px 1px #e3c27a99; animation: cd-spark 1.9s cubic-bezier(.15, .7, .25, 1) calc(.4s + var(--d)) both; }
+  background: #fff3d0; box-shadow: 0 0 6px 1px #e6c06e99; animation: cd-spark 1.9s cubic-bezier(.15, .7, .25, 1) calc(.4s + var(--d)) both; }
 
 /* ───────── Timer row and honest states ───────── */
 .cd-time { position: relative; z-index: 1; display: grid; justify-items: center; }
 .cd-timer-wrap { margin-top: clamp(12px, 2.6vh, calc(var(--s) * 26)); display: grid; justify-items: center; gap: calc(var(--s) * 10); }
 .cd-timer { display: grid; justify-items: center; }
-.cd-cells { display: flex; padding: calc(var(--s) * 12) calc(var(--s) * 4) calc(var(--s) * 10); border-radius: calc(var(--s) * 22); border: 1px solid #e3c27a2b;
+.cd-cells { display: flex; padding: calc(var(--s) * 12) calc(var(--s) * 4) calc(var(--s) * 10); border-radius: calc(var(--s) * 22); border: 1px solid #e6c06e2b;
   background: linear-gradient(180deg, #ffffff0f, #ffffff05); box-shadow: inset 0 1px 0 #ffffff14, 0 18px 40px -28px #000; }
 .cd-cell { position: relative; display: grid; justify-items: center; padding: 0 clamp(10px, 3.6vw, calc(var(--s) * 22)); }
-.cd-cell + .cd-cell::before { content: ''; position: absolute; left: 0; top: 12%; bottom: 34%; width: 1px; background: #e3c27a33; }
+.cd-cell + .cd-cell::before { content: ''; position: absolute; left: 0; top: 12%; bottom: 34%; width: 1px; background: #e6c06e33; }
 .cd-digits { display: inline-flex; font: 600 clamp(1.85rem, 8.2vw, 2.8rem)/1 var(--cd-display); color: var(--cd-ivory); }
 .cd-digits > span { display: inline-block; width: .62em; text-align: center; }
 .cd-cell-label { margin-top: calc(var(--s) * 7); font: 700 calc(var(--s) * 9.6)/1 var(--cd-display); letter-spacing: .2em; text-transform: uppercase; color: var(--cd-text-3); }
 .cd-page[data-stage="eve"] .cd-digits { font-size: clamp(2.2rem, 10vw, 3.3rem); }
 .cd-page[data-stage="hour"] .cd-digits { font-size: clamp(2.8rem, 13vw, 4.2rem); }
-.cd-page[data-stage="eve"] .cd-cells, .cd-page[data-stage="hour"] .cd-cells { border-color: #e3c27a45; }
+.cd-page[data-stage="eve"] .cd-cells, .cd-page[data-stage="hour"] .cd-cells { border-color: #e6c06e45; }
 .cd-when { margin: 0; color: var(--cd-text-3); font-size: calc(var(--s) * 12.5); line-height: 1.4; text-align: center; }
 .cd-timer-wrap.is-pending .cd-cells { opacity: .4; }
 .cd-pending-note { margin: 0; color: var(--cd-text-2); font-size: calc(var(--s) * 12.5); line-height: 1.4; text-align: center; }
@@ -214,7 +228,7 @@
 .cd-player { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; padding: 0 max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   pointer-events: none; animation: cd-up .5s var(--cd-ease) both; }
 .cd-player-bar { position: relative; pointer-events: auto; display: flex; align-items: center; gap: 2px; max-width: calc(var(--s) * 760); margin: 0 auto; padding: 4px; border-radius: calc(var(--s) * 20);
-  background: #0b1030f0; border: 1px solid #e3c27a33; box-shadow: 0 18px 40px -18px #000, inset 0 1px 0 #ffffff12;
+  background: #0a1d16f0; border: 1px solid #e6c06e33; box-shadow: 0 18px 40px -18px #000, inset 0 1px 0 #ffffff12;
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .cd-pbtn { display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; width: max(44px, calc(var(--s) * 44)); height: max(44px, calc(var(--s) * 44)); padding: 0; border: 0; border-radius: 999px; cursor: pointer;
   color: var(--cd-ivory); background: transparent; -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: background-color .2s ease, opacity .2s ease; }
@@ -227,13 +241,13 @@
 .cd-now-detail { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: calc(var(--s) * 11.5); color: var(--cd-text-3); }
 .cd-player-more { display: none; }
 .cd-player[data-more] .cd-player-more { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px;
-  border-radius: calc(var(--s) * 20); background: #0b1030f5; border: 1px solid #e3c27a33; box-shadow: 0 18px 40px -18px #000; }
+  border-radius: calc(var(--s) * 20); background: #0a1d16f5; border: 1px solid #e6c06e33; box-shadow: 0 18px 40px -18px #000; }
 .cd-pbtn.is-more svg { transition: transform .25s var(--cd-ease); }
 .cd-player[data-more] .cd-pbtn.is-more svg { transform: rotate(180deg); }
 .cd-prev-wide, .cd-off-wide { display: none; }
 .cd-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; height: max(44px, calc(var(--s) * 44)); padding: 0 calc(var(--s) * 14); border-radius: 999px; cursor: pointer;
   color: var(--cd-text-2); background: #ffffff0a; border: 1px solid #ffffff1f; font: 600 calc(var(--s) * 12.8)/1 var(--cd-display); -webkit-tap-highlight-color: transparent; }
-.cd-chip[aria-pressed="true"] { color: var(--cd-gold-2); border-color: #e3c27a66; background: #e3c27a17; }
+.cd-chip[aria-pressed="true"] { color: var(--cd-gold-2); border-color: #e6c06e66; background: #e6c06e17; }
 .cd-chip:hover { color: var(--cd-ivory); }
 .cd-volume { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; flex: 1 1 calc(var(--s) * 140); color: var(--cd-text-2); }
 .cd-volume input { flex: 1; min-width: 80px; height: 44px; margin: 0; accent-color: var(--cd-gold); background: transparent; cursor: pointer; }
@@ -268,7 +282,7 @@
   .cd-volume { flex: 1 1 calc(var(--s) * 150); }
   .cd-credits { position: relative; flex: none; }
   .cd-credits-body { position: absolute; right: 0; bottom: calc(100% + 14px); width: min(86vw, calc(var(--s) * 380)); padding: 14px 16px; border-radius: calc(var(--s) * 16);
-    background: #0b1030f8; border: 1px solid #e3c27a33; box-shadow: 0 18px 40px -18px #000; }
+    background: #0a1d16f8; border: 1px solid #e6c06e33; box-shadow: 0 18px 40px -18px #000; }
   .cd-chip span { white-space: nowrap; }
 }
 
@@ -279,7 +293,7 @@
 .cd-page[data-immersive] .cd-dial { width: min(90vw, 62vh, 640px); width: min(90vw, 62dvh, 640px); }
 /* Immersive music stays discreet: a small, quiet pill (play, title, next) that comes forward on hover or focus. */
 .cd-player[data-immersive] { left: auto; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); padding: 0; width: auto; }
-.cd-player[data-immersive] .cd-player-bar { opacity: .45; transition: opacity .4s ease; background: #0b103099; }
+.cd-player[data-immersive] .cd-player-bar { opacity: .45; transition: opacity .4s ease; background: #0a1d1699; }
 .cd-player[data-immersive] .cd-player-bar:hover, .cd-player[data-immersive] .cd-player-bar:focus-within { opacity: 1; }
 .cd-player[data-immersive] .cd-player-more, .cd-player[data-immersive] .cd-pbtn.is-more, .cd-player[data-immersive] .cd-prev-wide { display: none; }
 .cd-player[data-immersive] .cd-now { max-width: calc(var(--s) * 200); }
@@ -439,6 +453,27 @@
 @keyframes cd-ray { 0% { opacity: 0; transform: rotate(var(--a)) translateX(43cqi) scaleX(0); } 25% { opacity: .85; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(50cqi) scaleX(1); } }
 @keyframes cd-spark { 0% { opacity: 0; transform: rotate(var(--a)) translateX(40cqi) scale(.4); } 14% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateX(calc(40cqi + var(--r))) scale(1); } }
 @keyframes cd-spin { to { transform: rotate(360deg); } }
+
+
+/* ───────── Seasonal depth (creative correction): the dial's own light, and midnight's real fireworks footage ───────── */
+/* In the final seconds a gold aura gathers around the dial; after midnight one green halo (the brand's accent, used once). */
+.cd-dial::after { content: ''; position: absolute; inset: -16%; border-radius: 50%; pointer-events: none; z-index: -1; opacity: 0;
+  background: radial-gradient(closest-side, #f3d79a2e, #e6c06e12 58%, #e6c06e00); transition: opacity 10s linear; }
+.cd-page[data-stage="minute"] .cd-dial::after { opacity: .45; transition-duration: 4s; }
+.cd-page[data-stage="final"] .cd-dial::after { opacity: 1; }
+.cd-dial::before { content: ''; position: absolute; inset: -8%; border-radius: 50%; pointer-events: none; opacity: 0;
+  background: radial-gradient(closest-side, #00a85900 80%, #00a85924 88%, #3ddc970f 93%, #00a85900 99%); transition: opacity 1.8s ease; }
+.cd-dial[data-celebrating]::before, .cd-dial[data-stage="welcome"]::before { opacity: 1; }
+.cd-dial[data-celebrating]::after { opacity: 1; background: radial-gradient(closest-side, #f3d79a33, #e6c06e10 62%, #e6c06e00); transition: opacity 1.2s ease; }
+/* Real fireworks footage, screened into the sky (black becomes sky), feathered on every edge so no frame edge shows. */
+/* The layer itself is screened onto the sky (a blend inside its own stacking context would have nothing to blend with). */
+.cd-footage { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; mix-blend-mode: screen; }
+.cd-footage video { position: absolute; display: block; opacity: 0; mix-blend-mode: screen; object-fit: cover; will-change: opacity;
+  -webkit-mask-image: linear-gradient(90deg, #0000, #000 20%, #000 80%, #0000), linear-gradient(180deg, #0000, #000 14%, #000 76%, #0000);
+  -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, #0000, #000 20%, #000 80%, #0000), linear-gradient(180deg, #0000, #000 14%, #000 76%, #0000);
+  mask-composite: intersect; }
+/* The words stay readable over the brightest sky. */
+.cd-page[data-celebration] .cd-title, .cd-page[data-celebration] .cd-kicker { filter: drop-shadow(0 2px 10px #020a07e6) drop-shadow(0 0 2px #020a07); }
 
 @media (prefers-reduced-motion: reduce) {
   .cd-page *, .cd-page *::before, .cd-page *::after { animation: none !important; transition: none !important; }

@@ -31,7 +31,9 @@ export const MAX_BLOOMS_PER_SECOND = 3;
 const TONES: Record<Firework['tone'], { early: string[]; late: string }> = {
   gold: { early: ['#fff0c8', '#ffe2a1', '#f6c768', '#f1d38f'], late: '#d9963a' },
   champagne: { early: ['#fff6dc', '#f6e3b0', '#efd9a7', '#ffffff'], late: '#e3c27a' },
-  white: { early: ['#ffffff', '#f4f6ff', '#e6ebff', '#fff6dc'], late: '#c9cde0' },
+  white: { early: ['#ffffff', '#f4f6ff', '#eef3f0', '#fff6dc'], late: '#d9dee6' },
+  // Mystery green, used sparingly: a few palms and peonies, with gold tips as they fall.
+  emerald: { early: ['#e9fff3', '#9ff0c6', '#3ddc97', '#00c46a'], late: '#e6c06e' },
 };
 
 /**

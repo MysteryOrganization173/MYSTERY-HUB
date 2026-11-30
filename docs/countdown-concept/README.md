@@ -55,3 +55,23 @@ under `countdown-final/concept-v3/`.
 - Browser rendering in the cloud lab, not a physical device.
 - The concept page is a faithful sketch of the countdown's layout, not the production page. If approved, the palette,
   footage layer and new audio go into the real page (`src/countdown/`), keeping all existing behaviour.
+
+---
+
+# Creative correction (v4): restore, refine and elevate
+
+The founder rejected v3 on 2026-11-30 (too dark and flat, music unrelated to the countdown, fireworks too distant) and
+asked to restore the original Midnight Dial and the round-1 piano buildup. v4 works on the **real page**:
+
+- `src/countdown/countdown.css`, `Dial.tsx`, `CountdownPage.tsx`: the seasonal palette with layered depth (evergreen vault,
+  emerald veil, silver haze, berry and wine horizon at Christmas, teal and silver on New Year's Eve, gold aura in the
+  final seconds, a new-year sky and one green halo after midnight).
+- `src/countdown/Footage.tsx`: real fireworks footage (Mixkit), screened into the sky at midnight; lazy, never with
+  reduced motion. Clips planned for Cloudinary (not uploaded).
+- `src/countdown/fireworksShow.ts`: the first 20 s re-timed to the bursts heard in the preview mix (`show_v4.py`);
+  an emerald tone added in `Fireworks.tsx`.
+- `scripts/countdown-music/buildup.py`: the round-1 buildup in D major from T-90 (Joy to the World hinted, resolved at
+  midnight); `mix_v4.py`: the preview mix from real recordings (Joy to the World, CC0 fireworks and timpani).
+- `scripts/countdown-concept/render-page.cjs` and `stills-page.cjs`: frame-exact recording of the real page.
+
+Sources and licences: `assets-v4.json`. Founder-facing notes: project files `countdown-final/preview-v4/notes.md`.

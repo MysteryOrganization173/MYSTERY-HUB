@@ -57,14 +57,14 @@ export function Dial({ stage, remainingMs, celebrating, motion, children }: { st
       <svg className="cd-dial-svg" viewBox={`0 0 ${SIZE} ${SIZE}`} aria-hidden="true" focusable="false">
         <defs>
           <radialGradient id="cd-face" cx="50%" cy="42%" r="60%">
-            <stop offset="0" stopColor="#1d2350" stopOpacity=".55" />
-            <stop offset=".7" stopColor="#0b0f2a" stopOpacity=".35" />
-            <stop offset="1" stopColor="#050817" stopOpacity="0" />
+            <stop offset="0" stopColor="#1a4c3a" stopOpacity=".5" />
+            <stop offset=".7" stopColor="#0a2a1f" stopOpacity=".38" />
+            <stop offset="1" stopColor="#020a07" stopOpacity="0" />
           </radialGradient>
           <linearGradient id="cd-gold" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor="#fbf0d2" />
-            <stop offset=".5" stopColor="#e3c27a" />
-            <stop offset="1" stopColor="#b8924a" />
+            <stop offset=".5" stopColor="#e6c06e" />
+            <stop offset="1" stopColor="#b98d3e" />
           </linearGradient>
         </defs>
         <circle cx={C} cy={C} r={R + 18} fill="url(#cd-face)" />
