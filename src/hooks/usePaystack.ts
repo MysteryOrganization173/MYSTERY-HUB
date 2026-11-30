@@ -40,6 +40,7 @@ declare global {
 }
 
 export interface ServerPaystackOptions {
+  supplierFundingRequestId?: string;
   // Storefront lifecycle guard; other checkout callers keep their existing behavior.
   isActive?: () => boolean;
   commercial?:{requestId:string;expectedTotalMinor:number;expectedRegularMinor:number;expectedStandardMinor?:number;pricingRevision:string;promotionRevision:string};
@@ -122,6 +123,7 @@ export function usePaystack(scope?:string) {
       const sessionToken = getActiveSessionToken();
       const initRes = options.store ? await waitForStoreInitialization(initializeStorePayment(options.store.siteId,options.store.requestId,options.productId,options.recipientPhone,options.customerEmail||'',options.store.expectedMinor,sessionToken||undefined),ref=>options.onOrderCreated?.(ref)) : await initializePaymentOnServer(
         {
+          supplierFundingRequestId: options.supplierFundingRequestId,
           ...options.commercial,
           productId: options.productId,
           recipientPhone: options.recipientPhone,

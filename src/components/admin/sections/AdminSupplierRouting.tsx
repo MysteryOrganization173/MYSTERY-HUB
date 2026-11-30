@@ -40,6 +40,17 @@ export function AdminSupplierRouting({token}: {token: string}) {
           <p className="text-sm text-slate-400">Configured: {provider.configured ? 'Yes' : 'No'} · Qualified adapter: {provider.qualified ? 'Yes' : 'No'}</p>
           <p className="text-sm text-amber-200">{provider.restriction}</p>
         </section>)}</div>
+        {snapshot.funding && <section className="space-y-2 rounded-xl border border-slate-800 p-3 text-sm" aria-label="Supplier funding">
+          <h3 className="font-semibold">Supplier funding</h3>
+          <p className="text-slate-300">{{disabled: 'Admission is disabled.', unavailable: 'Funding records are unavailable. Checkout cannot confirm funding.', awaiting_observation: 'Waiting for a fresh supplier balance.', awaiting_qualification: 'Opening supplier obligations need review. Admission remains blocked.', enforcing: 'Funding admission is enforced.'}[snapshot.funding.state]}</p>
+          {snapshot.funding.wallets.map(wallet => <dl key={wallet.provider} className="grid grid-cols-2 gap-x-3 gap-y-1 text-slate-300">
+            <dt>Last balance check</dt><dd>{wallet.observedAt ? new Date(wallet.observedAt).toLocaleString('en-GH', { timeZone: 'Africa/Accra' }) : 'Unavailable'}</dd>
+            <dt>Available funding</dt><dd>{wallet.availableMinor === null ? 'Needs fresh balance or review' : `GH₵${(Number(wallet.availableMinor) / 100).toFixed(2)}`}</dd>
+            <dt>Supplier reserve</dt><dd>GH₵{(Number(wallet.reserveMinor) / 100).toFixed(2)}</dd>
+            <dt>Open commitments</dt><dd>{wallet.openCount} · GH₵{(Number(wallet.committedMinor) / 100).toFixed(2)}</dd>
+            <dt>Debit evidence pending</dt><dd>{wallet.deductionUnconfirmedCount}</dd>
+          </dl>)}
+        </section>}
         <ul className="grid gap-2 text-sm sm:grid-cols-3" aria-label="Effective telecom routes">{snapshot.routes.map(route => <li key={`${route.service}:${route.network}`} className="min-w-0 rounded-lg bg-slate-950 p-3"><span className="block font-medium">{names[route.service]} · {route.network.toUpperCase()}</span><span className="text-slate-400">{snapshot.providers.find(p => p.id === route.providerId)?.name || 'Unknown supplier'}</span></li>)}</ul>
         <p className="text-xs text-slate-400">Existing orders retain their original supplier. No automatic failover. AFA, Results Checkers and Marketplace retain their separate workflows. Draft routing and supplier activation are not available in this release.</p>
       </>}

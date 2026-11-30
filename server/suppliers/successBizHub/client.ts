@@ -22,6 +22,7 @@ import {
   SbhOffer,
 } from './types.js';
 
+import { supplierFundingEnabled, SupplierFundingUnavailable } from '../../db/supplierFundingStore.js';
 import { createHash } from 'node:crypto';
 import { noteSupplierResponse, noteSupplierError, noteSalesFailure } from '../../services/salesReliability.js';
 
@@ -79,6 +80,9 @@ export class SuccessBizHubClient {
     } = {}
   ): Promise<T> {
     const method = options.method || 'GET';
+    if (supplierFundingEnabled() && method === 'POST' && (endpoint === '/afa' || endpoint === '/vouchers/purchase')) {
+      throw new SupplierFundingUnavailable(); // No qualified supplier cost evidence for these closed commerce paths.
+    }
     const observed = !options.diagnostic && (method === 'GET' && ['/services','/catalog','/wallet','/instant-bundles'].includes(endpoint)
       || method === 'POST' && endpoint === '/beneficiary-check');
     const identity = options.privateAfa ? `${this.getBaseUrl()}:${createHash('sha256').update(this.getApiKey()).digest('hex')}:` : '';

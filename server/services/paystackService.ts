@@ -1,3 +1,4 @@
+import { SupplierFundingStore } from '../db/supplierFundingStore.js';
 /**
  * Server-Side Paystack Payment Service
  * All payment initializations and verification happen on the SERVER with PAYSTACK_SECRET_KEY.
@@ -64,6 +65,7 @@ export class PaystackServerService {
         params.metadata?.purpose !== undefined) {
       return { success: false, reference: params.reference, definitiveFailure: true, error: PAYMENT_UNAVAILABLE.error };
     }
+    if (!await SupplierFundingStore.canPresentPayment(order, true)) return { success: false, reference: params.reference, error: PAYMENT_UNAVAILABLE.error };
     return this.sendInitialization(params);
   }
 
@@ -85,6 +87,7 @@ export class PaystackServerService {
     const intent = await FinanceStore.read(store.ownerId, tx => tx.find(key));
     if (!intent || intent.state !== 'initializing' || !managedStoreIntentMatches(order,intent)) return unavailable;
 
+    if (!await SupplierFundingStore.canPresentPayment(order, true)) return { ...unavailable, definitiveFailure: false };
     return this.sendInitialization({
       reference, email: order.customer_email, amountPesewas: order.amount,
       metadata: { purpose: 'website_store_order', store_id: site.id, order_id: order.id, product_id: order.product_id },

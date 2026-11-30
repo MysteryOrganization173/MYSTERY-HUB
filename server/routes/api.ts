@@ -1,3 +1,5 @@
+import { createFundedTelecomCheckoutOnce } from '../services/directCheckoutRecovery.js';
+import { supplierFundingEnabled, SupplierFundingStore, SupplierFundingUnavailable } from '../db/supplierFundingStore.js';
 import {campaignOrderContext} from '../services/campaignContext.js';
 import { PAYMENT_UNAVAILABLE, sharedMerchantCheckoutAvailable } from '../../shared/paymentAvailability.js';
 import { commercialRouter } from './commercialApi.js';
@@ -117,7 +119,7 @@ apiRouter.get('/instant-bundles/:productKey/quote', async (req: Request, res: Re
     const productKey = String(req.params.productKey || '');
     const target = productKey.startsWith('instant-') ? productKey.replace('instant-', '') : productKey;
     const pkg = rawList.find((p) => p.id === target || p.id === productKey || `instant-${p.id}` === productKey);
-    if (!pkg || pkg.enabled === false) {
+    if (!pkg || pkg.enabled === false || (supplierFundingEnabled() && pkg.available === false)) {
       res.status(404).json({ success: false, error: 'Selected Instant Bundle package is no longer available.' });
       return;
     }
@@ -499,7 +501,7 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
       const targetPkgId = productId.startsWith('instant-') ? productId.replace('instant-', '') : productId;
       const pkg = rawList.find((p) => p.id === targetPkgId || p.id === productId || `instant-${p.id}` === productId);
 
-      if (!pkg || pkg.enabled === false) {
+      if (!pkg || pkg.enabled === false || (supplierFundingEnabled() && pkg.available === false)) {
         res.status(404).json({ error: 'Selected Instant Bundle package is no longer available.' });
         return;
       }
@@ -560,7 +562,7 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
       // 4. Wallet check feasibility (if fulfillment enabled)
       if (provider.client.isFulfillmentEnabled() && provider.client.isConfigured()) {
         try {
-          const wallet = await provider.getBalance();
+          const wallet = await FulfilmentService.observeSbhWallet();
           if (wallet.balancePesewas < pricing.supplierCostPesewas) {
             noteSalesFailure('wallet','wallet_low',true);
             console.error(`[Instant Bundle Preflight] Insufficient wallet: Available ${wallet.balancePesewas}p < required ${pricing.supplierCostPesewas}p`);
@@ -570,6 +572,7 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
             return;
           }
         } catch (walletErr) {
+          if (supplierFundingEnabled()) throw new SupplierFundingUnavailable();
           console.warn('[Instant Bundle Preflight] Wallet check failed:', walletErr);
         }
       }
@@ -621,7 +624,7 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
         referral_code: referralContext.referralCode,
       };
 
-      const createResult = await OrdersStore.createOrderWithMtnDuplicateCheck(newOrder);
+      const createResult = await createFundedTelecomCheckoutOnce(newOrder, req.body.supplierFundingRequestId);
       if (!createResult.success) {
         res.status(409).json(activeMtnOrderConflict(createResult.existingOrder, req.user?.id));
         return;
@@ -645,6 +648,9 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
         },
       });
 
+      if (supplierFundingEnabled() && (!paystackRes.success || !await SupplierFundingStore.canPresentPayment(createResult.order))) {
+        throw requireCheckoutRecovery(publicRef);
+      }
       if (!paystackRes.success) {
         res.status(500).json({ error: paystackRes.error || 'Failed to initialize payment with Paystack.' });
         return;
@@ -802,7 +808,7 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
         const paid = await FinanceService.payOrder(newOrder, req.body.requestId);
         res.json({success:true,paymentMethod:'wallet',orderRef:paid.public_reference,reference:paid.payment_reference,status:paid.status,amountPesewas:paid.amount});return;
       }
-      const createResult = await OrdersStore.createOrderWithMtnDuplicateCheck(newOrder);
+      const createResult = await createFundedTelecomCheckoutOnce(newOrder, req.body.supplierFundingRequestId);
       const dbMs = Math.round(performance.now() - dbStart);
       console.info(`[Checkout Timing] databaseInsert=${dbMs}ms`);
 
@@ -834,6 +840,9 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
       const totalMs = Math.round(performance.now() - reqStart);
       console.info(`[Checkout Timing] total=${totalMs}ms`);
 
+      if (supplierFundingEnabled() && (!paystackRes.success || !await SupplierFundingStore.canPresentPayment(createResult.order))) {
+        throw requireCheckoutRecovery(publicRef);
+      }
       if (!paystackRes.success) {
         res.status(500).json({ error: paystackRes.error || 'Failed to initialize payment with Paystack.' });
         return;
@@ -966,6 +975,10 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
     if(result.payment_provider==='wallet') {res.json({success:true,paymentMethod:'wallet',orderRef:result.public_reference,reference:result.payment_reference,status:result.status,amountPesewas:result.amount});return;}
     sendDataCheckout(result);
   } catch (err) {
+    if(err instanceof SupplierFundingUnavailable) {
+      const failure = rejectPreflight('SERVICE_TEMPORARILY_UNAVAILABLE');
+      res.status(failure.status).json(checkoutFailureBody(failure));return;
+    }
     if(err instanceof CheckoutFailure){res.status(err.status).json(checkoutFailureBody(err));return;}
     if(err instanceof FinanceError){res.status(err.status).json({error:err.message});return;}
     console.error('Payment Initialize Controller Exception:', err);

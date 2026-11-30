@@ -1,3 +1,4 @@
+import { SupplierFundingStore } from '../db/supplierFundingStore.js';
 import { PAYMENT_UNAVAILABLE } from '../../shared/paymentAvailability.js';
 import { isManagedDataStoreOrder, managedDataStoreCheckoutEnabled, managedStoreIntentMatches } from './paymentScope.js';
 import { ServiceControlService } from './serviceControlService.js';
@@ -165,7 +166,7 @@ export class WebsiteBusinessService {
     const order=await OrdersStore.findOrder(row.payload.orderId);
     if(!order||!isManagedDataStoreOrder(order)||order.status!=='pending_payment'||order.payment_status!=='pending'||
        order.paid_at||order.supplier_order_id||row.state!=='pending'||!managedStoreIntentMatches(order,row)||
-       typeof row.payload.accessCode!=='string'||!row.payload.accessCode)throw requireCheckoutRecovery(row.payload.publicRef);
+       typeof row.payload.accessCode!=='string'||!row.payload.accessCode||!await SupplierFundingStore.canPresentPayment(order))throw requireCheckoutRecovery(row.payload.publicRef);
     return {success:true,orderRef:row.payload.publicRef,reference:row.payload.reference,amountPesewas:row.amount_minor,currency:'GHS',accessCode:row.payload.accessCode,authorizationUrl:row.payload.authorizationUrl,isSimulated:row.payload.isSimulated};
   }
   static async initialize(siteId:string,input:Record<string,unknown>,customerId?:string) {

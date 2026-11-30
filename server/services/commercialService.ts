@@ -1,3 +1,4 @@
+import { SupplierFundingStore } from '../db/supplierFundingStore.js';
 import { PAYMENT_UNAVAILABLE } from '../../shared/paymentAvailability.js';
 import { isDirectDataCheckout } from './paymentScope.js';
 import { getPool } from '../db/connection.js';
@@ -128,7 +129,10 @@ export class CommercialService {
         const created=await tx.create('direct_checkout',key,prepared.amount,{orderId:prepared.id,productId:prepared.product_id,recipient:prepared.recipient_phone},'initializing');
         return {order:prepared,created};
       });
-      saved=result.order;if(result.old && (!saved || result.old.kind !== 'direct_checkout' || !isDirectDataCheckout(saved)))throw requireCheckoutRecovery();if(result.old)return {...saved,checkout:result.old.payload.checkout||null,initializationUncertain:!result.old.payload.checkout};operationId=result.created!.id;
+      saved=result.order;if(result.old && (!saved || result.old.kind !== 'direct_checkout' || !isDirectDataCheckout(saved)))throw requireCheckoutRecovery();if(result.old){
+        const checkout=await SupplierFundingStore.canPresentPayment(saved)?result.old.payload.checkout||null:null;
+        return {...saved,checkout,initializationUncertain:!checkout};
+      }operationId=result.created!.id;
     } else {saved=await this.prepare(order,input).catch(async error=>{if(error instanceof FinanceError){await recoverDirectCheckout(undefined,input,order.product_id,order.recipient_phone,order.customer_email||'');throw rejectPreflight('CHECKOUT_REVIEW_REQUIRED');}throw error;});const created=await createGuestCheckoutOnce(saved,input);saved=created.order;if(!created.result.success)throw rejectPreflight('ACTIVE_MTN_ORDER');}
     try {
     const payment=await PaystackServerService.initializeTransaction({email:saved.customer_email,amountPesewas:saved.amount,reference:saved.payment_reference,metadata:{public_reference:saved.public_reference,network:saved.network,service_type:'data',product_id:saved.product_id,product_name:saved.bundle_size_snapshot}});
@@ -138,6 +142,7 @@ export class CommercialService {
       if(payment.definitiveFailure)await this.release(saved,'definitive_initialization_failure');
       const error=requireCheckoutRecovery(saved.public_reference);error.status=503;throw error;
     }
+    if(!await SupplierFundingStore.canPresentPayment(saved))throw requireCheckoutRecovery(saved.public_reference);
     return {...saved,checkout:payment};
     }catch(error){if(error instanceof CheckoutFailure)throw error;const uncertain=requireCheckoutRecovery(saved.public_reference);uncertain.status=503;throw uncertain;}
   }
@@ -163,7 +168,10 @@ export class CommercialService {
   }
   static async paymentFailed(order:OrderRecord,result:Awaited<ReturnType<typeof PaystackServerService.verifyTransaction>>) {
     if(order.payment_status==='success'||!['failed','abandoned'].includes(result.status)||result.isSimulated)return;
-    if(result.reference===order.payment_reference&&result.amountPesewas===order.amount&&result.currency==='GHS')await this.release(order,'verified_'+result.status);
+    if(result.reference===order.payment_reference&&result.amountPesewas===order.amount&&result.currency==='GHS') {
+      await this.release(order,'verified_'+result.status);
+      if (!result.isTestMode) await SupplierFundingStore.releaseUnpaid(order, result.status === 'failed' ? 'paystack_failed' : 'paystack_abandoned');
+    }
   }
   static async allowPaid(order:OrderRecord) {
     if(!order.user_id||!order.commercial_context?.promotionId)return true;

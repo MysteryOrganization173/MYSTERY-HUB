@@ -432,3 +432,15 @@ export function toPublicInstantBundle(pkg: SbhInstantBundlePackage): PublicInsta
     return null;
   }
 }
+
+/** Re-price vendor terms for the committed fixed or flexi purchase before dispatch. */
+export function instantBundleDispatchCost(pkg: SbhInstantBundlePackage, amountMajor?: string | number) {
+  if (!pkg.isFlexi && pkg.mode !== 'flexi') {
+    if (amountMajor !== undefined) throw new Error('Instant bundle mode changed.');
+    return calculateFixedInstantBundlePrice(pkg.id, pkg.priceMinor).supplierCostPesewas;
+  }
+  if (amountMajor === undefined) throw new Error('Instant bundle mode changed.');
+  const min = typeof pkg.minAmountMajor === 'number' ? pkg.minAmountMajor : parseFloat(String(pkg.minAmountMajor || '1')) || 1;
+  const max = typeof pkg.maxAmountMajor === 'number' ? pkg.maxAmountMajor : parseFloat(String(pkg.maxAmountMajor || '500')) || 500;
+  return calculateFlexiInstantBundlePrice(pkg.id, Number(amountMajor), typeof pkg.payableRatio === 'number' ? pkg.payableRatio : 1, min, max).supplierCostPesewas;
+}

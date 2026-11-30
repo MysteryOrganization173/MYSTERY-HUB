@@ -1,3 +1,4 @@
+import { SupplierFundingStore } from '../db/supplierFundingStore.js';
 import { sharedMerchantCheckoutAvailable } from "../../shared/paymentAvailability.js";
 import {FulfilmentService} from '../services/fulfilmentService.js';
 import { Router } from 'express';
@@ -22,7 +23,7 @@ commercialRouter.get('/quote/:productId',optionalAuth,handle(async req=>{
 }));
 export const adminCommercialRouter=Router();
 adminCommercialRouter.use(requireAdmin);
-adminCommercialRouter.get('/supplier-routing',handle(async()=>FulfilmentService.routingOverview()));
+adminCommercialRouter.get('/supplier-routing',handle(async()=>({ ...FulfilmentService.routingOverview(), funding: await SupplierFundingStore.snapshot() })));
 adminCommercialRouter.get('/readiness',createRateLimiter({windowMs:60_000,max:6}),handle(()=>CommercialReadinessService.snapshot()));
 adminCommercialRouter.get('/',handle(()=>CommercialService.admin()));
 adminCommercialRouter.post('/',createRateLimiter({windowMs:60_000,max:10}),handle(req=>CommercialService.save(req.user.id,req.body)));

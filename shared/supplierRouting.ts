@@ -4,8 +4,15 @@ export const SUPPLIER_NETWORKS = ['mtn', 'telecel', 'airteltigo'] as const;
 export type SupplierService = typeof SUPPLIER_SERVICES[number];
 export type SupplierNetwork = typeof SUPPLIER_NETWORKS[number];
 export type SupplierId = 'success_biz_hub' | 'telcogh';
+export interface SupplierFundingOverview {
+  state: 'disabled' | 'unavailable' | 'awaiting_observation' | 'awaiting_qualification' | 'enforcing';
+  wallets: { provider: string; observedAt: string | null; observedMinor: string | null; reserveMinor: string;
+    openingExposureMinor: string | null; committedMinor: string; availableMinor: string | null;
+    openCount: string; deductionUnconfirmedCount: string }[];
+}
 export interface SupplierRoutingOverview {
   mode: 'read_only';
+  funding?: SupplierFundingOverview;
   providers: {
     id: SupplierId;
     name: string;

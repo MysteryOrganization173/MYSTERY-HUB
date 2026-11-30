@@ -1,3 +1,5 @@
+import { instantBundleDispatchCost, toPublicInstantBundle } from '../data/instantBundlePricing.js';
+import { supplierFundingEnabled, SupplierFundingStore } from '../db/supplierFundingStore.js';
 import { usesQualifiedIShareOffer } from '../suppliers/successBizHub/catalogResolver.js';
 import {recipientVerification} from '../suppliers/recipientVerification.js';
 import { FinanceError } from '../db/financeStore.js';
@@ -73,6 +75,9 @@ export class FulfilmentService {
     // Explicit compatibility bridge: future providers require their own qualified preflight/status adapter.
     return this.provider;
   }
+  static async observeSbhWallet(fresh = false) {
+    return SupplierFundingStore.observe('success_biz_hub', () => this.provider.getBalance(fresh || supplierFundingEnabled()));
+  }
   static async preflightExistingData(order: OrderRecord): Promise<PreflightResult> {
     this.getProviderForOrder(order);
     return observeSalesPreflight('data',()=>this.preflightData(order.network,order.bundle_size_snapshot,order.recipient_phone));
@@ -111,7 +116,7 @@ export class FulfilmentService {
 
     // When fulfillment is disabled, preserve test payment flow without calling supplier
     if (!isEnabled) {
-      return qualifiedIShare
+      return qualifiedIShare || supplierFundingEnabled()
         ? { allowed: false, code: 'SERVICE_TEMPORARILY_UNAVAILABLE', customerMessage: 'This bundle is temporarily unavailable.' }
         : { allowed: true };
     }
@@ -191,7 +196,7 @@ export class FulfilmentService {
         (async () => {
           const w0 = performance.now();
           try {
-            const res = await this.provider.getBalance(qualifiedIShare);
+            const res = await this.observeSbhWallet(qualifiedIShare);
             return { res, ms: Math.round(performance.now() - w0), error: null };
           } catch (walletErr) {
             return { res: null, ms: Math.round(performance.now() - w0), error: walletErr };
@@ -280,7 +285,7 @@ export class FulfilmentService {
 
     // When fulfillment is disabled, preserve test payment flow without calling supplier
     if (!isEnabled) {
-      return { allowed: true };
+      return supplierFundingEnabled() ? { allowed: false, code: 'SERVICE_TEMPORARILY_UNAVAILABLE', customerMessage: 'Airtime is temporarily unavailable.' } : { allowed: true };
     }
 
     if (!this.provider.client.isConfigured()) {
@@ -306,7 +311,7 @@ export class FulfilmentService {
         (async () => {
           const w0 = performance.now();
           try {
-            const res = await this.provider.getBalance();
+            const res = await this.observeSbhWallet();
             return { res, ms: Math.round(performance.now() - w0), error: null };
           } catch (walletErr) {
             return { res: null, ms: Math.round(performance.now() - w0), error: walletErr };
@@ -394,13 +399,14 @@ export class FulfilmentService {
 
     await WebsiteBusinessService.syncOrder(paidOrder);
     if(!await CommercialService.allowPaid(paidOrder)){const review=await OrdersStore.updateOrderReview(paidOrder.id,true,'Released welcome payment received late; reconcile before dispatch.');return {order:review,alreadyHandled:true};}
-    if(paidOrder.store_context && paidOrder.manual_review)return {order:paidOrder,alreadyHandled:true};
+    const dispatchable = await SupplierFundingStore.promoteLatePayment(paidOrder);
+    if(dispatchable.store_context && dispatchable.manual_review)return {order:dispatchable,alreadyHandled:true};
 
     // Step 2: Atomically claim order for supplier dispatch (paid -> queued ONLY)
-    const claimedOrder = await OrdersStore.claimOrderForSupplierDispatch(paidOrder.id);
+    const claimedOrder = await OrdersStore.claimOrderForSupplierDispatch(dispatchable.id);
     if (!claimedOrder) {
       // Already claimed or moved beyond 'paid' status by concurrent request
-      return { order: paidOrder, alreadyHandled: true };
+      return { order: dispatchable, alreadyHandled: true };
     }
 
     return this.dispatchClaimedOrder(claimedOrder);
@@ -421,6 +427,11 @@ export class FulfilmentService {
     catch {
       const held = claimedOrder.manual_review ? claimedOrder : await OrdersStore.updateOrderReview(claimedOrder.id, true, 'Original supplier is unavailable or unrecognized. No supplier request was sent; inspect the original assignment.');
       return {order: held || claimedOrder, alreadyHandled: false};
+    }
+    const fundingEnabled = supplierFundingEnabled();
+    if (fundingEnabled && ['afa', 'results_checker'].includes(claimedOrder.service_type || '')) {
+      const held = await OrdersStore.updateOrderReview(claimedOrder.id, true, 'Original supplier cost cannot be verified for funding admission. No supplier request was sent.');
+      return { order: held || claimedOrder, alreadyHandled: false };
     }
     if (claimedOrder.service_type === 'afa') return { order: await AfaService.submit(claimedOrder), alreadyHandled: false };
     if (claimedOrder.service_type === 'results_checker') return { order: await ResultsCheckerService.fulfil(claimedOrder), alreadyHandled: false };
@@ -456,7 +467,7 @@ export class FulfilmentService {
         ['submitted', 'processing'].includes(activeOrder.status)
       ) {
         console.warn(
-          `[Fulfilment Dispatch] Concurrent active MTN order ${activeOrder.public_reference} already in progress for ${claimedOrder.recipient_phone}. Holding ${claimedOrder.public_reference} in queued status.`
+          `[Fulfilment Dispatch] Concurrent active MTN order ${activeOrder.public_reference} already in progress. Holding ${claimedOrder.public_reference} in queued status.`
         );
         const queuedOrder = await OrdersStore.updateOrderStatus(
           claimedOrder.id,
@@ -474,6 +485,23 @@ export class FulfilmentService {
     const isInstantBundle =
       claimedOrder.service_type === 'instant_bundle' || claimedOrder.product_id.startsWith('instant-');
 
+
+    let fundedAttemptStarted = false;
+    const holdFunding = async () => {
+      const held = await SupplierFundingStore.holdUnattempted(claimedOrder);
+      return { order: held || await OrdersStore.findOrder(claimedOrder.id) || claimedOrder, alreadyHandled: false };
+    };
+    const beginFundedAttempt = async (cost: number, offer: string) => {
+      if (!fundingEnabled) return true;
+      await this.observeSbhWallet(true);
+      fundedAttemptStarted = await SupplierFundingStore.beginAttempt(claimedOrder, cost, offer);
+      return fundedAttemptStarted;
+    };
+    const alreadyAttempted = async () => ({ order: await OrdersStore.findOrder(claimedOrder.id), alreadyHandled: true });
+    const handleFundedFailure = async () => fundedAttemptStarted
+      ? alreadyAttempted() // The pre-POST marker describes the uncertain outcome and survives a restart.
+      : holdFunding();
+
     if (isInstantBundle) {
       // 4-InstantBundle: Dispatch instant bundle order
       try {
@@ -489,9 +517,22 @@ export class FulfilmentService {
         }
 
         console.info(
-          `[Fulfilment Dispatch] Submitting Instant Bundle order ${claimedOrder.public_reference} to Success Biz Hub (pkg: ${packageId}) for ${msisdn}...`
+          `[Fulfilment Dispatch] Submitting Instant Bundle order ${claimedOrder.public_reference} to Success Biz Hub (pkg: ${packageId})...`
         );
 
+        if (fundingEnabled) {
+          // Confirm the current authoritative package terms still match the original order.
+          const [service, catalog] = await Promise.all([provider.client.checkInstantBundlesService(true), provider.client.getInstantBundles(true)]);
+          if (!service.permitted || !service.available) return holdFunding();
+          const data = catalog.data;
+          const packages = Array.isArray(data) ? data : data?.packages || data?.products || [];
+          const matches = packages.filter(pkg => pkg.id === packageId && pkg.enabled !== false && pkg.available !== false &&
+            toPublicInstantBundle(pkg)?.network === claimedOrder.network);
+          const pkg = matches.length === 1 ? matches[0] : undefined;
+          if (!pkg) return holdFunding();
+          const cost = instantBundleDispatchCost(pkg, amountMajor);
+          if (!await beginFundedAttempt(cost, packageId)) return alreadyAttempted();
+        }
         const instantRes = await provider.placeInstantBundle({
           internalOrderId: claimedOrder.id,
           publicReference: claimedOrder.public_reference,
@@ -528,11 +569,13 @@ export class FulfilmentService {
           supplierCostMinor,
           packageId,
           mappedOrderStatus,
-          instantRes.rawResponse || {}
+          instantRes.rawResponse || {},
+          fundingEnabled
         );
 
         return { order: submittedOrder || claimedOrder, alreadyHandled: false };
       } catch (err: unknown) {
+        if (fundingEnabled) return handleFundedFailure();
         const isTimeout = Boolean((err as { isTimeout?: boolean })?.isTimeout);
         const errorMessage = err instanceof Error ? err.message : 'Unknown instant bundle supplier error';
 
@@ -579,9 +622,13 @@ export class FulfilmentService {
         }
 
         console.info(
-          `[Fulfilment Dispatch] Submitting Airtime order ${claimedOrder.public_reference} to Success Biz Hub for ${msisdn} (${claimedOrder.network.toUpperCase()} GH₵${amountMajor})...`
+          `[Fulfilment Dispatch] Submitting Airtime order ${claimedOrder.public_reference} to Success Biz Hub (${claimedOrder.network.toUpperCase()} GH₵${amountMajor})...`
         );
 
+        if (fundingEnabled) {
+          if (!(await provider.checkAirtimeAvailable()).available) return holdFunding();
+          if (!await beginFundedAttempt(claimedOrder.face_value_minor ?? 0, 'sbh_airtime')) return alreadyAttempted();
+        }
         const airtimeRes = await provider.placeAirtime({
           internalOrderId: claimedOrder.id,
           publicReference: claimedOrder.public_reference,
@@ -620,11 +667,13 @@ export class FulfilmentService {
           supplierCostMinor,
           'sbh_airtime',
           mappedOrderStatus,
-          airtimeRes.rawResponse || {}
+          airtimeRes.rawResponse || {},
+          fundingEnabled
         );
 
         return { order: submittedOrder || claimedOrder, alreadyHandled: false };
       } catch (err: unknown) {
+        if (fundingEnabled) return handleFundedFailure();
         const isTimeout = Boolean((err as { isTimeout?: boolean })?.isTimeout);
         const errorMessage = err instanceof Error ? err.message : 'Unknown airtime supplier error';
 
@@ -661,7 +710,7 @@ export class FulfilmentService {
     // 4-Data: Live dispatch to Success Biz Hub Data catalog
     try {
       // Revalidate the added iShare plans against fresh supplier terms before the existing snapshot checks.
-      const catalog = usesQualifiedIShareOffer(claimedOrder.network, claimedOrder.bundle_size_snapshot)
+      const catalog = fundingEnabled || usesQualifiedIShareOffer(claimedOrder.network, claimedOrder.bundle_size_snapshot)
         ? await provider.getRawCatalog(true)
         : undefined;
       const resolution = await provider.resolvePackage(
@@ -671,6 +720,7 @@ export class FulfilmentService {
       );
 
       if (!resolution.resolved) {
+        if (fundingEnabled) return holdFunding();
         console.error(`[Fulfilment Dispatch] Catalog resolution failed for paid order ${claimedOrder.public_reference}: ${resolution.error}`);
         const failedOrder = await OrdersStore.updateOrderStatus(
           claimedOrder.id,
@@ -712,9 +762,17 @@ export class FulfilmentService {
       if (offerSlug) orderPayload.offerSlug = offerSlug;
       else if (offerId) orderPayload.offerId = offerId;
 
-      console.info(`[Fulfilment Dispatch] Submitting order ${claimedOrder.public_reference} to Success Biz Hub for ${msisdn} (${sizeLabel})...`);
+      console.info(`[Fulfilment Dispatch] Submitting order ${claimedOrder.public_reference} to Success Biz Hub (${sizeLabel})...`);
       // Persist uncertainty before POST: a process crash cannot leave an apparently safe queued sale.
-      if(claimedOrder.store_context||guarded)await OrdersStore.saveSupplierUncertainSubmission(claimedOrder.id,'Supplier dispatch started; acceptance is awaiting confirmation.');
+      if (fundingEnabled) {
+        if (!(await provider.checkServicesAvailable(true)).available) return holdFunding();
+        if (claimedOrder.network === 'mtn') {
+          const eligibility = await provider.checkBeneficiaryEligibility(claimedOrder.recipient_phone, { offerSlug, offerId });
+          if (recipientVerification({ recipient: claimedOrder.recipient_phone, network: 'mtn', offer: offerRef, provider: 'success_biz_hub' }, eligibility).outcome !== 'eligible') return holdFunding();
+        }
+        if (!await beginFundedAttempt(supplierCostMinor, offerRef)) return alreadyAttempted();
+      }
+      if(!fundingEnabled && (claimedOrder.store_context||guarded))await OrdersStore.saveSupplierUncertainSubmission(claimedOrder.id,'Supplier dispatch started; acceptance is awaiting confirmation.');
       storePostStarted=true;
       const response = await provider.client.createOrder(orderPayload);
       const data = response.data || {};
@@ -744,11 +802,12 @@ export class FulfilmentService {
         offerRef,
         mappedOrderStatus,
         data,
-        guarded
+        guarded || fundingEnabled
       );
 
       return { order: submittedOrder || claimedOrder, alreadyHandled: false };
     } catch (err: unknown) {
+      if (fundingEnabled) return handleFundedFailure();
       if((claimedOrder.store_context||guarded)&&storePostStarted) {
         if(storeSupplierId)await OrdersStore.updateOrderStatus(claimedOrder.id,'queued',undefined,storeSupplierId);
         const held=await OrdersStore.saveSupplierUncertainSubmission(claimedOrder.id,'Managed store supplier acceptance needs reconciliation.');
