@@ -13,6 +13,7 @@ import {validationFields,ArkeselClient,arkeselConfig} from '../../sms/arkesel.js
 test('WhatsApp fallback labels displayed price, distinguishes denial, uncertainty and technical checks',()=>{
  const base={productId:'mtn-5gb',network:'MTN',bundle:'5GB',recipient:'024 123 4567',displayedMinor:2199,reason:'verification_required' as const};
  const text=assistanceMessage(base);
+ assert.match(text,/Recipient: 0241234567/);
  assert.match(text,/GH₵21.99 \(last displayed; please confirm\)/);
  assert.match(text,/may need additional verification/);
  assert.doesNotMatch(text,/queue|Request reference/);
@@ -22,6 +23,9 @@ test('WhatsApp fallback labels displayed price, distinguishes denial, uncertaint
  assert.match(uncertain,/check my existing payment/);
  assert.match(uncertain,/Existing order reference: MH-FIXTURE/);
  assert.doesNotMatch(uncertain,/before I pay/);
+ const unassociated=assistanceMessage({...base,reason:'payment_status',orderReference:'MH-UNASSOCIATED'},
+   {reference:'MH-HELP-FIXTURE000000000',orderReference:null,minor:2199,current:true,promotion:null});
+ assert.doesNotMatch(unassociated,/MH-UNASSOCIATED|before I pay/);
  const address=new URL(BUSINESS_CONFIG.getGeneralWhatsAppUrl(uncertain));
  assert.equal(address.origin+address.pathname,BUSINESS_CONFIG.contact.supportWhatsAppUrl);
  assert.equal(address.searchParams.get('text'),uncertain);

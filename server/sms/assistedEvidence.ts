@@ -11,7 +11,7 @@ export const assistedSmsCandidate = `o.payment_provider='admin_external' AND o.p
  AND o.service_type='data' AND a.source='admin_external' AND a.snapshot->'transactionalSms'='true'::jsonb
  AND length(btrim(a.snapshot->>'externalReference')) BETWEEN 3 AND 160
  AND a.created_at>=o.created_at AND a.created_at<=now() AND a.created_at >= $3::timestamptz
- AND (a.snapshot->'product'->>'retailMinor')=o.amount::text
+ AND COALESCE(a.snapshot->>'externalReceivedMinor',a.snapshot->'product'->>'retailMinor')=o.amount::text
  AND (a.snapshot->>'recipient')=o.recipient_phone
  AND (a.snapshot->>'customerId') IS NOT DISTINCT FROM o.user_id
  AND (a.snapshot->>'customerPhone')=o.customer_phone`;
@@ -23,7 +23,7 @@ export function assistedBuyer(order:any,evidence:any,template:string) {
      !Number.isSafeInteger(order.amount)||order.amount<=0||order.currency!=='GHS'||
      evidence?.source!=='admin_external'||!evidence.snapshot||evidence.snapshot.transactionalSms!==true||
      typeof evidence.snapshot.externalReference!=='string'||evidence.snapshot.externalReference.trim().length<3||
-     evidence.snapshot.product?.retailMinor!==order.amount||evidence.snapshot.recipient!==order.recipient_phone||
+     (evidence.snapshot.externalReceivedMinor??evidence.snapshot.product?.retailMinor)!==order.amount||evidence.snapshot.recipient!==order.recipient_phone||
      evidence.snapshot.customerId!==order.user_id||evidence.snapshot.customerPhone!==order.customer_phone||
      !evidence.created_at||!order.created_at||!(+new Date(evidence.created_at)>=Math.max(+new Date(order.created_at),Date.parse(start))&&+new Date(evidence.created_at)<=Date.now()))return null;
   const phone=canonicalGhanaPhone(evidence.snapshot.customerPhone);

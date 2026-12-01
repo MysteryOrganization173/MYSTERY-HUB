@@ -25,6 +25,11 @@ export interface AssistanceRequest {
   attemptId:string|null;
   orderId:string|null;
   createdAt:string;
+  attemptReference?:string|null;
+  resultReference?:string|null;
+  customerName?:string|null;
+  currentPrice?:boolean;
+  originalNeverStarted?:boolean;
 }
 export interface AssistanceSaved {
   reference:string;

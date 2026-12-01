@@ -2,6 +2,7 @@ import type { SupplierFundingOverview } from '../../shared/supplierRouting.js';
 import { directRoutePolicy } from '../services/directRoutePolicy.js';
 import type { PoolClient } from 'pg';
 import { getPool } from './connection.js';
+import { lockAssistedRecipient } from './assistedOrderConcurrency.js';
 import { FinanceError } from './financeStore.js';
 import type { OrderRecord } from '../types/orders.js';
 
@@ -207,7 +208,20 @@ export class SupplierFundingStore {
   static async promoteLatePayment(order: OrderRecord) {
     if (!supplierFundingEnabled() || !isFundedTelecom(order) || order.payment_provider !== 'paystack' || !['cancelled','expired'].includes(order.status)) return order;
     try {
-      const result = await db().query<OrderRecord>(`UPDATE public.orders o SET status='paid',manual_review=false,
+      return await fundingTransaction(async client=>{
+        if((order.service_type==='data'||order.service_type==null)&&order.store_context==null&&order.marketplace_context==null&&
+           order.failure_reason==='supplier_funding_initialization_never_started'){
+          await lockAssistedRecipient(client,order.product_id,order.recipient_phone);
+          const table=(await client.query("SELECT to_regclass('mysteryhub_operations.checkout_assistance') AS name")).rows[0]?.name;
+          if(table&&(await client.query(`SELECT 1 FROM mysteryhub_operations.checkout_assistance
+             WHERE attempt_id=$1 AND order_id IS NOT NULL LIMIT 1`,[order.id])).rowCount){
+            const held=await client.query<OrderRecord>(`UPDATE orders SET manual_review=true,updated_at=clock_timestamp(),
+              admin_note=COALESCE(admin_note,'Late online payment received after an assisted order was authorized. Review both collections before any further action.')
+              WHERE id=$1 AND payment_status='success' AND status IN ('cancelled','expired') RETURNING *`,[order.id]);
+            return held.rows[0]||order;
+          }
+        }
+        const result = await client.query<OrderRecord>(`UPDATE public.orders o SET status='paid',manual_review=false,
         failure_reason=NULL,updated_at=clock_timestamp()
         WHERE o.id=$1 AND o.payment_reference=$2 AND o.payment_provider='paystack' AND o.payment_status='success' AND o.paid_at IS NOT NULL
           AND o.status IN ('cancelled','expired') AND o.supplier_order_id IS NULL AND o.submitted_at IS NULL
@@ -218,7 +232,8 @@ export class SupplierFundingStore {
             AND c.attempted_at IS NULL AND c.offer_ref=o.supplier_offer_ref
             AND c.cost_minor=CASE WHEN o.service_type='airtime' THEN o.face_value_minor ELSE o.supplier_cost_minor END)
         RETURNING o.*`, [order.id, order.payment_reference]);
-      return result.rows[0] || order;
+        return result.rows[0] || order;
+      });
     } catch {
       // The successful payment remains durable and visible for manual reconciliation.
       return order;

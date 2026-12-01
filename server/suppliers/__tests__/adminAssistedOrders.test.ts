@@ -33,3 +33,64 @@ test('external qualification is read-only and rejects wrong receipt amounts and 
  await assert.rejects(Service.confirm('admin',confirm(replay.id)),/already authorized/);
  assert.equal(posts,1);
 });
+
+test('authorized collection instructions are private, current and retain distinct payee and recipient',async()=>{
+ const settings={phone:'020 111 2222',accountName:'Synthetic Collection',revision:'initial'};
+ await assert.rejects(Service.saveCollection('admin',settings),/authorized/);
+ const saved=await Service.saveCollection('admin',{...settings,authorized:true});
+ await assert.rejects(Service.saveCollection('admin',{...settings,authorized:true}),/changed/);
+ assert.deepEqual(await Service.collectionStatus(),{configured:true,revision:saved.revision});
+ const checked=await Service.checkExternalOrder({productId:'at-1gb',recipient:'+233261111111',customerId:'buyer'});
+ assert.equal(checked.totalMinor,399);
+ assert.match(checked.paymentInstructions!,/Recipient: 0261111111\nAmount: GH₵3.99/);
+ assert.match(checked.paymentInstructions!,/Number: 0201112222\nAccount Name: Synthetic Collection/);
+ assert.match(checked.paymentInstructions!,/Never share your Mobile Money PIN or OTP/);
+ assert.equal(OrdersStore.adminDevOrders().length,0);
+ assert.equal((await FinanceStore.adminOperations()).length,0);
+ assert.deepEqual(JSON.parse((await AdminAuditStore.findRecent())[0].metadata_safe_json!),{revision:saved.revision});
+ const res=await fetch(base+'/api/admin/operations/assisted/collection',{headers:{Authorization:'Bearer buyer-token'}});
+ assert.equal(res.status,403);
+});
+
+test('registered external receipt consumes one existing Welcome entitlement; replay cannot create another charge',async()=>{
+ const external={source:'admin_external',externalReference:'welcome-external-receipt',externalReceivedMinor:399,customerId:'buyer'};
+ const discounted=await Service.quote('admin',input(external));
+ const other=await Service.quote('admin',input({...external,externalReference:'welcome-second-receipt',recipient:'0261115555'}));
+ assert.equal(discounted.discountMinor,100);
+ const confirmation=confirm(discounted.id);
+ const first=await Service.confirm('admin',confirmation);
+ assert.equal((await Service.confirm('admin',confirmation)).order.id,first.order.id);
+ assert.equal(first.order.amount_ghc,3.99);
+ assert.equal(first.order.commercial_pricing?.discountMinor,100);
+ assert.equal(first.order.payment_status,'recorded');
+ assert.equal(first.order.paid_at,null);
+ await assert.rejects(Service.confirm('admin',confirm(other.id)),/Welcome eligibility/);
+ assert.equal(posts,1);
+ const ops=await FinanceStore.adminOperations();
+ assert.deepEqual(ops.map(({kind,state,amount_minor})=>({kind,state,amount_minor})),[{kind:'welcome',state:'redeemed',amount_minor:100}]);
+});
+
+test('a failed assisted authorization leaves the checked Welcome Offer available',async()=>{
+ const external={source:'admin_external',externalReference:'welcome-rollback',externalReceivedMinor:399,customerId:'buyer'};
+ const quote=await Service.quote('admin',input(external));
+ const audit=AdminAuditStore.record;
+ AdminAuditStore.record=async()=>{throw Error('Test rollback');};
+ try{await assert.rejects(Service.confirm('admin',confirm(quote.id)),/Test rollback/);}
+ finally{AdminAuditStore.record=audit;}
+ assert.equal((await FinanceStore.adminOperations()).length,0);
+ assert.equal(OrdersStore.adminDevOrders().length,0);
+ assert.equal((await Service.checkExternalOrder({productId:'at-1gb',recipient:'0261111111',customerId:'buyer'})).totalMinor,399);
+});
+
+test('a different active bundle on the same network blocks payment instructions and assisted authorization',async()=>{
+ const other=await Service.quote('admin',input());
+ provider.client.createOrder=async()=>{posts++;return {status:'success',data:{publicId:'active-fixture',status:'processing'}} as any;};
+ const r=await Service.confirm('admin',confirm(other.id));
+ assert.equal(r.order.status,'processing');
+ const existing=(await OrdersStore.findOrder(r.order.id))!;
+ OrdersStore.clearDevStore();
+ await OrdersStore.createOrder({...existing,product_id:'at-2gb'});
+ await assert.rejects(Service.checkExternalOrder({productId:'at-1gb',recipient:'0261111111'}),/matches this recipient/);
+ await assert.rejects(Service.quote('admin',input({source:'admin_external',externalReference:'another-receipt',externalReceivedMinor:499})),/matches this recipient/);
+ assert.equal(posts,1);
+});

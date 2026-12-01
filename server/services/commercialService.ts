@@ -43,7 +43,7 @@ const config=async(id:string,tx?:FinanceTx)=>{
   const fallback=economics?.enabled&&(economics.mode!=='stage_margin_percent'||economics.reserveConfigured)?{reserveBps:economics.reserveBps,reserveFixedMinor:economics.reserveMinor,reserveConfigured:true}:{};
   return {...PRICE_DEFAULT,...stored,...(!stored?.reserveConfigured?fallback:{})};
 };
-const lock=async(tx:FinanceTx,exclusive=false)=>{if(tx.client)await tx.client.query(`SELECT pg_advisory_xact_lock${exclusive?'':'_shared'}(hashtextextended('commercial-policy',0))`);};
+const lock=async(tx:FinanceTx,exclusive=false)=>{if(tx.client&&!tx.readOnly)await tx.client.query(`SELECT pg_advisory_xact_lock${exclusive?'':'_shared'}(hashtextextended('commercial-policy',0))`);};
 const direct=(order:OrderRecord)=>!order.store_context&&(!order.service_type||order.service_type==='data');
 const campaignConfig=(tx?:FinanceTx)=>config('direct-campaign',tx) as Promise<DirectCampaignConfig>;
 const afaConfig=(tx?:FinanceTx)=>config('afa-pricing',tx) as Promise<AfaPricingConfig>;
@@ -70,12 +70,12 @@ export class CommercialService {
   }
   static async eligibility(tx:FinanceTx) {
     // Re-read and lock identity: middleware/cached profiles never establish eligibility.
-    const user=tx.client?(await tx.client.query('SELECT * FROM users WHERE id=$1 FOR UPDATE',[tx.userId])).rows[0]:await AuthStore.findUserById(tx.userId);
+    const user=tx.client?(await tx.client.query('SELECT * FROM users WHERE id=$1'+(tx.readOnly?'':' FOR UPDATE'),[tx.userId])).rows[0]:await AuthStore.findUserById(tx.userId);
     const phone=user?.status==='active'?canonicalGhanaPhone(user.phone||''):null;
     if(!phone)return {state:'phone_required',phone:null};
     const matches=tx.client?(await tx.client.query('SELECT id FROM users WHERE mystery_canonical_phone(phone)=$1',[phone])).rows:AuthStore.adminDevUsers().filter(u=>canonicalGhanaPhone(u.phone||'')===phone);
     if(matches.length!==1)return {state:'phone_conflict',phone:null};
-    if(tx.client)await tx.client.query("SELECT pg_advisory_xact_lock(hashtextextended('welcome:' || $1,0))",[phone]);
+    if(tx.client&&!tx.readOnly)await tx.client.query("SELECT pg_advisory_xact_lock(hashtextextended('welcome:' || $1,0))",[phone]);
     const claim=await tx.config(`welcome-phone:${phone}`);
     if(claim&&claim.userId!==tx.userId)return {state:'unavailable',phone};
     const operations=(await tx.operations()).filter(o=>o.kind==='welcome');

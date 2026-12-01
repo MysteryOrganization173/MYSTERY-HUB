@@ -1,6 +1,6 @@
 import { AdminOrderResolution } from './AdminOrderResolution';
 import { AdminOrderRecovery } from './AdminOrderRecovery';
-import { AdminAssistedOrders,AdminAssistedEvidence } from './AdminAssistedOrders';
+import { AdminAssistedOrders,AdminAssistedEvidence,AdminOrderSms } from './AdminAssistedOrders';
 import { AdminOrderRecordKeeping } from './AdminOrderRecordKeeping';
 import { AdminArchivedOrders } from './AdminArchivedOrders';
 import { httpOrderRecordClient, type OrderRecordClient } from '../../../services/orderRecordKeeping';
@@ -296,7 +296,7 @@ export const AdminOrdersSection: React.FC<AdminOrdersSectionProps> = ({ sessionT
       <AdminPageHeader
         title="Orders & delivery"
         description="Find any order, see exactly where the customer stands, and act on what needs attention."
-        actions={<><AdminAssistedOrders token={sessionToken} onCreated={order=>{setSelected(order);afterAction();}}/><AdminArchivedOrders token={sessionToken} client={recordClient} onOpen={reference => void loadOrderDetails(reference)} /><Freshness at={loadedAt} /><RefreshButton onClick={() => void fetchOrders()} busy={isSearching} /></>}
+        actions={<><AdminAssistedOrders key={sessionToken} token={sessionToken} onOpenOrder={reference=>void loadOrderDetails(reference)} onCreated={order=>{setSelected(order);afterAction();}}/><AdminArchivedOrders token={sessionToken} client={recordClient} onOpen={reference => void loadOrderDetails(reference)} /><Freshness at={loadedAt} /><RefreshButton onClick={() => void fetchOrders()} busy={isSearching} /></>}
       />
 
       {listNotice && <AdminNotice tone="success" action={<AdminButton onClick={() => setListNotice(null)}>Dismiss</AdminButton>}>{listNotice}</AdminNotice>}
@@ -691,7 +691,9 @@ function OrderDetailSheet({ order, token, onClose, detailError, loadingDetail, a
           </AdminPanel>
         )}
 
-        {['complimentary','admin_external'].includes(order.payment_provider)&&<AdminAssistedEvidence id={order.id} token={token}/>}
+        {order.service_type==='data'&&['paystack','wallet','admin_external'].includes(order.payment_provider)&&
+          <AdminOrderSms id={order.id} token={token} updatedAt={order.updated_at}/>}
+        {['complimentary','admin_external'].includes(order.payment_provider)&&<AdminAssistedEvidence order={order} token={token}/>}
         {/* Customer resolution (existing audited workflow) */}
         {(resolutionEligible || order.resolution) && (
           <AdminPanel title="Customer resolution" description="Refunds and documented remedies for paid orders that were not delivered.">

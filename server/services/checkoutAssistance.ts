@@ -82,11 +82,61 @@ export async function requestAssistance(input:Record<string,unknown>,customerId:
     current:row.revision===version,orderReference:original?.public_reference??null};
 }
 
-export async function listAssistance(offset:number) {
+const networks=['mtn','telecel','airteltigo'];
+const states=['new','follow_up','resolved','closed','expired'];
+export async function listAssistance(offset:number,query:Record<string,unknown>={}) {
+  const option=(key:string,max:number)=>{
+    const value=query[key];
+    if(value===undefined||value==='')return null;
+    if(typeof value!=='string'||value.length>max)throw new FinanceError('Invalid assistance filter.');
+    return value.trim()||null;
+  };
+  const date=(key:string)=>{
+    const value=option(key,10);
+    if(value&&(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value))||
+      new Date(value).toISOString().slice(0,10)!==value))throw new FinanceError('Choose a valid assistance date.');
+    return value;
+  };
+  const search=option('q',120),network=option('network',20),state=option('state',20),from=date('from'),to=date('to');
+  if(network&&!networks.includes(network)||state&&!states.includes(state)||from&&to&&from>to)
+    throw new FinanceError('Choose a valid assistance filter.');
   const db=await database();
-  return (await db.query<AssistanceRequest & {attemptReference?:string}>(`SELECT ${projection},
-    (SELECT o.public_reference FROM public.orders o WHERE o.id=attempt_id) AS "attemptReference"
-    FROM ${table} ORDER BY created_at DESC,id DESC LIMIT 25 OFFSET $1`,[offset])).rows;
+  const result=await db.query<AssistanceRequest>(`WITH requests AS (SELECT id,${projection} FROM ${table})
+    SELECT r.*, u.name AS "customerName",original.public_reference AS "attemptReference",result.public_reference AS "resultReference",
+      COALESCE(original.failure_reason='supplier_funding_initialization_never_started'
+        AND original.status IN ('cancelled','expired') AND original.payment_status IN ('cancelled','expired') AND original.paid_at IS NULL
+        AND original.supplier_order_id IS NULL AND original.submitted_at IS NULL AND NOT COALESCE(original.manual_review,false)
+        AND NOT EXISTS (SELECT FROM ${table} replacement WHERE replacement.attempt_id=original.id AND replacement.order_id IS NOT NULL),false) AS "originalNeverStarted"
+    FROM requests r LEFT JOIN public.users u ON u.id=r."customerId"
+    LEFT JOIN public.orders original ON original.id=r."attemptId"
+    LEFT JOIN public.orders result ON result.id=r."orderId"
+    WHERE ($1::text IS NULL OR strpos(lower(r.reference),lower($1))>0 OR r.recipient=$2
+      OR strpos(lower(u.name),lower($1))>0 OR lower(u.email)=lower($1)
+      OR lower(original.public_reference)=lower($1) OR lower(result.public_reference)=lower($1))
+      AND ($3::text IS NULL OR r.network=$3) AND ($4::text IS NULL OR r.state=$4)
+      AND ($5::date IS NULL OR r."createdAt">=$5::date AT TIME ZONE 'Africa/Accra')
+      AND ($6::date IS NULL OR r."createdAt"<($6::date+1) AT TIME ZONE 'Africa/Accra')
+    ORDER BY r."createdAt" DESC,r.id DESC LIMIT 25 OFFSET $7`,
+    [search,search&&canonicalGhanaPhone(search),network,state,from,to,offset]);
+  const {version,products}=await CommercialService.catalog();
+  const currentPrices=new Map(products.map(p=>[p.id,p.amountPesewas]));
+  return result.rows.map(({id,...row}:AssistanceRequest & {id?:string})=>({...row,
+    currentPrice:row.revision===version&&currentPrices.get(row.productId)===row.minor}));
+}
+
+export async function assistanceSummary() {
+  const db=await database();
+  const row=(await db.query(`SELECT count(*)::int AS "created",
+    count(*) FILTER (WHERE r.state IN ('new','follow_up') AND r.created_at>now()-interval '7 days')::int AS "unresolved",
+    count(o.id)::int AS "converted",
+    count(o.id) FILTER (WHERE o.status='delivered' AND o.delivered_at IS NOT NULL AND o.supplier_order_id IS NOT NULL
+      AND NOT COALESCE(o.manual_review,false))::int AS "delivered",
+    coalesce(sum(o.amount) FILTER (WHERE o.payment_status='recorded' AND o.status<>'refunded'),0)::float8 AS "externalMinor",
+    sum(o.amount-o.supplier_cost_minor-(o.commercial_context->>'reserveMinor')::integer) FILTER
+      (WHERE o.payment_status='recorded' AND o.status='delivered' AND o.delivered_at IS NOT NULL
+        AND o.supplier_order_id IS NOT NULL AND NOT COALESCE(o.manual_review,false))::float8 AS "contributionMinor"
+    FROM ${table} r LEFT JOIN public.orders o ON o.id=r.order_id AND o.payment_provider='admin_external'`)).rows[0];
+  return row;
 }
 
 export async function updateAssistance(actor:string,reference:string,state:unknown) {
@@ -108,8 +158,15 @@ export async function assistanceForOrder(reference:string,productId:string,recip
   const request=(await db.query<AssistanceRequest>(`SELECT ${projection} FROM ${table} WHERE reference=$1${client?' FOR UPDATE':''}`,[reference])).rows[0];
   if(!request||!['new','follow_up'].includes(request.state)||request.productId!==productId||
       request.recipient!==recipient||request.customerId!==customerId)throw new FinanceError('Use the open assistance request and its original bundle and recipient.',409);
-  if(request.attemptId||request.reason==='payment_status')
-    throw new FinanceError('Check the original payment in Orders before requesting money or authorizing another purchase. This case is for payment-status follow-up.',409);
+  if(request.attemptId||request.reason==='payment_status'){
+    const original=request.attemptId?await OrdersStore.findOrder(request.attemptId,client):null;
+    if(!original||original.failure_reason!=='supplier_funding_initialization_never_started'||
+       !['cancelled','expired'].includes(original.status)||!['cancelled','expired'].includes(original.payment_status)||
+       original.paid_at||original.supplier_order_id||original.submitted_at||original.manual_review)
+     throw new FinanceError('Check the original payment in Orders before requesting money or authorizing another purchase. This case is for payment-status follow-up.',409);
+    if((await db.query(`SELECT 1 FROM ${table} WHERE attempt_id=$1 AND order_id IS NOT NULL LIMIT 1`,[original.id])).rowCount)
+      throw new FinanceError('An assisted order already replaced this checkout. Review the existing order before requesting payment.',409);
+  }
   return request;
 }
 
@@ -120,19 +177,19 @@ export async function resolveAssistance(reference:string,orderId:string,client:P
 }
 
 /** An earlier checkout may still be confirmed after an apparent cancellation or a browser timeout. */
-export async function ensureNoConflictingPayment(productId:string,recipient:string,client?:PoolClient) {
+export async function ensureNoConflictingPayment(productId:string,recipient:string,client?:PoolClient,authorizedOriginalId?:string|null) {
   const variants=getGhanaPhoneLookupVariants(recipient);
   const db=client??getPool();
   const blocking=db?(await db.query(`SELECT id FROM orders WHERE product_id=$1 AND recipient_phone=ANY($2::text[])
-    AND payment_provider IN ('paystack','wallet') AND store_context IS NULL AND (service_type='data' OR service_type IS NULL)
-    AND ((payment_status IN ('pending','cancelled','expired','failed') AND
-      failure_reason IS DISTINCT FROM 'supplier_funding_initialization_never_started')
+    AND payment_provider IN ('paystack','wallet','admin_external') AND store_context IS NULL AND (service_type='data' OR service_type IS NULL)
+    AND ((payment_status IN ('pending','cancelled','expired','failed') AND id IS DISTINCT FROM $3::text)
       OR status IN ('paid','queued','submitted','processing','refund_pending')
-      OR manual_review OR (payment_status='success' AND created_at>now()-interval '5 minutes'))
-    LIMIT 1`,[productId,variants])).rowCount:OrdersStore.adminDevOrders().some(o=>
-      o.product_id===productId&&canonicalGhanaPhone(o.recipient_phone)===recipient&&['paystack','wallet'].includes(o.payment_provider)&&!o.store_context&&
-      (['pending','cancelled','expired','failed'].includes(o.payment_status)&&o.failure_reason!=='supplier_funding_initialization_never_started'||
+      OR manual_review OR (payment_status IN ('success','recorded') AND created_at>now()-interval '5 minutes')
+      OR (payment_provider='admin_external' AND status='failed'))
+    LIMIT 1`,[productId,variants,authorizedOriginalId??null])).rowCount:OrdersStore.adminDevOrders().some(o=>
+      o.product_id===productId&&canonicalGhanaPhone(o.recipient_phone)===recipient&&['paystack','wallet','admin_external'].includes(o.payment_provider)&&!o.store_context&&
+      (['pending','cancelled','expired','failed'].includes(o.payment_status)&&o.id!==authorizedOriginalId||
         ['paid','queued','submitted','processing','refund_pending'].includes(o.status)||o.manual_review||
-        o.payment_status==='success'&&Date.parse(o.created_at)>Date.now()-300000));
+        ['success','recorded'].includes(o.payment_status)&&Date.parse(o.created_at)>Date.now()-300000||o.payment_provider==='admin_external'&&o.status==='failed'));
   if(blocking)throw new FinanceError('An existing payment attempt for this bundle needs review. Check its payment and delivery status before collecting or authorizing another order.',409);
 }
