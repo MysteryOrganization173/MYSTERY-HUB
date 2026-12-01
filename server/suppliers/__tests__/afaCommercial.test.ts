@@ -188,11 +188,11 @@ test('stored AFA settings fail closed when malformed',()=>{
   const c=normalizeAfaPricing(stored);assert.ok(c.enabled===false||c.startDate===null||c.campaignMinor===0||c.cost===null,JSON.stringify(stored));
  }
 });
-test('page: exact fee review from the server quote, savings only when genuine, reviewed values sent on both payment paths',()=>{
+test('page: exact fee review from the server quote, savings only when genuine, reviewed values sent through the dedicated Paystack path',()=>{
  const page=readFileSync('src/components/services/AfaRegistrationPage.tsx','utf8');
  assert.match(page,/getAfaQuote\(\)/);assert.doesNotMatch(page,/getAfaConfig\(\)/);
  assert.match(page,/const promo = config\?\.campaign && config\.standardMinor != null && config\.totalMinor != null && config\.standardMinor > config\.totalMinor \? config : null;/);
- assert.match(page,/walletCheckout\(sessionToken,'afa\/payments\/initialize',\{\.\.\.payload,consent:true,customerEmail:formData\.customerEmail,\.\.\.\(accepted\|\|\{\}\)/);
+ assert.doesNotMatch(page,/walletCheckout|WalletPaymentChoice/);
  assert.match(page,/initializeAfaPayment\(payload, formData\.consent, formData\.customerEmail, sessionToken, accepted\)/);
  assert.match(page,/review\.code === 'AFA_REVIEW_REQUIRED'/);assert.match(page,/Nothing was charged/);
  assert.match(page,/A one-time registration fee\. MTN AFA call and data packages are bought separately from MTN afterwards\. Data welcome benefits do not apply to AFA\./);
