@@ -1,13 +1,14 @@
 {
   "schema": 1,
   "release": "Mystery Countdown 3.7 final",
-  "generatedBy": "scripts/countdown-music/manifest.py",
+  "generatedBy": "scripts/countdown-music/manifest.py (tracks), scripts/countdown-music/manifest_v5.py (cues, footage)",
   "servedFrom": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/ (Cloudinary, the founder's choice of 29 November 2026; uploaded only after creative approval)",
   "summary": {
     "tracks": 11,
     "vocals": false,
-    "thirdPartyRecordings": 0,
-    "licencesPurchased": 0
+    "thirdPartyRecordings": 22,
+    "licencesPurchased": 0,
+    "externalPlayers": "Christmas classics (src/countdown/carols.ts): official uploads played in YouTube's own visible embedded player; nothing is downloaded, re-hosted or listed here."
   },
   "tracks": [
     {
@@ -508,130 +509,333 @@
   ],
   "cues": [
     {
-      "id": "final-minute",
-      "description": "The final minute: a piano build from T-60 to midnight.",
-      "composer": "Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne is a traditional melody.",
-      "performer": "Salamander Grand Piano V3 (Yamaha C5, sampled by Alexander Holm), played by the Mystery Hub offline renderer; soft impacts and a riser synthesised in cues.py.",
+      "id": "final-countdown",
+      "description": "The final countdown: the round-1 piano build in D major from T-90 to midnight (prelude, the final minute, the held dominant).",
+      "composer": "Original for Mystery Hub (scripts/countdown-music/buildup.py); quotes the public-domain Joy to the World melody.",
+      "performer": "Salamander Grand Piano V3, played by the Mystery Hub offline renderer. No synthesis.",
       "licence": {
-        "composition": "Original work for Mystery Hub; traditional melody in the public domain.",
+        "composition": "Original work; public-domain melody.",
         "pianoSamples": "CC BY 3.0",
         "pianoSamplesLicenceUrl": "https://creativecommons.org/licenses/by/3.0/"
       },
-      "attribution": "Piano: Salamander Grand Piano V3 by Alexander Holm, licensed CC BY 3.0. Arranged and recorded for Mystery Hub.",
+      "recordings": [],
+      "attribution": "Piano: Salamander Grand Piano V3 by Alexander Holm, licensed CC BY 3.0.",
       "permittedUse": "As for the playlist.",
       "files": {
         "webm": {
-          "publicId": "mysteryhub/countdown-audio/v2/webm/final-minute",
-          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/final-minute.webm",
-          "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
-          "bytes": 849022,
-          "seconds": 60.01,
-          "sha256": "b156eab71f3e78f80c320621f53fd0fc71803407d6e422db4abfc5134ca8651d"
+          "publicId": "mysteryhub/countdown-audio/v2/webm/final-countdown",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/final-countdown.webm",
+          "codec": "Opus in WebM, 48 kHz stereo",
+          "bytes": 1251690,
+          "seconds": 90.01,
+          "sha256": "3a8c85f8d0a302d1c28c440b3dadcb1ac63592eb5de71549f791c916e1efec3c"
         },
         "mp3": {
-          "publicId": "mysteryhub/countdown-audio/v2/mp3/final-minute",
-          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/final-minute.mp3",
-          "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
-          "bytes": 1114029,
-          "seconds": 60.02,
-          "sha256": "3243b1517ac26dcb8645574c8c8fa4dc586766bca244197c266516ce6faa055a"
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/final-countdown",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/final-countdown.mp3",
+          "codec": "MP3 VBR (LAME V2), 48 kHz stereo",
+          "bytes": 1705869,
+          "seconds": 90.02,
+          "sha256": "540dc264722f79ba01fca060d5ffacc49dd09388ad6fcd982f3ccda08181c38b"
         }
       }
     },
     {
-      "id": "ticks",
-      "description": "The final ten seconds: ten cues in 2-second slots, one per visible second.",
-      "composer": "Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne is a traditional melody.",
-      "performer": "Salamander Grand Piano V3 (Yamaha C5, sampled by Alexander Holm), played by the Mystery Hub offline renderer; impacts synthesised in cues.py.",
+      "id": "ten-numbers",
+      "description": "The ten numbers: each climbs the A7 chord on the piano over a real timpani note; a pickup in the orchestra's tempo and a reversed crash lead into midnight.",
+      "composer": "Original for Mystery Hub (buildup.py, mix_v5.py).",
+      "performer": "Salamander piano; VSCO 2 timpani and cymbal recordings (retuned by resampling).",
       "licence": {
-        "composition": "Original work for Mystery Hub; traditional melody in the public domain.",
+        "composition": "Original work.",
         "pianoSamples": "CC BY 3.0",
         "pianoSamplesLicenceUrl": "https://creativecommons.org/licenses/by/3.0/"
       },
-      "attribution": "Piano: Salamander Grand Piano V3 by Alexander Holm, licensed CC BY 3.0. Arranged and recorded for Mystery Hub.",
+      "recordings": [
+        {
+          "source": "https://freesound.org/s/373926/",
+          "author": "sgossner",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/373931/",
+          "author": "sgossner",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/373935/",
+          "author": "sgossner",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/373429/",
+          "author": "sgossner",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/375557/",
+          "author": "sgossner",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        }
+      ],
+      "attribution": "Piano: Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0). Timpani and cymbal: sgossner (CC0).",
       "permittedUse": "As for the playlist.",
       "files": {
         "webm": {
-          "publicId": "mysteryhub/countdown-audio/v2/webm/ticks",
-          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/ticks.webm",
-          "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
-          "bytes": 306673,
+          "publicId": "mysteryhub/countdown-audio/v2/webm/ten-numbers",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/ten-numbers.webm",
+          "codec": "Opus in WebM, 48 kHz stereo",
+          "bytes": 299208,
           "seconds": 20.01,
-          "sha256": "71988a46e75b8822a77e2e587fd144c8a6b23bf220db7a24b99f63d5b4d4ff43"
+          "sha256": "6fd6463ebcb3b35ac97eae6124dc7fe1883f35ffb7f00a3eb915cffde2bfd6b1"
         },
         "mp3": {
-          "publicId": "mysteryhub/countdown-audio/v2/mp3/ticks",
-          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/ticks.mp3",
-          "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
-          "bytes": 336861,
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/ten-numbers",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/ten-numbers.mp3",
+          "codec": "MP3 VBR (LAME V2), 48 kHz stereo",
+          "bytes": 324189,
           "seconds": 20.04,
-          "sha256": "4ee0d2ee57a1c25916a1905c1541f611276ffd0074afb1edee2b803ff59d87a9"
+          "sha256": "a55768164111d4be3abde3641f45fbd8c6bf1c3e08a1389a54c7b558b2fa2d29"
         }
       }
     },
     {
-      "id": "midnight-fx",
-      "description": "The celebration's effects (about 1 min 50 s): the impact (a full-keyboard piano chord and a deep salute) and the fireworks show, 79 fireworks of nine kinds in five movements.",
-      "composer": "Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne is a traditional melody.",
-      "performer": "Salamander Grand Piano V3 (Yamaha C5, sampled by Alexander Holm), played by the Mystery Hub offline renderer (the impact chord). Fireworks: Original sound design, synthesised in scripts/countdown-music/fireworks.py from a physical model (shock waves, booms, crackling stars, whistles, comets, an outdoor space). No recordings or samples are used, so there are no recording rights to clear and no attribution is owed for it.",
+      "id": "celebration-music",
+      "description": "Midnight: Joy to the World from its full-orchestra second statement, then Christmas Choir; 109 s (the welcome playlist begins at 105 s as it fades).",
+      "composer": "Joy to the World (Handel/Mason, public domain) and Christmas Choir, arranged and recorded by Music_For_Videos.",
+      "performer": "Music_For_Videos (Pixabay).",
       "licence": {
-        "composition": "Original work for Mystery Hub; traditional melody in the public domain.",
-        "pianoSamples": "CC BY 3.0",
-        "pianoSamplesLicenceUrl": "https://creativecommons.org/licenses/by/3.0/"
+        "recording": "Pixabay Content License (free, no attribution required; checked on the track page, not flagged as AI-generated)"
       },
-      "attribution": "Piano: Salamander Grand Piano V3 by Alexander Holm, licensed CC BY 3.0. Arranged and recorded for Mystery Hub.",
-      "permittedUse": "As for the playlist.",
+      "recordings": [
+        {
+          "source": "https://pixabay.com/music/modern-classical-joy-to-the-world-128868/",
+          "author": "Music_For_Videos",
+          "licence": "Pixabay Content License (free, no attribution required; checked on the track page, not flagged as AI-generated)"
+        },
+        {
+          "source": "https://pixabay.com/music/christmas-christmas-choir-124636/",
+          "author": "Music_For_Videos",
+          "licence": "Pixabay Content License (free, no attribution required; checked on the track page, not flagged as AI-generated)"
+        }
+      ],
+      "attribution": "Joy to the World and Christmas Choir by Music_For_Videos (Pixabay).",
+      "permittedUse": "Pixabay Content License: use in a website, modified, without attribution.",
       "files": {
         "webm": {
-          "publicId": "mysteryhub/countdown-audio/v2/webm/midnight-fx",
-          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/midnight-fx.webm",
-          "codec": "Opus in WebM, 128 kbps target, 48 kHz stereo",
-          "bytes": 2120192,
+          "publicId": "mysteryhub/countdown-audio/v2/webm/celebration-music",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/celebration-music.webm",
+          "codec": "Opus in WebM, 48 kHz stereo",
+          "bytes": 1411153,
           "seconds": 109.01,
-          "sha256": "ed87088df96df74884e742048a1256bf530fc9e43e48930b1c4aaa1a2989eea1"
+          "sha256": "43122ab9715ae838b735c5eacc30db23849d8b234c6369614cb68986ed9edc84"
         },
         "mp3": {
-          "publicId": "mysteryhub/countdown-audio/v2/mp3/midnight-fx",
-          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/midnight-fx.mp3",
-          "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
-          "bytes": 3227229,
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/celebration-music",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/celebration-music.mp3",
+          "codec": "MP3 VBR (LAME V2), 48 kHz stereo",
+          "bytes": 2048085,
           "seconds": 109.03,
-          "sha256": "54f674e2ec9d7ab7f2d4b6f1d4ca88d401c3ea84b6b6def75be0386b8ebd4e4f"
+          "sha256": "868263db37752476d7fe438133a708992795d2cd933dfb07c51bcd5fbaa57b01"
         }
-      },
-      "mastering": "Levels set by loudness, with no compression: the music at -19 LUFS, the fireworks loud moments -15.5 LUFS momentary; only the sharpest cracks are held under -2.5 dBFS by a 1.5 ms look-ahead limiter that lets go within 40 ms (at most 5.0 dB, 1.61 s in all); the two stems share one -1 dBTP safety limiter (at most 1.85 dB, 0.52 s over 0.5 dB)."
+      }
     },
     {
-      "id": "midnight-music",
-      "description": "The celebration's music: Auld Lang Syne twice through (festive octaves over a marching bass, then warm thirds in G), a broadening last phrase and the final chord ringing out.",
-      "composer": "Original for Mystery Hub (scripts/countdown-music/cues.py); Auld Lang Syne is a traditional melody.",
-      "performer": "Salamander Grand Piano V3 (Yamaha C5, sampled by Alexander Holm), played by the Mystery Hub offline renderer",
+      "id": "celebration-fireworks",
+      "description": "Midnight's strike and the fireworks: real recorded shells placed on the bursts of the footage reel, whistles, crackle, a real display as the bed, crowds; 109 s.",
+      "composer": "Sound design for Mystery Hub (scripts/countdown-music/mix_v5.py) from field recordings. Nothing synthesised.",
+      "performer": "Field recordings (below).",
       "licence": {
-        "composition": "Original work for Mystery Hub; traditional melody in the public domain.",
-        "pianoSamples": "CC BY 3.0",
-        "pianoSamplesLicenceUrl": "https://creativecommons.org/licenses/by/3.0/"
+        "recordings": "Creative Commons 0 (public domain dedication), checked on each sound page"
       },
-      "attribution": "Piano: Salamander Grand Piano V3 by Alexander Holm, licensed CC BY 3.0. Arranged and recorded for Mystery Hub.",
-      "permittedUse": "As for the playlist.",
+      "recordings": [
+        {
+          "source": "https://freesound.org/s/126663/",
+          "author": "alienistcog",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/106219/",
+          "author": "ericstrausser",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/212673/",
+          "author": "monotraum",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/607210/",
+          "author": "leekenn",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/769030/",
+          "author": "greysound",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/367478/",
+          "author": "timsc",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/721166/",
+          "author": "dr19",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/404999/",
+          "author": "kyles",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/569846/",
+          "author": "danlucaz",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/347351/",
+          "author": "Kinoton",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/456316/",
+          "author": "cupido-1",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/140723/",
+          "author": "j1987",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/140726/",
+          "author": "j1987",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/372088/",
+          "author": "felix.blume",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/870494/",
+          "author": "CHallSmith",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/373926/",
+          "author": "sgossner",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/373931/",
+          "author": "sgossner",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/373935/",
+          "author": "sgossner",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/373429/",
+          "author": "sgossner",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        },
+        {
+          "source": "https://freesound.org/s/375557/",
+          "author": "sgossner",
+          "licence": "Creative Commons 0 (public domain dedication), checked on each sound page"
+        }
+      ],
+      "mastering": "Static balance, no compression and no ducking; a 1.5 ms look-ahead limiter touches only the sharpest cracks (see the mix report).",
+      "attribution": "Field recordings released CC0 on Freesound (credited in the player).",
+      "permittedUse": "CC0: any use.",
       "files": {
         "webm": {
-          "publicId": "mysteryhub/countdown-audio/v2/webm/midnight-music",
-          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/midnight-music.webm",
-          "codec": "Opus in WebM, 96 kbps target, 48 kHz stereo",
-          "bytes": 1567948,
+          "publicId": "mysteryhub/countdown-audio/v2/webm/celebration-fireworks",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/celebration-fireworks.webm",
+          "codec": "Opus in WebM, 48 kHz stereo",
+          "bytes": 1701281,
           "seconds": 109.01,
-          "sha256": "d977727cfdbf3d616f8ad5b78f62ed54e88a61c69dadaa2f1d43b073d6d3af03"
+          "sha256": "859eb1ba91dee8ecd19d616b3166cceed06c1992ac8687d0926e1ad1e694b837"
         },
         "mp3": {
-          "publicId": "mysteryhub/countdown-audio/v2/mp3/midnight-music",
-          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/midnight-music.mp3",
-          "codec": "MP3 VBR (LAME V2), 44.1 kHz stereo",
-          "bytes": 1975869,
+          "publicId": "mysteryhub/countdown-audio/v2/mp3/celebration-fireworks",
+          "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/mp3/celebration-fireworks.mp3",
+          "codec": "MP3 VBR (LAME V2), 48 kHz stereo",
+          "bytes": 2548029,
           "seconds": 109.03,
-          "sha256": "144b7c3ae2225210ddd368a0ac04c03fd9ab97c33d8ed500cc6aa9c968959b37"
+          "sha256": "9d0ff851c1db77a7e896d6053f8396b15e323dfac767fb1030ce8287b84a1cba"
         }
-      },
-      "mastering": "Levels set by loudness, with no compression: the music at -19 LUFS, the fireworks loud moments -15.5 LUFS momentary; only the sharpest cracks are held under -2.5 dBFS by a 1.5 ms look-ahead limiter that lets go within 40 ms (at most 5.0 dB, 1.61 s in all); the two stems share one -1 dBTP safety limiter (at most 1.85 dB, 0.52 s over 0.5 dB)."
+      }
     }
-  ]
+  ],
+  "footage": {
+    "description": "One continuous reel of filmed fireworks per screen shape (scripts/countdown-concept/build_reel.py), 105 s, no audio.",
+    "licence": "Mixkit Stock Video Free License (free for commercial and personal use, no attribution required), checked on each clip page",
+    "clips": [
+      {
+        "source": "https://mixkit.co/free-stock-video/ (clip 4064)",
+        "in": 0.85,
+        "out": 9.85,
+        "at": 0.0
+      },
+      {
+        "source": "https://mixkit.co/free-stock-video/ (clip 4151)",
+        "in": 0.0,
+        "out": 17.9,
+        "at": 8.0
+      },
+      {
+        "source": "https://mixkit.co/free-stock-video/ (clip 48290)",
+        "in": 0.5,
+        "out": 36.5,
+        "at": 24.9
+      },
+      {
+        "source": "https://mixkit.co/free-stock-video/ (clip 4244)",
+        "in": 0.0,
+        "out": 14.5,
+        "at": 59.9
+      },
+      {
+        "source": "https://mixkit.co/free-stock-video/ (clip 28375)",
+        "in": 0.0,
+        "out": 31.6,
+        "at": 73.4
+      }
+    ],
+    "files": {
+      "reel-wide.webm": {
+        "publicId": "mystery-countdown/footage/reel-wide",
+        "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mystery-countdown/footage/reel-wide.webm",
+        "bytes": 14449567,
+        "seconds": 105.03,
+        "sha256": "7cd4dc5070a285c22b22882e7185da6c99ea0ab5a0562f651f2dea305dd798b2"
+      },
+      "reel-wide.mp4": {
+        "publicId": "mystery-countdown/footage/reel-wide",
+        "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mystery-countdown/footage/reel-wide.mp4",
+        "bytes": 14759618,
+        "seconds": 105.03,
+        "sha256": "ead461f72f8a242778d7dc8a084c10de2b35f358c9e548ce24ea178daad35a85"
+      },
+      "reel-tall.webm": {
+        "publicId": "mystery-countdown/footage/reel-tall",
+        "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mystery-countdown/footage/reel-tall.webm",
+        "bytes": 10520212,
+        "seconds": 105.03,
+        "sha256": "eb1519af60c861706d7327b4ab8f33eecaa0c40a36c0c57cbc0503e86ddc04a1"
+      },
+      "reel-tall.mp4": {
+        "publicId": "mystery-countdown/footage/reel-tall",
+        "url": "https://res.cloudinary.com/da6oeat7m/video/upload/mystery-countdown/footage/reel-tall.mp4",
+        "bytes": 10282669,
+        "seconds": 105.03,
+        "sha256": "721c5767ecb0bfd3f458ac71896b6994ed8016d3538b7f67c94f623be8a2716e"
+      }
+    }
+  }
 }

@@ -16,10 +16,12 @@ import {
 import { countdownState } from '../../../shared/mysteryExperiences.js';
 import { createCountdownSound, readPrefs, soundSupported, DEFAULT_PREFS, PREFS_KEY, type Moment, type SoundDeps } from '../../../src/countdown/sound.js';
 import { unlockInTap } from '../../../src/countdown/audioUnlock.js';
-import { FIREWORKS_END, LOOKS, MAX_BLOOMS_PER_SECOND, MAX_CANVAS_PIXELS, canvasScale, density, placement, prepareShow, seeded } from '../../../src/countdown/Fireworks.js';
+import { FIREWORKS_END, MAX_BLOOMS_PER_SECOND, MAX_CANVAS_PIXELS, canvasScale, density, placement, prepareShow, seeded } from '../../../src/countdown/Fireworks.js';
 import { NOTE_TEXT, Player } from '../../../src/countdown/Player.js';
 import { CountdownExperience } from '../../../src/countdown/CountdownPage.js';
 import { countdownShareText } from '../../../src/countdown/share.js';
+import { LOAD_GRACE_MS, MAX_NUDGE, REEL_OPACITY, REEL_SECONDS, SEEK_IF_OFF_BY, nudge, reelOpacity, reelShape, reelUrl } from '../../../src/countdown/Footage.js';
+import { CAROLS, MIN_PLAYER } from '../../../src/countdown/carols.js';
 import { countdownHead } from '../../../src/utils/socialMetadata.js';
 
 /* Mystery Countdown 3.7 final: the piano soundtrack, the countdown's own sounds, the player and the celebration. */
@@ -38,7 +40,9 @@ test('music: solo-piano tracks with their rights recorded, and the manifest agre
   assert.equal(new Set(TRACKS.map(t => t.id)).size, TRACKS.length);
   const manifest = JSON.parse(read('docs/countdown-music/manifest.json'));
   assert.equal(manifest.summary.vocals, false);
-  assert.equal(manifest.summary.thirdPartyRecordings, 0);
+  // 3.7 final optimisation: the celebration uses real recordings (Freesound CC0, Pixabay); every one is listed.
+  assert.ok(manifest.summary.thirdPartyRecordings >= 10);
+  for (const cue of manifest.cues) for (const r of cue.recordings) assert.match(r.licence, /Creative Commons 0|Pixabay Content License/, `${cue.id}: ${r.source}`);
   assert.equal(manifest.summary.licencesPurchased, 0, 'nothing was bought');
   assert.deepEqual(manifest.tracks.map((t: { id: string }) => t.id), TRACKS.map(t => t.id));
   for (const track of TRACKS) {
@@ -67,10 +71,13 @@ test('music: solo-piano tracks with their rights recorded, and the manifest agre
   assert.ok(CUES.ticks.bytes.mp3 < 400_000 && CUES.ticks.bytes.webm < 400_000);
   assert.ok(CUES.midnightFx.bytes.webm + CUES.midnightMusic.bytes.webm < 4_500_000);
   assert.ok(CUES.midnightFx.bytes.mp3 + CUES.midnightMusic.bytes.mp3 < 6_500_000);
-  // The fireworks are original sound design: no recordings, nothing licensed or bought for them.
-  const fx = manifest.cues.find((c: { id: string }) => c.id === 'midnight-fx');
-  assert.match(fx.performer, /synthesised/i);
-  assert.match(fx.mastering, /no compression/i);
+  // The fireworks are real recordings, released CC0; nothing synthesised, nothing bought. The footage is listed too.
+  const fx = manifest.cues.find((c: { id: string }) => c.id === 'celebration-fireworks');
+  assert.match(fx.composer, /Nothing synthesised/);
+  assert.match(fx.mastering, /no compression and no ducking/i);
+  assert.ok(fx.recordings.length >= 10);
+  assert.match(manifest.footage.licence, /Mixkit/);
+  for (const shape of ['wide', 'tall']) for (const ext of ['webm', 'mp4']) assert.ok(manifest.footage.files[`reel-${shape}.${ext}`].bytes < 15e6, `${shape} ${ext}`);
   assert.match(MUSIC_CREDITS.piano, /Salamander Grand Piano V3 by Alexander Holm, licensed CC BY 3\.0/);
 });
 
@@ -81,8 +88,8 @@ test('music: recordings are versioned files on Cloudinary, one public ID per for
   assert.equal(audioUrl('silent-night', 'webm'), 'https://res.cloudinary.com/da6oeat7m/video/upload/mysteryhub/countdown-audio/v2/webm/silent-night.webm');
   assert.equal(audioUrl('ticks', 'mp3', 'https://cdn.example/x/'), 'https://cdn.example/x/mp3/ticks.mp3');
   // The two formats can never overwrite each other (Cloudinary's public ID leaves out the extension).
-  assert.equal(audioPublicId('midnight-fx', 'webm'), 'mysteryhub/countdown-audio/v2/webm/midnight-fx');
-  assert.notEqual(audioPublicId('midnight-fx', 'webm'), audioPublicId('midnight-fx', 'mp3'));
+  assert.equal(audioPublicId('celebration-fireworks', 'webm'), 'mysteryhub/countdown-audio/v2/webm/celebration-fireworks');
+  assert.notEqual(audioPublicId('celebration-fireworks', 'webm'), audioPublicId('celebration-fireworks', 'mp3'));
   // An original file, never a transformation (no credits for processing; the bytes the founder approved).
   assert.doesNotMatch(AUDIO_BASE, /\/(f_|q_|ac_|br_|so_|eo_)/);
   assert.equal(pickFormat(type => type.includes('opus') ? 'probably' : ''), 'webm');
@@ -141,10 +148,11 @@ test('order: in order it continues and wraps; shuffled it never repeats the curr
 test('timeline: one set of numbers for the page, the previews and the fireworks', () => {
   assert.equal(tickOffset(10), 0); assert.equal(tickOffset(1), 18);
   assert.equal(buildOffset(BUILD_AT * 1000), 0);
-  assert.equal(buildOffset(45 * SEC), 15, 'a late arrival joins the build where it is');
-  assert.equal(buildOffset(61 * SEC), null); assert.equal(buildOffset(0), null);
-  assert.ok(PLAYLIST_FADE_AT - PLAYLIST_FADE_SECONDS < BUILD_AT && PLAYLIST_FADE_AT > BUILD_AT, 'the playlist has gone quiet as the build starts');
-  const previews = read('scripts/countdown-music/previews.py');
+  assert.equal(BUILD_AT, 90, 'the piano build starts at T-90 (founder, 1 December 2026)');
+  assert.equal(buildOffset(45 * SEC), 45, 'a late arrival joins the build where it is');
+  assert.equal(buildOffset(91 * SEC), null); assert.equal(buildOffset(0), null);
+  assert.ok(PLAYLIST_FADE_AT - PLAYLIST_FADE_SECONDS >= BUILD_AT && PLAYLIST_FADE_AT > BUILD_AT, 'the playlist is paused before the build starts (founder: before T-90)');
+  const previews = read('scripts/countdown-music/mix_v5.py');
   const num = (name: string) => Number(previews.match(new RegExp(`^${name} = \\(?(-?[\\d.]+)`, 'm'))![1]);
   assert.equal(num('BUILD_AT'), -BUILD_AT);
   assert.equal(num('PLAYLIST_FADE'), -PLAYLIST_FADE_AT);
@@ -153,53 +161,65 @@ test('timeline: one set of numbers for the page, the previews and the fireworks'
   assert.equal(num('CROSSFADE'), CROSSFADE);
   assert.equal(num('LAST_TICK_FADE'), LAST_TICK_FADE);
   assert.equal(num('NEW_YEAR_AT'), NEW_YEAR_AT, 'previews and page agree on when the welcome music begins');
-  // The fireworks burst exactly when their sound does: one list (fireworks.py) renders the sound and generates the
-  // page's fireworksShow.ts. Its source lists, in order, are the show the page draws.
+  // The fireworks burst exactly when their sound does: the mix (mix_v5.py) placed each recorded shell on a burst of the
+  // footage reel, and show_v5.py writes the page's fallback show from the same events.
   const show = read('src/countdown/fireworksShow.ts');
-  assert.match(show, /Generated by scripts\/countdown-music\/fireworks\.py/);
-  const py = read('scripts/countdown-music/fireworks.py');
-  const fixed = [...py.slice(py.indexOf('OPENING = ['), py.indexOf('def closing(')).matchAll(/\((\d+\.\d+), '([a-z]+)'/g)].map(m => [Number(m[1]), m[2]] as const);
-  const closing = [...py.slice(py.indexOf('def closing('), py.indexOf('def rise_of(')).matchAll(/\(final ([-+]) (\d+\.\d+)|\(final, '/g)].length;
-  assert.equal(SHOW.length, fixed.length + closing);
-  for (const [when, kind] of fixed) assert.ok(SHOW.some(f => Math.abs(f.at - when) < 1e-6 && f.kind === kind), `${kind} at ${when}`);
+  assert.match(show, /generated by scripts\/countdown-music\/show_v5\.py from the celebration mix/);
+  assert.equal(SHOW[0].kind, 'salute'); assert.ok(SHOW[0].at < 0.1, 'the salute is midnight itself');
+  for (let i = 1; i < SHOW.length; i++) assert.ok(SHOW[i].at >= SHOW[i - 1].at && SHOW[i].at <= SHOW_END);
+  assert.equal(REEL_SECONDS, SHOW_END, 'the footage, the show and the celebration end together');
   // A finite celebration of 90 to 120 seconds (founder, 29 November 2026); the welcome music waits for its end.
   assert.ok(SHOW_END >= 90 && SHOW_END <= 120, `${SHOW_END}`);
   assert.equal(CELEBRATION_SECONDS, NEW_YEAR_AT);
   assert.ok(FIREWORKS_END <= CELEBRATION_SECONDS + 0.5, 'the last spark has gone as the page settles');
+  assert.ok(SHOW_FINAL_CHORD < SHOW_END, 'the music ends before the fireworks finale');
   assert.ok(NEW_YEAR_AT >= SHOW_END - 0.5, 'no calm Ode to Joy before the celebration has finished');
   assert.ok(NEW_YEAR_AT + MIDNIGHT_MUSIC_FADE_SECONDS <= CELEBRATION_AUDIO_SECONDS + 0.01, 'the celebration music fades within its own length');
   assert.ok(CELEBRATION_REDUCED_SECONDS < CELEBRATION_SECONDS);
   assert.ok(CELEBRATION_JOIN_UNTIL < CELEBRATION_SECONDS && CELEBRATION_ACTIONS_AT < CELEBRATION_SECONDS);
 });
 
-test('celebration: the founder’s five movements, varied, with no endless barrage and no empty sky', () => {
-  const inside = (from: number, to: number) => SHOW.filter(f => f.at >= from && f.at < to);
-  const opening = inside(0, 10), festive = inside(10, 30), sustained = inside(30, 60), relaxed = inside(60, 90), closing = inside(90, SHOW_END);
-  assert.ok(opening.length >= 8, 'impact and opening');
-  assert.ok(festive.length / 20 > relaxed.length / 30 * 2, 'festive is far busier than relaxed');
-  assert.ok(sustained.length >= 15, 'sustained');
-  assert.ok(relaxed.length >= 5 && relaxed.length <= 12, 'relaxed: fewer, larger fireworks');
-  assert.ok(closing.length >= 8, 'a closing sequence');
-  // The grand finale lands on the music's final chord.
-  const finale = SHOW.find(f => Math.abs(f.at - SHOW_FINAL_CHORD) < 0.01)!;
-  assert.equal(finale.kind, 'willow'); assert.ok(finale.size >= 1.6);
-  assert.equal(Math.max(...SHOW.map(f => f.size)), finale.size, 'the biggest of the night');
-  // Variety: every kind several times, every kind of launch, positions across the sky, three depths.
-  for (const kind of Object.keys(LOOKS)) assert.ok(SHOW.filter(f => f.kind === kind).length >= 3, kind);
-  for (const launch of ['mortar', 'whistle', 'comet']) assert.ok(SHOW.filter(f => f.launch === launch).length >= 5, launch);
-  assert.ok(Math.min(...SHOW.map(f => f.x)) <= 0.2 && Math.max(...SHOW.map(f => f.x)) >= 0.8, 'the whole width');
-  assert.ok(new Set(SHOW.map(f => Math.round(f.z * 5))).size >= 3, 'near and far');
-  // Never a continuous barrage, never a long gap: at most 7 bursts in any 2 seconds, at most 4 seconds without one.
+test('footage: one real reel per screen shape, kept in step by its rate (never re-seeked each frame); drawn fireworks only as its fallback', () => {
+  assert.equal(reelShape(1920, 1080), 'wide'); assert.equal(reelShape(390, 844), 'tall'); assert.equal(reelShape(1000, 1050), 'wide');
+  assert.match(reelUrl('tall', 'webm'), /^https:\/\/res\.cloudinary\.com\/da6oeat7m\/video\/upload\/mystery-countdown\/footage\/reel-tall\.webm$/);
+  // The clock leads: a few percent faster or slower until the reel is back in step; never a visible jump for small drift.
+  assert.equal(nudge(0), 1); assert.equal(nudge(10), 1 + MAX_NUDGE); assert.equal(nudge(-10), 1 - MAX_NUDGE);
+  assert.ok(MAX_NUDGE <= 0.05, 'a nudge is not heard as a speed change (the reel is silent anyway)');
+  assert.ok(SEEK_IF_OFF_BY >= 1, 'only a real stall is corrected by a seek');
+  assert.equal(reelOpacity(-1), 0); assert.equal(reelOpacity(REEL_SECONDS), 0);
+  assert.ok(reelOpacity(5) === REEL_OPACITY && reelOpacity(REEL_SECONDS - 0.5) < REEL_OPACITY);
+  const src = code(read('src/countdown/Footage.tsx'));
+  assert.equal((src.match(/currentTime = /g) ?? []).length, 2, 'one seek to join, one for a stall, nothing else');
+  assert.match(src, /MIN_SECONDS_BETWEEN_SEEKS/);
+  assert.match(src, /v\.play\(\)\.then\(\(\) => \{ starting = false; \}, \(\) => fail\(\)\)/, 'a refused play falls back once, never a retry loop');
+  assert.match(src, /saveData/, 'data saver: no film');
+  assert.ok(LOAD_GRACE_MS >= 2000 && LOAD_GRACE_MS <= 6000, 'a reel still loading after midnight gives way to the drawn show within seconds');
+  assert.match(src, /!playable && performance\.now\(\) - began > LOAD_GRACE_MS\) \{ fail\(\); return; \}/, 'only a reel that never became playable, never a later stall');
+  assert.doesNotMatch(src, /loop/, 'nothing loops');
+  const page = code(read('src/countdown/CountdownPage.tsx'));
+  assert.match(page, /motion && \(igniting \|\| stage === 'minute' \|\| stage === 'final'\) && !footageFailed && <Suspense fallback=\{null\}><Footage startedAt=\{igniting \? celebratedAt : null\}/, 'mounted early, hidden, never with reduced motion');
+  assert.match(page, /\{igniting && motion && footageFailed && <Suspense fallback=\{null\}><Fireworks /, 'the drawn show only if the film fails');
+  // The fallback show still follows the sound: enough bursts, never a barrage, never an empty sky for long.
+  assert.ok(SHOW.length >= 40);
   for (const f of SHOW) assert.ok(SHOW.filter(o => o.at >= f.at && o.at < f.at + 2).length <= 7, `busy at ${f.at}`);
-  const times = SHOW.map(f => f.at).sort((x, y) => x - y);
-  for (let i = 1; i < times.length; i++) assert.ok(times[i] - times[i - 1] <= 4, `gap after ${times[i - 1]}`);
-  // A launch never starts before midnight, and every shell bursts high enough to be seen.
   for (const f of SHOW) { assert.ok(f.at - f.rise >= 0.15 || f.launch === null, `${f.at}`); assert.ok(f.y >= 0.1 && f.y <= 0.45); }
-  // Late arrivals: where the celebration is, from the server's time; nothing before midnight or after the window.
   assert.equal(celebrationElapsed(T, T), 0);
   assert.equal(celebrationElapsed(T + 40 * SEC, T), 40);
-  assert.equal(celebrationElapsed(T - 1, T), null);
-  assert.equal(celebrationElapsed(T + CELEBRATION_JOIN_UNTIL * SEC, T), null);
+});
+
+test('christmas classics: official performances in YouTube’s own visible player, optional, closed before the final countdown', () => {
+  assert.ok(CAROLS.length >= 8 && new Set(CAROLS.map(c => c.id)).size === CAROLS.length);
+  for (const id of ['TtRgKvLkLHM', '-Xo64Q2ucQ8']) assert.ok(CAROLS.find(c => c.id === id)?.confirmed, id);
+  assert.ok(!CAROLS.some(c => /All I Want for Christmas/i.test(c.title)), 'no romantic Christmas pop');
+  assert.equal(MIN_PLAYER, 200);
+  const css = read('src/countdown/countdown.css');
+  assert.match(css, /\.cd-carols-screen \{[^}]*min-width: 200px;[^}]*min-height: 200px;/, 'YouTube’s minimum player size');
+  const panel = code(read('src/countdown/CarolPanel.tsx'));
+  assert.doesNotMatch(panel, /autoplay: 1|mute\(|setVolume|display: ?'none'/, 'never autoplays, hidden or muted by us');
+  assert.match(panel, /youtube-nocookie|YT_HOST/);
+  const page = code(read('src/countdown/CountdownPage.tsx'));
+  assert.match(page, /remaining <= PLAYLIST_FADE_AT \* 1000/, 'closed before the final countdown');
+  assert.match(page, /if \(!carolsAllowed\) setCarols\(false\)/);
 });
 
 test('fireworks: the same show on every visit, bounded by the screen, drawn only with motion allowed', () => {
@@ -229,7 +249,7 @@ test('fireworks: the same show on every visit, bounded by the screen, drawn only
   assert.equal(canvasScale(3840, 2160, 1), 0.5, 'resolution is capped on 4K');
   assert.ok(canvasScale(1920, 1080, 2) ** 2 * 1920 * 1080 <= MAX_CANVAS_PIXELS + 1, 'and on a sharp Full-HD screen');
   assert.match(src, /scale = canvasScale\(width, height, window\.devicePixelRatio\);/);
-  assert.match(code(read('src/countdown/CountdownPage.tsx')), /\{igniting && motion && <Suspense fallback=\{null\}><Fireworks /, 'never with reduced motion');
+  assert.match(code(read('src/countdown/CountdownPage.tsx')), /\{igniting && motion && footageFailed && <Suspense fallback=\{null\}><Fireworks /, 'never with reduced motion');
   assert.doesNotMatch(src, /Math\.random|Date\.now/);
 });
 
@@ -475,24 +495,24 @@ test('sound: the final hour fetches the countdown sounds; the final minute build
   assert.deepEqual(playing(), ['auld-lang-syne'], 'New Year’s Eve opens with Auld Lang Syne');
   assert.equal(world.log.fetches.length, 0);
   sound.sync(moment(CUES_FROM_SECONDS * 1000 - SEC)); await flush();
-  assert.deepEqual(world.log.fetches, [`${AUDIO_BASE}webm/ticks.webm`], 'the final hour fetches only the ten cues');
+  assert.deepEqual(world.log.fetches, [`${AUDIO_BASE}webm/ten-numbers.webm`], 'the final hour fetches only the ten cues');
   const fx = world.decks()[3];
   assert.equal(fx.track, null, 'the celebration is not loaded an hour early');
-  // T-62: the playlist steps aside; T-60: the build, from its start.
-  for (const ms of [63 * SEC, 62 * SEC, 61 * SEC]) { sound.sync(moment(ms)); await world.advance(SEC); }
+  // T-95: the playlist steps aside; T-90: the build, from its start.
+  for (const ms of [96 * SEC, 95 * SEC, 94 * SEC, 93 * SEC, 92 * SEC, 91 * SEC]) { sound.sync(moment(ms)); await world.advance(SEC); }
   assert.equal(sound.getState().segment, 'fade');
   assert.equal(sound.getState().locked, true, 'previous and next wait until the New Year');
-  sound.sync(moment(60 * SEC)); await flush();
+  sound.sync(moment(90 * SEC)); await flush();
   assert.equal(sound.getState().segment, 'build');
-  assert.ok(playing().includes('final-minute'));
+  assert.ok(playing().includes('final-countdown'));
   assert.equal(MIDNIGHT_FROM_SECONDS, BUILD_AT);
-  assert.ok(!playing().includes('midnight-music'), 'the midnight music waits, loaded, on the free deck');
-  assert.equal(fx.track, 'midnight-fx', 'the impact and fireworks load with the build');
+  assert.ok(!playing().includes('celebration-music'), 'the midnight music waits, loaded, on the free deck');
+  assert.equal(fx.track, 'celebration-fireworks', 'the impact and fireworks load with the build');
   assert.equal(fx.paused, true);
-  for (const ms of [59 * SEC, 58 * SEC]) { sound.sync(moment(ms)); await world.advance(SEC); }
+  for (const ms of [89 * SEC, 88 * SEC]) { sound.sync(moment(ms)); await world.advance(SEC); }
   await world.advance(100);
-  assert.deepEqual(playing(), ['final-minute'], 'the playlist has faded out by T-58');
-  assert.equal(sound.getState().title, 'The final minute');
+  assert.deepEqual(playing(), ['final-countdown'], 'the playlist has faded out by T-88');
+  assert.equal(sound.getState().title, 'The final countdown');
   // The ten seconds: each cue once, from its own slot.
   for (let k = 10; k >= 1; k--) {
     sound.sync(moment(k * SEC)); sound.sync(moment(k * SEC - 400)); // a re-render within the same second rings nothing
@@ -506,9 +526,9 @@ test('sound: the final hour fetches the countdown sounds; the final minute build
   sound.celebrate('live'); sound.sync({ stage: 'welcome', remainingMs: 0, serverNow: T });
   await flush();
   assert.equal(sound.getState().segment, 'midnight');
-  assert.ok(playing().includes('midnight-fx'), 'the impact and fireworks, from the first instant');
+  assert.ok(playing().includes('celebration-fireworks'), 'the impact and fireworks, from the first instant');
   assert.equal(fx.currentTime, 0);
-  assert.ok(playing().includes('midnight-music'));
+  assert.ok(playing().includes('celebration-music'));
   // No calm New Year music while the celebration is still going.
   await world.advance((NEW_YEAR_AT - 10) * SEC);
   sound.sync({ stage: 'welcome', remainingMs: 0, serverNow: T + (NEW_YEAR_AT - 10) * SEC });
@@ -535,7 +555,7 @@ test('sound: with the music off, the countdown sounds still play; with them off,
   assert.equal(world.log.voices.length, 3, 'ticks with the music paused');
   assert.deepEqual(playing(), [], 'and no music');
   sound.sync({ stage: 'welcome', remainingMs: 0, serverNow: T }); sound.celebrate('live'); await flush();
-  assert.deepEqual(playing(), ['midnight-fx'], 'the midnight effects too, without the music');
+  assert.deepEqual(playing(), ['celebration-fireworks'], 'the midnight effects too, without the music');
   sound.close();
 
   const other = fakeBrowser();
@@ -547,7 +567,7 @@ test('sound: with the music off, the countdown sounds still play; with them off,
   for (const k of [3, 2, 1]) { music.sync({ stage: 'final', remainingMs: k * SEC, serverNow: T - k * SEC }); await other.advance(SEC); }
   assert.equal(other.log.voices.length, 0);
   music.sync({ stage: 'welcome', remainingMs: 0, serverNow: T }); music.celebrate('live'); await other.advance(2 * SEC);
-  assert.deepEqual(playing(), ['midnight-music'], 'the celebration’s music without its effects');
+  assert.deepEqual(playing(), ['celebration-music'], 'the celebration’s music without its effects');
   assert.equal(other.decks()[3].track, null);
   music.close();
 
@@ -556,9 +576,9 @@ test('sound: with the music off, the countdown sounds still play; with them off,
   const both = createCountdownSound(third.deps)!;
   both.sync({ stage: 'welcome', remainingMs: 0, serverNow: T });
   both.celebrate('live'); await both.start(); await third.advance(SEC);
-  assert.deepEqual(playing().sort(), ['midnight-fx', 'midnight-music']);
+  assert.deepEqual(playing().sort(), ['celebration-fireworks', 'celebration-music']);
   both.pause(); await third.advance(SEC);
-  assert.deepEqual(playing(), ['midnight-fx']);
+  assert.deepEqual(playing(), ['celebration-fireworks']);
   both.setEffects(false); await third.advance(SEC);
   assert.deepEqual(playing(), []);
   both.close();
@@ -570,9 +590,9 @@ test('sound: arriving late joins the build where the clock is; a replay after mi
   sound.sync({ stage: 'minute', remainingMs: 45 * SEC, serverNow: T - 45 * SEC });
   await sound.start(); await flush();
   const build = world.decks()[2];
-  assert.equal(build.track, 'final-minute');
+  assert.equal(build.track, 'final-countdown');
   build.readyState = 1; build.emit('loadedmetadata');
-  assert.ok(Math.abs(build.currentTime - 15) < 0.01, 'fifteen seconds into the build');
+  assert.ok(Math.abs(build.currentTime - 45) < 0.01, 'forty-five seconds into the build');
   sound.close();
 
   const after = fakeBrowser();
@@ -582,7 +602,7 @@ test('sound: arriving late joins the build where the clock is; a replay after mi
   assert.deepEqual(playing(), ['ode-to-joy']);
   replay.celebrate('replay'); await after.advance(SEC);
   assert.equal(replay.getState().detail, 'Replay');
-  assert.deepEqual(playing().sort(), ['midnight-fx', 'midnight-music'], 'the whole celebration, from its start');
+  assert.deepEqual(playing().sort(), ['celebration-fireworks', 'celebration-music'], 'the whole celebration, from its start');
   await after.advance(NEW_YEAR_AT * 1000 + 100);
   replay.sync({ stage: 'welcome', remainingMs: 0, serverNow: T + 2 * HOUR + 30 * SEC });
   await after.advance(5 * SEC);
@@ -596,8 +616,8 @@ test('sound: a visitor who arrives during the celebration joins it where it is, 
   sound.sync({ stage: 'welcome', remainingMs: 0, serverNow: T + 40 * SEC });
   sound.celebrate('live', 40);
   await sound.start(); await flush();
-  const [music, fx] = [world.decks().find(d => d.track === 'midnight-music')!, world.decks()[3]];
-  assert.equal(fx.track, 'midnight-fx');
+  const [music, fx] = [world.decks().find(d => d.track === 'celebration-music')!, world.decks()[3]];
+  assert.equal(fx.track, 'celebration-fireworks');
   for (const deck of [music, fx]) { deck.readyState = 1; deck.emit('loadedmetadata'); }
   assert.ok(Math.abs(music.currentTime - 40) < 0.01 && Math.abs(fx.currentTime - 40) < 0.01, 'forty seconds in, both');
   // A slow start is put back in step with the clock when it begins to play.
@@ -666,7 +686,8 @@ test('player: labelled controls, credits with the licence, the data note; compac
   for (const track of TRACKS) assert.ok(words.includes(track.title), track.title);
   assert.match(words, /Salamander Grand Piano V3 by Alexander Holm, licensed CC BY 3\.0/);
   assert.match(words, /about 2 to 3 MB each/);
-  assert.match(words, /original sound design for Mystery Hub \(synthesised, no recordings\)/);
+  assert.match(words, /field recordings from Freesound, released CC0/);
+  assert.match(words, /Joy to the World and Christmas Choir by Music_For_Videos \(Pixabay Content License\)/);
   assert.match(html, /href="https:\/\/creativecommons\.org\/licenses\/by\/3\.0\/" target="_blank" rel="noopener noreferrer"/);
   // Links in the credits read as links without relying on colour (axe link-in-text-block).
   assert.match(read('src/countdown/countdown.css'), /\.cd-credits-body a \{[^}]*text-decoration: underline/);

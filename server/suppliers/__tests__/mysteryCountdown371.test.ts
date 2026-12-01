@@ -732,8 +732,9 @@ test('route: /countdown is its own small surface and never downloads the commerc
   const files = [...seen].join('\n');
   assert.doesNotMatch(files, /App\.tsx|AppContext|apiClient|usePaystack|checkout|Marketplace|components\/auth/i, files);
   // 3.7 final adds the player, the fireworks, the music list and the shared timeline (and drops the two synth files),
-  // then the generated fireworks show (one list for the sound and the sight).
-  assert.ok(seen.size <= 25, `${seen.size} modules`);
+  // then the generated fireworks show (one list for the sound and the sight); the final optimisation adds the footage
+  // reel and the optional Christmas classics panel (both loaded on demand).
+  assert.ok(seen.size <= 28, `${seen.size} modules`);
 });
 
 test('security: no HTML sinks, no storage of anything personal, no device-clock countdown', () => {

@@ -50,10 +50,10 @@ export const trackById = (id: string) => TRACKS.find(t => t.id === id) ?? null;
 
 /** The countdown's own sounds: the ten cues from the final hour, the build and the celebration from the final minute (or for a replay). */
 export const CUES = {
-  build: { id: 'final-minute', bytes: { webm: 849022, mp3: 1114029 } },
-  ticks: { id: 'ticks', bytes: { webm: 306673, mp3: 336861 } },
-  midnightFx: { id: 'midnight-fx', bytes: { webm: 2120192, mp3: 3227229 } },
-  midnightMusic: { id: 'midnight-music', bytes: { webm: 1567948, mp3: 1975869 } },
+  build: { id: 'final-countdown', bytes: { webm: 1251690, mp3: 1705869 } },
+  ticks: { id: 'ten-numbers', bytes: { webm: 299208, mp3: 324189 } },
+  midnightFx: { id: 'celebration-fireworks', bytes: { webm: 1701281, mp3: 2548029 } },
+  midnightMusic: { id: 'celebration-music', bytes: { webm: 1411153, mp3: 2048085 } },
 } as const;
 
 export type AudioFormat = 'webm' | 'mp3';

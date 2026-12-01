@@ -9,9 +9,10 @@ import { SHOW_END } from './fireworksShow';
  */
 
 /** Seconds before midnight. */
-export const PLAYLIST_FADE_AT = 62;
+/** The playlist fades from T-95 and is paused before T-90; the piano build plays from T-90 into midnight. */
+export const PLAYLIST_FADE_AT = 95;
 export const PLAYLIST_FADE_SECONDS = 4;
-export const BUILD_AT = 60;
+export const BUILD_AT = 90;
 /** Second k's cue is ticks[(10 - k) * 2 s, +2 s], played when the clock shows k; the last gives way to midnight. */
 export const TICK_SLOT = 2;
 export const LAST_TICK_FADE = 0.06;
@@ -28,8 +29,8 @@ export const CROSSFADE = 2.5;
 export const PREFETCH_BEFORE_END = 30;
 /** The ten second cues are fetched once the final hour starts (about 300 KB). */
 export const CUES_FROM_SECONDS = 3600;
-/** The celebration's two recordings start loading with the final minute's build (they are streamed, not decoded). */
-export const MIDNIGHT_FROM_SECONDS = 60;
+/** The celebration's two recordings start loading with the build (they are streamed, not decoded). */
+export const MIDNIGHT_FROM_SECONDS = BUILD_AT;
 
 export const tickOffset = (secondsShown: number) => (10 - secondsShown) * TICK_SLOT;
 /** Where the build should be, `remainingMs` before midnight (null outside the final minute). */

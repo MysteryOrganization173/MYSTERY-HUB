@@ -75,3 +75,33 @@ asked to restore the original Midnight Dial and the round-1 piano buildup. v4 wo
 - `scripts/countdown-concept/render-page.cjs` and `stills-page.cjs`: frame-exact recording of the real page.
 
 Sources and licences: `assets-v4.json`. Founder-facing notes: project files `countdown-final/preview-v4/notes.md`.
+
+# Final optimisation and creative polish (v5)
+
+The founder approved v4's foundation on 2026-12-01 ("no more creative resets") and asked for stronger fireworks sound,
+a fix for the footage glitching back and forth, a tighter musical sync at midnight, an optional panel of official
+vocal performances, and visual polish. v5, on the real page:
+
+- **Glitch fix.** `src/countdown/Footage.tsx` plays ONE continuous reel per screen shape (`build_reel.py`: five Mixkit
+  clips joined in RGB with lighten blending, black crushed so it screens into the sky; wide 1280x720, tall 540x960
+  with a crop that follows the action). It is mounted hidden from the final minute, started once at midnight, kept on
+  the server clock by playback-rate nudges (at most 4 %), and seeked only to join late or after a stall of over a
+  second (at most once in three seconds). A refused `play()` shows the drawn fallback once, never a retry loop; data
+  saver gets no film. The synthetic particles no longer play over the film.
+- **Fireworks sound.** `mix_v5.py` places real close-range shells (CC0, Freesound) on the bursts detected in the reel
+  (`reel_bursts.py`), with whistles that end on their own bursts, crackle, a real display as the bed, outdoor echoes
+  and crowds. Nothing synthesised; static balance, no compression, no ducking; a 1.5 ms look-ahead limiter only on the
+  sharpest cracks. `show_v5.py` derives the fallback fireworks from the same events.
+- **Midnight.** The piano build (`buildup.py`) ends with an A-B-C# pickup in Joy to the World's tempo (132.5 bpm)
+  into D at midnight, where the recording enters at its full-orchestra second statement (14.25 s); Christmas Choir
+  follows at T+25.2. Alternative B (`mix_v5.py ... opening`) starts Joy from its opening.
+- **Christmas classics.** `carols.ts`, `CarolPanel.tsx`: official uploads in YouTube's visible IFrame player (no
+  autoplay, nothing downloaded or hidden), pausing the piano when a video plays, closed by the page at T-95 and never
+  shown during the celebration. If YouTube is unavailable it offers the song on YouTube instead.
+- **Polish.** Full-bleed film, a soft night behind the words and the top bar while the film plays.
+- **Checks.** `render-page.cjs` (frame-exact recording; seeks to the middle of each frame, because WebM stores whole
+  milliseconds, and logs the media time of every frame actually presented in `presented.json`), `live-check.cjs`
+  (real-time playback through midnight: drift, seeks, dropped frames, sound, and the failure modes).
+
+Licences: `docs/countdown-music/manifest.json` (`cues`, `footage`). Founder-facing notes: project files
+`countdown-final/preview-v5/notes.md`. Nothing is uploaded or merged until the founder approves.

@@ -184,8 +184,8 @@ export function createCountdownSound(given: SoundDeps | null = typeof window ===
   const sinceCelebration = () => celebration ? (deps.now() - celebration.at) / 1000 : null;
   const list = () => PLAYLISTS[season];
   function describe(): Pick<PlayerState, 'title' | 'detail'> {
-    if (segment === 'fade' || segment === 'build') return { title: 'The final minute', detail: 'Counting down with you' };
-    if (segment === 'midnight') return { title: 'Midnight · Auld Lang Syne', detail: celebration?.kind === 'replay' ? 'Replay' : 'Happy New Year' };
+    if (segment === 'fade' || segment === 'build') return { title: 'The final countdown', detail: 'Piano, counting down with you' };
+    if (segment === 'midnight') return { title: 'Midnight · Joy to the World', detail: celebration?.kind === 'replay' ? 'Replay' : 'Happy New Year' };
     const track = trackId ? trackById(trackId) : null;
     if (!track) return { title: 'Piano music', detail: SEASON_LABEL[season] };
     const at = list().indexOf(track.id);

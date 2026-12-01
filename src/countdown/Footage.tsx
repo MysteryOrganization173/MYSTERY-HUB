@@ -1,82 +1,111 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 /**
- * Midnight's real fireworks: short clips of filmed fireworks (Mixkit, free licence), screened into the sky so their black
- * becomes the page's night, feathered on every edge and graded to the page's gold. They sit behind the dial and the
- * spark layer (Fireworks.tsx), which carries the bursts that are heard; the footage gives the sky its depth and scale.
+ * Midnight's fireworks: ONE continuous reel of real filmed fireworks (Mixkit free licence; scripts/countdown-concept/
+ * build_reel.py), graded so its night is true black and screened into the page's sky. There is one reel per screen
+ * shape (landscape 1280x720, portrait 540x960 with a crop that follows the action), and the celebration's sound was
+ * built on the reel's own bursts, so what is seen is what is heard.
  *
- * Loaded with the fireworks (only at midnight, never with reduced motion). Each clip plays once, at its time after
- * midnight, from the right point for a visitor who arrives during the celebration; nothing loops. A clip that cannot
- * load simply stays invisible.
+ * Why one reel, played and never seeked: the earlier preview layered four separately timed clips, each started by
+ * seeking, plus synthetic sparks. Seeking a video shows its old frame until the new one is decoded (on a phone, or for
+ * a clip whose playback the browser refused, the page kept re-seeking every frame), which reads as the fireworks
+ * jumping back and forth. Here the video is mounted early (hidden, buffering, from the final minute), started once at
+ * midnight, and kept in step with the server clock by nudging its playback rate by a few percent; it is seeked only
+ * once to join late, or if it has fallen more than a second behind (a stall), never more than once in three seconds.
  *
- * Hosting: the clips are planned for Cloudinary (not uploaded until the founder approves the creative preview).
+ * `startedAt` is the performance.now() of midnight (earlier for a visitor who joins late), or null before midnight.
+ * If the reel cannot play (blocked, failed, data saver, or still not playable 4 s after midnight), `onFail` is called
+ * once and the page shows its light fallback. A frame-by-frame recording (`data-cd-capture` on the root) sets the time itself; the page only shows it.
  */
 export const FOOTAGE_BASE = 'https://res.cloudinary.com/da6oeat7m/video/upload/mystery-countdown/footage';
+export const REEL_SECONDS = 105;
+export const REEL_FADE_OUT = 2.5;
+export const REEL_OPACITY = 0.92;
+/** Playback-rate nudge limits, and the drift that is corrected by a single seek instead. */
+export const MAX_NUDGE = 0.04;
+export const SEEK_IF_OFF_BY = 1.0;
+const MIN_SECONDS_BETWEEN_SEEKS = 3;
+/** How long, from midnight (or from joining), the reel may take to become playable before the fallback is shown. */
+export const LOAD_GRACE_MS = 4000;
 
-interface Clip {
-  id: string;
-  /** Seconds after midnight it appears, the point in the clip it starts from, and how long it shows. */
-  at: number; from: number; len: number;
-  fadeIn: number; fadeOut: number; alpha: number;
-  /** Where it sits, as shares of the screen: landscape and portrait layouts. */
-  wide: [number, number, number]; tall: [number, number, number];
-  grade: string;
+export type ReelShape = 'wide' | 'tall';
+export const reelShape = (w: number, h: number): ReelShape => (h > w * 1.1 ? 'tall' : 'wide');
+export const reelUrl = (shape: ReelShape, format: 'webm' | 'mp4') => `${FOOTAGE_BASE}/reel-${shape}.${format}`;
+
+/** The playback rate that brings the reel back to the clock within a few seconds, without a visible jump. */
+export function nudge(drift: number): number {
+  return 1 + Math.max(-MAX_NUDGE, Math.min(MAX_NUDGE, drift * 0.5));
 }
 
-/** x, y (top left) and width, as shares of the screen width (y of the height); height follows 16:9. */
-export const CLIPS: readonly Clip[] = [
-  // The midnight shell: a great gold peony opening behind the dial with the midnight salute.
-  { id: '45739-midnight', at: -0.1, from: 0, len: 3.2, fadeIn: 0.1, fadeOut: 1.1, alpha: 1, wide: [0, -0.12, 1], tall: [-0.75, 0.02, 2.5], grade: 'saturate(.85) sepia(.12)' },
-  // The city's show across the sky.
-  { id: '4151', at: 1.0, from: 0, len: 15.9, fadeIn: 0.8, fadeOut: 0.6, alpha: 0.9, wide: [0.02, -0.06, 0.96], tall: [-0.9, -0.02, 2.8], grade: 'contrast(1.3) brightness(.9) saturate(1.05)' },
-  { id: '4064', at: 3.5, from: 0, len: 12.5, fadeIn: 1.2, fadeOut: 1.0, alpha: 0.55, wide: [-0.06, 0.18, 0.62], tall: [-0.6, 0.32, 2.2], grade: 'contrast(1.3) brightness(.9) saturate(.75) sepia(.12)' },
-  { id: '45739', at: 8.0, from: 0, len: 5.0, fadeIn: 0.3, fadeOut: 1.0, alpha: 0.75, wide: [0.56, -0.02, 0.5], tall: [0.1, 0.02, 1.2], grade: 'saturate(.85) sepia(.12)' },
-];
-export const FOOTAGE_END = Math.max(...CLIPS.map(c => c.at + c.len));
+/** How visible the reel is `t` seconds after midnight. */
+export function reelOpacity(t: number): number {
+  if (t < 0 || t >= REEL_SECONDS) return 0;
+  return REEL_OPACITY * Math.min(1, t / 0.12 + 0.35, (REEL_SECONDS - t) / REEL_FADE_OUT);
+}
 
-export const Footage = memo(function Footage({ startedAt }: { startedAt: number }) {
-  const ref = useRef<HTMLDivElement>(null);
+const saveData = () => (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
+
+export const Footage = memo(function Footage({ startedAt, onFail }: { startedAt: number | null; onFail: () => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [shape, setShape] = useState<ReelShape>(() => reelShape(window.innerWidth, window.innerHeight));
+  const failed = useRef(false);
+  const fail = () => { if (!failed.current) { failed.current = true; onFail(); } };
+
+  // The screen turned: the other reel, joined where the clock is.
   useEffect(() => {
-    const box = ref.current;
-    if (!box) return;
-    const videos = [...box.querySelectorAll('video')];
-    // A frame-by-frame recording (the founder's preview) seeks the clips itself; the page only sets their opacity.
+    let timer = 0;
+    const onResize = () => { window.clearTimeout(timer); timer = window.setTimeout(() => setShape(reelShape(window.innerWidth, window.innerHeight)), 300); };
+    window.addEventListener('resize', onResize);
+    return () => { window.clearTimeout(timer); window.removeEventListener('resize', onResize); };
+  }, []);
+
+  // Data saver: no film at all (the video element is never created, so nothing is fetched); the drawn show instead.
+  const [saver] = useState(saveData);
+  useEffect(() => { if (saver) fail(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const v = ref.current;
+    if (!v || startedAt === null || failed.current) return;
     const capture = document.documentElement.dataset.cdCapture !== undefined;
-    let frame = 0;
-    const place = () => {
-      const w = window.innerWidth, h = window.innerHeight, tall = h > w;
-      CLIPS.forEach((c, i) => {
-        const [x, y, width] = tall ? c.tall : c.wide;
-        const v = videos[i];
-        v.style.left = `${x * w}px`; v.style.top = `${y * h}px`; v.style.width = `${width * w}px`; v.style.height = `${width * w * 9 / 16}px`;
-      });
-    };
-    place();
-    window.addEventListener('resize', place);
-    const tick = (now: number) => {
-      const t = (now - startedAt) / 1000;
-      CLIPS.forEach((c, i) => {
-        const v = videos[i], u = t - c.at;
-        const on = u >= 0 && u <= c.len;
-        const a = on ? c.alpha * Math.min(1, c.fadeIn ? u / c.fadeIn : 1, c.fadeOut ? (c.len - u) / c.fadeOut : 1) : 0;
-        v.style.opacity = a.toFixed(3);
-        if (capture) return;
-        if (on && v.paused && v.readyState >= 2) { v.currentTime = c.from + u; void v.play().catch(() => undefined); }
-        if (!on && !v.paused) v.pause();
-      });
-      if (t <= FOOTAGE_END) frame = requestAnimationFrame(tick);
+    let frame = 0, lastSeek = -Infinity, starting = false;
+    const began = performance.now();
+    let playable = false;
+    const tick = () => {
+      const t = (performance.now() - startedAt) / 1000;
+      v.style.opacity = reelOpacity(capture ? v.currentTime : t).toFixed(3);
+      if (t >= REEL_SECONDS) { v.pause(); return; }
+      // Never playable a few seconds in (a slow connection): the drawn fireworks instead of an empty sky. A later stall
+      // of a reel that has played is left to the browser to recover (and is then caught up by one seek).
+      if (v.readyState >= 2) playable = true;
+      else if (!capture && !playable && performance.now() - began > LOAD_GRACE_MS) { fail(); return; }
+      if (!capture && v.readyState >= 2) {
+        const drift = t - v.currentTime;
+        if (v.paused) {
+          if (!starting) {
+            starting = true;
+            if (Math.abs(drift) > 0.05) { v.currentTime = t; lastSeek = t; }
+            v.play().then(() => { starting = false; }, () => fail());   // refused: the fallback, never a retry loop
+          }
+        } else if (Math.abs(drift) > SEEK_IF_OFF_BY && t - lastSeek > MIN_SECONDS_BETWEEN_SEEKS) {
+          v.currentTime = t + 0.15; lastSeek = t;   // fell behind (a stall): one jump forward, then nudges
+        } else {
+          v.playbackRate = nudge(drift);
+        }
+      }
+      frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', place); videos.forEach(v => v.pause()); };
-  }, [startedAt]);
+    return () => { cancelAnimationFrame(frame); v.pause(); };
+  }, [startedAt, shape]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (saver) return null;
   return (
-    <div ref={ref} className="cd-footage" aria-hidden="true">
-      {CLIPS.map(c => (
-        <video key={c.id} muted playsInline preload="auto" disablePictureInPicture data-at={c.at} data-from={c.from} data-len={c.len} style={{ filter: c.grade }}>
-          <source src={`${FOOTAGE_BASE}/${c.id}.webm`} type="video/webm" />
-          <source src={`${FOOTAGE_BASE}/${c.id}.mp4`} type="video/mp4" />
-        </video>
-      ))}
+    <div className="cd-footage" aria-hidden="true">
+      <video key={shape} ref={ref} muted playsInline preload="auto" disablePictureInPicture disableRemotePlayback
+        data-shape={shape} onError={fail}>
+        <source src={reelUrl(shape, 'webm')} type='video/webm; codecs="vp9"' />
+        <source src={reelUrl(shape, 'mp4')} type="video/mp4" onError={fail} />
+      </video>
     </div>
   );
 });

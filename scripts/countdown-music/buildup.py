@@ -156,6 +156,13 @@ def ticks_piano() -> np.ndarray:
         k = 10 - sec
         vel = 64 + k * 4.5
         notes = [(0.0, m(x), vel - (8 if m(x) < 48 else 0), 1.6) for x in TICK_PIANO[sec]]
+        if sec == 1:
+            # The pickup into midnight, in the orchestra's tempo (132.5 bpm): A, B, C# in eighths, so the melody's first
+            # D ("Joy") is the orchestra's downbeat at midnight. The ear hears the new tempo before it arrives.
+            e = 60 / 132.5 / 2
+            for j, (lo, hi) in enumerate([('A4', 'A5'), ('B4', 'B5'), ('C#5', 'C#6')]):
+                t = 1.0 - (3 - j) * e
+                notes += [(t, m(lo), 70 + j * 6, e * 1.1), (t, m(hi), 76 + j * 6, e * 1.1)]
         hit = piano(notes, [(0.0, True), (1.75, False)], length=TICK_SLOT + 1, wet=0.28)[: int(TICK_SLOT * RATE)]
         fade = int(0.12 * RATE)
         hit[-fade:] *= np.linspace(1, 0, fade)[:, None]

@@ -1,5 +1,5 @@
 import { Suspense, lazy, memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { ArrowRight, Link2, Loader2, Maximize2, MessageCircle, Music, RefreshCw, RotateCcw, Share2, X } from 'lucide-react';
+import { ArrowRight, Link2, ListMusic, Loader2, Maximize2, MessageCircle, Music, RefreshCw, RotateCcw, Share2, X } from 'lucide-react';
 import { COUNTDOWN_TARGET_MS, useCountdownClock, countdownParts, type ClockView } from '../greetings/countdown';
 import { GREETINGS_MARK } from '../greetings/chrome';
 import { analyticsAllowed, trackExperience } from '../greetings/analytics';
@@ -10,7 +10,7 @@ import { STAGE_ANNOUNCEMENT, isAfter, isCounting, remainingSentence, shownSecond
 import { canShareNatively, copyCountdownLink, countdownWhatsappHref, shareCountdown, COUNTDOWN_URL } from './share';
 import { fullscreenAvailable, fullscreenEvents, isFullscreen, keepScreenOn, leaveFullscreen, requestFullscreen } from './immersive';
 import { NOTE_TEXT, loadSoundRuntime, useCountdownSound } from './soundLoader';
-import { CELEBRATION_ACTIONS_AT, CELEBRATION_REDUCED_SECONDS, CELEBRATION_SECONDS, celebrationElapsed } from './audioPlan';
+import { CELEBRATION_ACTIONS_AT, CELEBRATION_REDUCED_SECONDS, CELEBRATION_SECONDS, PLAYLIST_FADE_AT, celebrationElapsed } from './audioPlan';
 import type { PlayerState } from './sound';
 
 // Loaded only when needed, so the countdown itself stays as light as before: the player after the tap on "Play music",
@@ -18,6 +18,8 @@ import type { PlayerState } from './sound';
 const Player = lazy(() => loadSoundRuntime().then(m => ({ default: m.Player })));
 const loadFireworks = () => import('./Fireworks');
 const Fireworks = lazy(() => loadFireworks().then(m => ({ default: m.Fireworks })));
+const loadCarols = () => import('./CarolPanel');
+const CarolPanel = lazy(() => loadCarols().then(m => ({ default: m.CarolPanel })));
 const loadFootage = () => import('./Footage');
 const Footage = lazy(() => loadFootage().then(m => ({ default: m.Footage })));
 
@@ -64,6 +66,9 @@ export function CountdownExperience({ view, retry, soundOff = false }: { view: C
   const [joined, setJoined] = useState(0);
   const [actionsBack, setActionsBack] = useState(false);
   const [motion, setMotion] = useState(true);
+  const [footageFailed, setFootageFailed] = useState(false);
+  const [carols, setCarols] = useState(false);
+  const footageFail = useCallback(() => { setFootageFailed(true); void loadFireworks().catch(() => undefined); }, []);
   const [announcement, setAnnouncement] = useState('');
   const [immersive, setImmersive] = useState(false);
   const root = useRef<HTMLElement>(null);
@@ -134,9 +139,9 @@ export function CountdownExperience({ view, retry, soundOff = false }: { view: C
   // The server's off switch for music: the player closes and is not offered again.
   useEffect(() => { if (soundOff) stopSound(); }, [soundOff, stopSound]);
   // The fireworks arrive during the final minute, long before midnight needs them.
-  useEffect(() => { if (motion && (stage === 'minute' || stage === 'final')) { void loadFireworks().catch(() => undefined); void loadFootage().catch(() => undefined); } }, [motion, stage]);
+  useEffect(() => { if (motion && (stage === 'minute' || stage === 'final')) void loadFootage().catch(() => undefined); }, [motion, stage]);
 
-  const replay = useCallback(() => { void loadFireworks().catch(() => undefined); begin('replay', 0); }, [begin]);
+  const replay = useCallback(() => { void loadFootage().catch(() => undefined); begin('replay', 0); }, [begin]);
   const after = isAfter(stage);
   const copy = stageCopy(stage, serverNow);
   // While the first answer is on its way, the page keeps the shape of the most likely view (the days count, with its
@@ -152,16 +157,23 @@ export function CountdownExperience({ view, retry, soundOff = false }: { view: C
   // The final minute, the ten seconds and the celebration take the whole screen's attention, on every size.
   const focus = stage === 'minute' || stage === 'final' || igniting;
   const kicker = igniting ? 'Afehyia pa! · Happy New Year' : copy.kicker;
+  // Christmas classics (YouTube, optional): never in the final countdown or the celebration, closed before T-95 s.
+  const carolsAllowed = !immersive && !igniting && stage !== 'syncing' && stage !== 'confirming' && !(isCounting(stage) && remaining <= PLAYLIST_FADE_AT * 1000);
+  useEffect(() => { if (!carolsAllowed) setCarols(false); }, [carolsAllowed]);
+  const carolPlaying = useCallback(() => { if (sound && player.playing) sound.pause(); }, [sound, player.playing]);
 
   return (
     <main ref={root} className="cd-page" data-stage={stage} data-celebration={celebration ?? undefined} data-focus={focus || undefined} data-immersive={immersive || undefined}
       data-motion={motion ? undefined : 'reduced'} data-player={player.started || undefined}>
       <Sky />
-      {igniting && motion && <Suspense fallback={null}><Footage key={`f${celebratedAt}`} startedAt={celebratedAt} /></Suspense>}
-      {igniting && motion && <Suspense fallback={null}><Fireworks key={celebratedAt} startedAt={celebratedAt} /></Suspense>}
+      {/* The real footage, mounted (hidden, buffering) from the final minute; the drawn fireworks only if it cannot play. */}
+      {motion && (igniting || stage === 'minute' || stage === 'final') && !footageFailed && <Suspense fallback={null}><Footage startedAt={igniting ? celebratedAt : null} onFail={footageFail} /></Suspense>}
+      {igniting && motion && footageFailed && <Suspense fallback={null}><Fireworks key={celebratedAt} startedAt={celebratedAt} /></Suspense>}
       {fresh && <span key={`r${celebratedAt}`} className="cd-reveal" aria-hidden="true" />}
       <div className="cd-shell">
-        <TopBar sound={supported && !soundOff ? { loading, start: startSound, warm } : null} player={player} immersive={immersive} onImmersive={setImmersive} root={root} />
+        <TopBar sound={supported && !soundOff ? { loading, start: startSound, warm } : null} player={player} immersive={immersive} onImmersive={setImmersive} root={root}
+          carols={carolsAllowed ? { open: carols, toggle: () => setCarols(v => !v) } : null} />
+        {carols && carolsAllowed && <Suspense fallback={null}><CarolPanel onClose={() => setCarols(false)} onPlaying={carolPlaying} /></Suspense>}
         <header className="cd-head">
           <p className="cd-kicker">{kicker}</p>
           <h1 className={`cd-title${hideTitle ? ' cd-title-quiet' : ''}`} tabIndex={-1}>{igniting || stage === 'welcome' ? 'Welcome, 2027' : copy.title}</h1>
@@ -288,7 +300,7 @@ const Actions = memo(function Actions({ stage, replay, playing }: { stage: Stage
 /* ───────────────────────── Top bar: identity, sound and the immersive view ───────────────────────── */
 
 type SoundButton = { loading: boolean; start: () => void; warm: () => void };
-function TopBar({ sound, player, immersive, onImmersive, root }: { sound: SoundButton | null; player: PlayerState; immersive: boolean; onImmersive: (on: boolean) => void; root: RefObject<HTMLElement | null> }) {
+function TopBar({ sound, player, immersive, onImmersive, root, carols }: { sound: SoundButton | null; player: PlayerState; immersive: boolean; onImmersive: (on: boolean) => void; root: RefObject<HTMLElement | null>; carols: { open: boolean; toggle: () => void } | null }) {
   const enterButton = useRef<HTMLButtonElement>(null), exitButton = useRef<HTMLButtonElement>(null);
   const wentFullscreen = useRef(false), active = useRef(false), wake = useRef<Awaited<ReturnType<typeof keepScreenOn>>>(null);
   const [canFullscreen, setCanFullscreen] = useState(false);
@@ -347,6 +359,12 @@ function TopBar({ sound, player, immersive, onImmersive, root }: { sound: SoundB
             aria-busy={sound.loading || undefined} title="Piano music and countdown sounds">
             {sound.loading ? <Loader2 className="cd-icon cd-spin" aria-hidden="true" /> : <Music className="cd-icon" aria-hidden="true" />}
             <span className="cd-tool-label">Play music</span>
+          </button>
+        )}
+        {carols && (
+          <button type="button" className="cd-tool is-carols" aria-pressed={carols.open} onClick={carols.toggle} onPointerEnter={() => void loadCarols().catch(() => undefined)}
+            title="Famous vocal performances, on YouTube">
+            <ListMusic className="cd-icon" aria-hidden="true" /><span className="cd-tool-label">Christmas classics</span>
           </button>
         )}
         {immersive

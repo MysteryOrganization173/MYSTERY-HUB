@@ -4,8 +4,8 @@
  *
  * The page runs on Playwright's fake clock (Date, timers, requestAnimationFrame, performance.now), stepped one frame at a
  * time; CSS animations and transitions are paused and set to the same virtual time on every frame; the footage clips
- * are seeked to their exact frame. The server's clock is a controlled answer from /api/experiences/countdown. The audio
- * is the offline preview mix (scripts/countdown-music/mix_v4.py), joined by ffmpeg afterwards.
+ * reel is set to its exact frame and the frame is awaited until presented. The server's clock is a controlled answer from /api/experiences/countdown. The audio
+ * is the offline preview mix (scripts/countdown-music/mix_v5.py), joined by ffmpeg afterwards.
  *
  *   node scripts/countdown-concept/render-page.cjs WIDTH HEIGHT SCALE OUT_DIR [FROM TO FPS]
  *   COUNTDOWN_FOOTAGE_DIR  local copies of the footage clips (served at their planned Cloudinary URLs)
@@ -17,7 +17,7 @@ const path = require('path');
 
 const BASE = (process.env.COUNTDOWN_REVIEW_BASE_URL || 'http://localhost:4173').replace(/\/$/, '');
 if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE)) throw new Error('Refusing a non-loopback server.');
-const FOOTAGE_DIR = process.env.COUNTDOWN_FOOTAGE_DIR || '/home/user/work/v4/footage';
+const FOOTAGE_DIR = process.env.COUNTDOWN_FOOTAGE_DIR || '/home/user/work/v5/reel2';
 const FOOTAGE_PREFIX = 'https://res.cloudinary.com/da6oeat7m/video/upload/mystery-countdown/footage/';
 const [W, H, SCALE, OUT, FROM = '-12', TO = '20', FPS = '30', STILLS = ''] = process.argv.slice(2);
 const T = Date.parse('2027-01-01T00:00:00.000Z');
@@ -61,6 +61,8 @@ const SERVER_AT = T - LEAD * 1000;
   await page.route('**/api/experiences/events', r => r.fulfill({ status: 503, contentType: 'application/json', body: '{}' }));
   await page.goto(BASE + '/countdown', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.cd-page', { timeout: 15_000 });
+  // Frame-by-frame recording: the page only shows the reel's frame (the init script runs before <html> exists).
+  await page.evaluate(() => { document.documentElement.dataset.cdCapture = ''; });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(800);
 
@@ -73,18 +75,23 @@ const SERVER_AT = T - LEAD * 1000;
         a.currentTime = Math.max(0, now - a.__t0);
       }
     };
+    // The reel is one video: set it to the frame for this moment and wait until that frame has been PRESENTED
+    // (requestVideoFrameCallback), not merely decoded ('seeked'). Waiting only for 'seeked' let the screenshot catch the
+    // previous frame now and then, which made the v4 preview's footage stall and jump.
     window.__seek = async t => {
-      const vids = [...document.querySelectorAll('.cd-footage video')];
-      await Promise.all(vids.map(v => new Promise(res => {
-        const at = +v.dataset.at, from = +v.dataset.from, len = +v.dataset.len;
-        const u = Math.min(len, Math.max(0, t - at));
-        if (!v.paused) v.pause();
-        const target = from + u;
-        if (Math.abs(v.currentTime - target) < 0.001 || v.readyState < 1) return res();
-        const done = () => { v.removeEventListener('seeked', done); res(); };
-        v.addEventListener('seeked', done);
+      const v = document.querySelector('.cd-footage video');
+      if (!v || v.readyState < 1) return null;
+      if (!v.paused) v.pause();
+      const target = Math.min(104.99, Math.max(0, t));
+      if (Math.abs(v.currentTime - target) < 0.001) return null;
+      // Resolves with the media time of the frame actually PRESENTED (logged in presented.json, the proof of each frame).
+      return new Promise(res => {
+        let done = false;
+        const finish = m => { if (!done) { done = true; res(m ?? null); } };
+        if (v.requestVideoFrameCallback) v.requestVideoFrameCallback((_, meta) => finish(meta.mediaTime));
+        else v.addEventListener('seeked', finish, { once: true });
         v.currentTime = target;
-      })));
+      });
     };
   });
 
@@ -93,6 +100,7 @@ const SERVER_AT = T - LEAD * 1000;
   let now = await page.evaluate(() => performance.now());
   const midnightPerf = LEAD * 1000;
   let i = 0, celebratedSeen = null;
+  const presented = [];
   for (const t of frames) {
     const target = midnightPerf + t * 1000;
     if (target > now) { await page.clock.runFor(Math.round(target - now)); now = await page.evaluate(() => performance.now()); }
@@ -102,17 +110,23 @@ const SERVER_AT = T - LEAD * 1000;
       for (let k = 0; k < 80; k++) {
         if (t < 0.2 && !(await page.$('.cd-footage'))) break;
         const ready = await page.evaluate(() => [...document.querySelectorAll('.cd-footage video')].map(v => v.readyState));
-        if (ready.length && ready.every(r => r >= 2)) break;
+        if (ready.length && ready.every(r => r >= 3)) break;
         if (k === 79) console.log('footage not ready', ready);
         await new Promise(r => setTimeout(r, 100));
       }
     }
-    await page.evaluate(async ([n, tt]) => { window.__sync(n); await window.__seek(tt); }, [now, t]);
+    // The reel is asked for the MIDDLE of this frame's interval: WebM stores times in whole milliseconds (frame 2 of a
+    // 30 fps reel is at 67 ms), so a seek to exactly 2/30 s (66.67 ms) shows frame 1, and every third frame repeated.
+    const shown = await page.evaluate(async ([n, tt]) => { window.__sync(n); return window.__seek(tt); }, [now, t + 0.5 / fps]);
+    if (t >= 0 && shown !== null) presented.push([Number(t.toFixed(4)), shown]);
+    if (process.env.RENDER_NO_SHOTS) { i++; continue; }
+    if (STILLS) console.log(JSON.stringify({ t, ...(await page.evaluate(() => { const v = document.querySelector('.cd-footage video'); return { film: !!v, error: v?.error?.code ?? null, ready: v?.readyState ?? null, src: v?.currentSrc.split('/').pop() ?? null, fallback: !!document.querySelector('canvas') }; })) }));
     const name = STILLS ? `still-${String(t).replace('-', 'm')}.png` : `f${String(i).padStart(5, '0')}.jpg`;
     await page.screenshot({ path: path.join(OUT, name), type: STILLS ? 'png' : 'jpeg', quality: STILLS ? undefined : 92, animations: 'allow' });
     i++;
     if (i % 60 === 0) console.log(`frame ${i}/${frames.length} t=${t.toFixed(2)}`);
   }
+  fs.writeFileSync(path.join(OUT, 'presented.json'), JSON.stringify(presented));
   console.log(JSON.stringify({ frames: i, celebrationFirstSeenAt: celebratedSeen, errors }));
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });
