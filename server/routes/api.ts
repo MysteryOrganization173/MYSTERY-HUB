@@ -24,7 +24,7 @@ import { MarketplaceControlStore, MarketplaceInputError } from '../db/marketplac
 import { Router, Request, Response } from 'express';
 import { getPublicReferralRules } from '../services/publicReferralPolicy.js';
 import { validateAndNormalizeGhanaPhone } from '../utils/phone.js';
-import { getAuthoritativeProduct } from '../data/productCatalog.js';
+import { getDirectCanonicalProduct } from '../data/directSupplierCatalog.js';
 import { calculateAirtimeOrder, validateAirtimeAmount, AIRTIME_SERVICE_FEE_PERCENT } from '../data/airtimePricing.js';
 import {
   calculateFixedInstantBundlePrice,
@@ -879,7 +879,7 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
       throw rejectPreflight(code,ownedReference);
     };
     // 3. Load authoritative product from server catalog
-    const product = (await CommercialService.catalog()).products.find(p=>p.id===getAuthoritativeProduct(productId)?.id);
+    const product = (await CommercialService.catalog()).products.find(p=>p.id===getDirectCanonicalProduct(productId)?.id);
     if (!product) {
       await rejectData('PACKAGE_UNAVAILABLE');return;
     }
@@ -899,17 +899,10 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
       }
     }
 
-    let supplierRoute: ReturnType<typeof FulfilmentService.resolveRoute>;
-    try { supplierRoute = FulfilmentService.resolveRoute({service:'data',network:product.network,productId:product.id}); }
-    catch { await rejectData('SERVICE_TEMPORARILY_UNAVAILABLE'); return; }
-
     // 4. Supplier Preflight Check (when fulfillment enabled)
     // Never take customer money for an order we already know cannot be submitted
-    const preflight = await FulfilmentService.preflightCheck(
-      product.network,
-      product.dataAmount,
-      phoneVal.normalized
-    );
+    const {preflight,offers} = await FulfilmentService.newDataPreflight(product,phoneVal.normalized);
+    const supplierId = offers[0]?.provider ?? 'success_biz_hub';
 
     if (preflight.timings) {
       console.info(`[Checkout Timing] preflight.services=${preflight.timings.servicesMs}ms`);
@@ -954,7 +947,7 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
       payment_provider: 'paystack',
       payment_reference: paymentRef,
       payment_status: 'pending',
-      supplier_provider: supplierRoute.providerId,
+      supplier_provider: supplierId,
       supplier_order_id: null,
       supplier_response: null,
       supplier_cost_minor: preflight.supplierCostMinor ?? null,
@@ -971,7 +964,7 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
       referral_code: referralContext.referralCode,
     };
 
-    const result = await CommercialService.initialize(newOrder,req.body);
+    const result = await CommercialService.initialize(newOrder,req.body,offers);
     if(result.payment_provider==='wallet') {res.json({success:true,paymentMethod:'wallet',orderRef:result.public_reference,reference:result.payment_reference,status:result.status,amountPesewas:result.amount});return;}
     sendDataCheckout(result);
   } catch (err) {

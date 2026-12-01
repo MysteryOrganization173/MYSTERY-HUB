@@ -1,3 +1,4 @@
+import {getDirectCanonicalProduct} from '../data/directSupplierCatalog.js';
 import { sharedMerchantCheckoutAvailable } from '../../shared/paymentAvailability.js';
 import { getAuthoritativeProduct } from '../data/productCatalog.js';
 import { MAX_MONEY_MINOR } from '../../shared/money.js';
@@ -22,7 +23,7 @@ export function isSharedMerchantOrder(order: OrderRecord): boolean {
   let prefix: string;
   switch (order.service_type) {
     case 'data': {
-      const product = getAuthoritativeProduct(order.product_id);
+      const product = getDirectCanonicalProduct(order.product_id);
       if (product?.id !== order.product_id || product.network !== network) return false;
       prefix = 'MH_PAY_';
       break;

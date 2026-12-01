@@ -173,10 +173,11 @@ export function resolveSupplierPackage(
   const packages = Array.isArray(selectedOffer.packages) ? selectedOffer.packages : [];
 
   const matchingPackages = packages.filter(pkg => normalizeSizeLabel(pkg.sizeLabel) === targetSizeNormalized);
-  if (qualifiedIShare && matchingPackages.length > 1) {
-    return { resolved: null, error: 'The qualified iShare offer has conflicting rows for this exact size.' };
+  if ((qualifiedIShare || targetNetwork === 'mtn') && matchingPackages.length > 1) {
+    return { resolved: null, error: 'The supplier offer has conflicting rows for this exact size.' };
   }
-  const matchedPackage = matchingPackages.find(pkg => !qualifiedIShare || (pkg.enabled !== false && pkg.available !== false));
+  if (targetNetwork === 'mtn' && selectedOffer.available === false) return {resolved:null,error:'The MTN Data offer is currently unavailable.'};
+  const matchedPackage = matchingPackages.find(pkg => (!qualifiedIShare && targetNetwork !== 'mtn') || (pkg.enabled !== false && pkg.available !== false));
 
   if (!matchedPackage) {
     const availableSizes = packages.map((p) => p.sizeLabel).join(', ');

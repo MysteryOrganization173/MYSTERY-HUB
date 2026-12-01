@@ -1,3 +1,4 @@
+import {directRoutePolicy,saveDirectRoutePolicy} from '../services/directRoutePolicy.js';
 import { SupplierFundingStore } from '../db/supplierFundingStore.js';
 import { sharedMerchantCheckoutAvailable } from "../../shared/paymentAvailability.js";
 import {FulfilmentService} from '../services/fulfilmentService.js';
@@ -23,7 +24,11 @@ commercialRouter.get('/quote/:productId',optionalAuth,handle(async req=>{
 }));
 export const adminCommercialRouter=Router();
 adminCommercialRouter.use(requireAdmin);
-adminCommercialRouter.get('/supplier-routing',handle(async()=>({ ...FulfilmentService.routingOverview(), funding: await SupplierFundingStore.snapshot() })));
+adminCommercialRouter.get('/supplier-routing',handle(async()=>({ ...FulfilmentService.routingOverview(), policy:await directRoutePolicy(), funding: await SupplierFundingStore.snapshot() })));
+adminCommercialRouter.get('/supplier-routing/economics/:productId',createRateLimiter({windowMs:60_000,max:6}),
+  handle(req=>CommercialService.routeEconomics(req.params.productId)));
+adminCommercialRouter.post('/supplier-routing/policy',createRateLimiter({windowMs:60_000,max:8}),
+  handle(req=>saveDirectRoutePolicy(req.user.id,req.body)));
 adminCommercialRouter.get('/readiness',createRateLimiter({windowMs:60_000,max:6}),handle(()=>CommercialReadinessService.snapshot()));
 adminCommercialRouter.get('/',handle(()=>CommercialService.admin()));
 adminCommercialRouter.post('/',createRateLimiter({windowMs:60_000,max:10}),handle(req=>CommercialService.save(req.user.id,req.body)));

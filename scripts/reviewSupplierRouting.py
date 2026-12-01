@@ -14,7 +14,7 @@ server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,d
 threading.Thread(target=server.serve_forever,daemon=True).start()
 with sync_playwright() as p:
  browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
- for width in [360,390,1440]:
+ for width in [320,360,390,430,768,1440]:
   page=browser.new_page(viewport={'width':width,'height':900})
   page.route('**/*',lambda r:r.continue_() if r.request.url.startswith('http://127.0.0.1') else r.abort())
   page.goto(f'http://127.0.0.1:{server.server_port}')
@@ -22,7 +22,10 @@ with sync_playwright() as p:
   expect(page.get_by_role('heading',name='TELCOGH',exact=True)).to_be_visible()
   expect(page.get_by_text('Inactive / unavailable',exact=True)).to_be_visible()
   expect(page.get_by_role('list',name='Effective telecom routes').locator('li')).to_have_count(9)
-  assert page.get_by_role('button').count()==1
+  expect(page.get_by_role('button',name='Save routing policy')).to_be_disabled()
+  page.get_by_label('MTN preferred supplier').select_option('telcogh')
+  page.get_by_label('I verified these preferences and cost bounds.').check()
+  expect(page.get_by_role('button',name='Save routing policy')).to_be_enabled()
   assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
   page.screenshot(path=str(out/f'{width}-routing.png'),full_page=True)
   page.evaluate("window.__routingMode='hold'")

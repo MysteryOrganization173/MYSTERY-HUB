@@ -20,7 +20,7 @@ import type { NetworkId } from '../../../types';
  * made meanwhile in another session is refused (refresh and review). Existing orders, payments, recovery and refunds
  * are never affected. "Operational" here never claims a supplier is working: all other checks still apply.
  */
-interface ScopeView extends ServiceScope { control: ServiceControl; blocksPurchases: boolean; products: { enabled: number; total: number } | null; paymentPermitted: boolean; route: 'configured' | 'unavailable' }
+interface ScopeView extends ServiceScope { restorationAvailable?: boolean; control: ServiceControl; blocksPurchases: boolean; products: { enabled: number; total: number } | null; paymentPermitted: boolean; route: 'configured' | 'unavailable' }
 interface AdminView { serverDate: string; controls: { version: string; source: 'saved' | 'shipped-default'; unreadable?: boolean }; announcements: { version: string; source: 'saved' | 'shipped-default'; items: Announcement[] }; scopes: ScopeView[]; audit: { id: string; admin_user_id: string; action: string; entity_id: string; metadata_safe_json: string | null; created_at: string }[] }
 
 const NETWORK_NAME: Record<string, string> = { mtn: 'MTN', telecel: 'Telecel', airteltigo: 'AirtelTigo' };
@@ -98,6 +98,7 @@ export function AdminServiceControlCenter({ token }: { token: string }) {
                       <p className="text-sm text-slate-300">{t.effect}</p>
                       <ul className="space-y-1 text-xs text-slate-400">
                         {scope.products && <li>Products available for sale: {scope.products.enabled} of {scope.products.total} (Commercial pricing)</li>}
+                        {scope.id==='data:mtn' && <li>Automatic restoration: {scope.control.autoRestore ? 'Armed for delays' : 'Disarmed'}</li>}
                         <li>Supplier route: {scope.route === 'configured' ? 'configured (readiness is checked on demand below)' : 'unavailable, so purchases are refused anyway'}</li>
                         <li>Online payment: {scope.paymentPermitted ? 'permitted' : 'restricted'}</li>
                         {restoration && <li className={restoration.overdue ? 'text-amber-200' : ''}>{restoration.label}</li>}
@@ -176,6 +177,7 @@ function ControlSheet({ scope, liveAnnouncements, version, serverDate, onClose, 
   const c = scope.control;
   const name = `${NETWORK_NAME[scope.network]} ${SERVICE_NAME[scope.service]}`;
   const [state, setState] = useState<OperatingState>(c.state);
+  const [autoRestore,setAutoRestore] = useState(false);
   const [title, setTitle] = useState(c.title || `${name} service update`), [message, setMessage] = useState(c.message), [existingOrders, setExistingOrders] = useState(c.existingOrders || 'Existing orders remain trackable.');
   const [expected, setExpected] = useState(c.expectedRestoration || '');
   const [ack, setAck] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -196,7 +198,7 @@ function ControlSheet({ scope, liveAnnouncements, version, serverDate, onClose, 
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><AdminButton onClick={onClose} disabled={busy}>Cancel</AdminButton>
           <AdminButton variant={pausing && !wasPaused ? 'danger' : 'primary'} busy={busy} disabled={!ack || needWords || supplierNamed || busy} onClick={async () => {
             setBusy(true); setError('');
-            try { await onSave({ scope: scope.id, state, title, message, existingOrders, expectedRestoration: state === 'operational' ? null : expected || null, expectedVersion: version }, `${name}: ${STATE_TEXT[state].label}. Saved and confirmed by the server.`); }
+            try { await onSave({ scope: scope.id, state, autoRestore:state === 'maintenance' && autoRestore, title, message, existingOrders, expectedRestoration: state === 'operational' ? null : expected || null, expectedVersion: version }, `${name}: ${STATE_TEXT[state].label}. Saved and confirmed by the server.`); }
             catch (e) { setError(errorText(e)); } finally { setBusy(false); }
           }}>Save {STATE_TEXT[state].label.toLowerCase()}</AdminButton></div>
       </div>}>
@@ -206,6 +208,10 @@ function ControlSheet({ scope, liveAnnouncements, version, serverDate, onClose, 
             <label key={s} className="flex min-h-11 items-start gap-3 rounded-xl border border-slate-800 p-3 text-sm"><input type="radio" name="scc-state" className="mt-1 h-4 w-4 accent-[#00c365]" checked={state === s} disabled={busy} onChange={() => { setState(s); setAck(false); }} /><span><strong className="block text-slate-100">{STATE_TEXT[s].label}</strong><span className="text-slate-400">{STATE_TEXT[s].effect}</span></span></label>
           ))}
         </fieldset>
+        {scope.id === 'data:mtn' && state === 'maintenance' && <label className="block text-sm">
+          <input type="checkbox" disabled={!scope.restorationAvailable || busy} checked={autoRestore} onChange={e=>{setAutoRestore(e.target.checked);setAck(false);}}/> Authorize automatic restoration into Experiencing delays
+          <span className="block text-xs text-slate-400">{scope.restorationAvailable ? 'Saving without this authorization disarms any previous restoration.' : 'Unavailable until MTN ordering, delivery recovery, recipient verification and funding can be independently confirmed.'}</span>
+        </label>}
         {state !== 'operational' && <>
           <label className={adminLabel}><span>Customer title</span><input className={adminField} value={title} maxLength={CONTROL_LIMITS.title} disabled={busy} onChange={(e) => setTitle(e.target.value)} /></label>
           <label className={adminLabel}><span>Customer message</span><textarea className={`${adminField} min-h-24`} value={message} maxLength={CONTROL_LIMITS.message} disabled={busy} onChange={(e) => setMessage(e.target.value)} /><span className="block text-xs text-slate-400">Plain text. Do not name suppliers or promise refunds or dates.</span></label>

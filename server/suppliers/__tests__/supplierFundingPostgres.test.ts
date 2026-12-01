@@ -9,6 +9,13 @@ import { fundingTransaction, SupplierFundingStore as Funding, SupplierFundingUna
 import { createFundedTelecomCheckoutOnce } from '../../services/directCheckoutRecovery.js';
 import { AdminOrderRecovery } from '../../services/adminOrderRecovery.js';
 import { FinanceService } from '../../services/financeService.js';
+import {defaultDirectRoutePolicy} from '../../../shared/directRoutePolicy.js';
+import {saveDirectRoutePolicy} from '../../services/directRoutePolicy.js';
+import {FinanceStore} from '../../db/financeStore.js';
+import {AuthStore} from '../../db/authStore.js';
+import {ServiceControlService as Control} from '../../services/serviceControlService.js';
+import {AUTHORITATIVE_PRODUCTS} from '../../data/productCatalog.js';
+import type {VerifiedRouteOffer} from '../directRouteSelection.js';
 import { CommercialService } from '../../services/commercialService.js';
 import { PaystackServerService } from '../../services/paystackService.js';
 import { FulfilmentService } from '../../services/fulfilmentService.js';
@@ -114,6 +121,66 @@ test('native PostgreSQL supplier funding and late-payment safety', { skip: !url 
       await qualify();
     });
 
+    await t.test('native funded direct guest choice persists the chosen offer, price and policy and preserves other supplier float', async () => {
+      await reset();
+      const admin='routing-fixture-admin';
+      await AuthStore.createUser({id:admin,name:'Synthetic',email:null,phone:null,passwordHash:'fixture',role:'admin'});
+      const settings=defaultDirectRoutePolicy();
+      settings.costs.paystack={bps:195,fixedMinor:0};settings.costs.wallet={bps:0,fixedMinor:0};
+      const policy=await saveDirectRoutePolicy(admin,{policy:settings,confirmed:true});
+      await FinanceStore.transaction(admin,tx=>tx.saveConfig('direct-pricing',{version:'fixture',products:{},reserveConfigured:true,reserveBps:0,reserveFixedMinor:0}));
+      const input=pending({product_id:'mtn-1gb',network:'mtn',bundle_size_snapshot:'1GB',amount:549,supplier_offer_ref:'fixture-mtn',supplier_cost_minor:390});
+      const offer: VerifiedRouteOffer={provider,productId:input.product_id,network:'mtn',recipient:input.recipient_phone,packageId:'fixture-1gb',offerRef:'fixture-mtn',costMinor:390,observedAt:Date.now()};
+      const prepared=await CommercialService.prepare(input,{},undefined,[offer]);
+      assert.equal(prepared.commercial_context?.routeDecision?.contributionMinor,148);
+      assert.ok((await OrdersStore.createOrderWithMtnDuplicateCheck(prepared)).success);
+      assert.deepEqual((await OrdersStore.findOrder(input.id))?.commercial_context,prepared.commercial_context);
+      await Funding.observe('telcogh',async()=>({currency:'GHS',balancePesewas:1390}));
+      await observer.query(`UPDATE ${wallet} SET opening_exposure_minor=0,qualification_reference='fixture' WHERE provider='telcogh'`);
+      const budgets=(await Funding.snapshot()).wallets;
+      assert.equal(budgets.find(w=>w.provider==='telcogh')?.availableMinor,'390');
+      assert.equal(budgets.find(w=>w.provider===provider)?.availableMinor,'19610');
+      policy.networks.mtn.paused=[provider];
+      await saveDirectRoutePolicy(admin,{policy,confirmed:true});
+      // Old preflight cannot reserve under the new revision even when the balance still suffices.
+      const stale={...prepared,id:randomUUID(),payment_reference:'fixture-stale',public_reference:'fixture-stale'};
+      await assert.rejects(OrdersStore.createOrderWithMtnDuplicateCheck(stale),SupplierFundingUnavailable);
+      assert.equal(await OrdersStore.findOrder(stale.id),null);
+      assert.equal((await Funding.snapshot()).wallets.find(w=>w.provider===provider)?.openCount,'1');
+    });
+
+    await t.test('native one-shot MTN restoration, shared lease and revocation by a later manual pause', async t => {
+      await reset();
+      Control.useShippedDefaultsForTests(true);
+      const admin='routing-fixture-admin';
+      const save=async(state:string,arm=false)=>Control.saveControl(admin,{scope:'data:mtn',state,title:'MTN service update',message:'Network update.',existingOrders:'',
+        expectedVersion:(await Control.admin()).controls.version,confirmed:true,autoRestore:arm});
+      await assert.rejects(save('maintenance',true),/requires a qualified/);
+      const config=(await observer.query("SELECT value FROM finance_config WHERE id='direct-supplier-routing-v1'")).rows[0].value;
+      config.networks.mtn.paused=[];
+      const policy=await saveDirectRoutePolicy(admin,{policy:config,confirmed:true});
+      const revision=await FinanceStore.read(admin,tx=>Control.restorationRevision(tx));
+      let pause:Promise<void>=Promise.resolve(), started=()=>{}, reads=0;
+      t.mock.method(Control,'restorationReader',()=>async()=>{
+        reads++;started();await pause;return {provider:'success_biz_hub',policyRevision:policy.revision,commercialRevision:revision,
+          observedAt:Date.now(),orderAdmissionConfirmed:true,deliveryResumptionConfirmed:true,financialRecoveryQualified:true,verificationAvailable:true,
+          products:Object.values(AUTHORITATIVE_PRODUCTS).filter(p=>p.isActive&&p.network==='mtn').map(p=>({id:p.id,costMinor:400,commerciallySupported:true}))};
+      });
+      try {
+        await save('maintenance',true);
+        const result=await Promise.all([Control.tryMtnRestoration(),Control.tryMtnRestoration()]);
+        assert.equal(result.filter(Boolean).length,1);assert.equal(reads,1);
+        assert.equal((await Control.publicStatus()).controls.find(c=>c.scope==='data:mtn')?.state,'delayed');
+        await save('maintenance',true);
+        let release!:()=>void;
+        pause=new Promise<void>(r=>{release=r;});
+        const checking=new Promise<void>(r=>{started=r;});const work=Control.tryMtnRestoration();
+        await checking;await save('suspended');release();assert.equal(await work,false);
+        assert.equal((await Control.publicStatus()).controls.find(c=>c.scope==='data:mtn')?.state,'suspended');
+        assert.equal(await Control.tryMtnRestoration(),false);
+        assert.equal((await observer.query("SELECT count(*)::int AS count FROM admin_audit_log WHERE action='service_control_automatic_restoration'")).rows[0].count,1);
+      } finally {Control.useShippedDefaultsForTests(false);}
+    });
     await t.test('wallet-wide serialization across separate app-style transactions and shared services', async () => {
       await reset();
       const first = pending();

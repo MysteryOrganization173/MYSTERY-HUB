@@ -37,6 +37,7 @@ export type OperatingState = typeof OPERATING_STATES[number];
 export const blocksPurchases = (state: OperatingState | undefined) => state === 'maintenance' || state === 'suspended';
 
 export interface ServiceControl {
+  autoRestore?: true;
   scope: ScopeId;
   state: OperatingState;
   /** Customer-facing words (plain text). Shown wherever the scope matters: the maintenance state, lists, checkout. */
@@ -71,7 +72,7 @@ const PLAIN = /^[^<>\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]*$/;
 export const isPlainText = (value: unknown, max: number, required = true): value is string =>
   typeof value === 'string' && value.length <= max && PLAIN.test(value) && (!required || value.trim().length > 0);
 /** Customer words never name a supplier or a reseller arrangement. Checked on the server, not only in the editor. */
-export const namesSupplier = (text: unknown) => typeof text === 'string' && /success\s*biz|brainiac|supplier|reseller|wholesale|upstream/i.test(text);
+export const namesSupplier = (text: unknown) => typeof text === 'string' && /success\s*biz|brainiac|telcogh|supplier|reseller|wholesale|upstream/i.test(text);
 export const isAccraDate = (value: unknown): value is string =>
   typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 
@@ -93,6 +94,7 @@ export function normalizeControls(stored: unknown): ServiceControlsDoc {
     if (!raw || !SERVICE_SCOPES.some((s) => s.id === raw.scope) || controls.some((c) => c.scope === raw.scope)) continue;
     controls.push({
       // A state this version does not know (a rollback, a manual edit) refuses purchases rather than reopening them.
+      ...(raw.scope === 'data:mtn' && raw.state === 'maintenance' && raw.autoRestore === true && typeof raw.actorId === 'string' ? {autoRestore:true as const} : {}),
       scope: raw.scope as ScopeId, state: OPERATING_STATES.includes(raw.state as OperatingState) ? raw.state as OperatingState : 'suspended',
       title: isPlainText(raw.title, CONTROL_LIMITS.title, false) ? raw.title : '',
       message: isPlainText(raw.message, CONTROL_LIMITS.message, false) ? raw.message : '',

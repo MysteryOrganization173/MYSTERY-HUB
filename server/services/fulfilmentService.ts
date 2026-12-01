@@ -1,3 +1,7 @@
+import {directCatalogue} from '../data/directSupplierCatalog.js';
+import {telcoghOffer, dispatchTelcogh, refreshTelcogh} from '../suppliers/telcogh/fulfilment.js';
+import {qualifiedTelcoghMappings} from '../suppliers/telcogh/client.js';
+import type {VerifiedRouteOffer} from '../suppliers/directRouteSelection.js';
 import { instantBundleDispatchCost, toPublicInstantBundle } from '../data/instantBundlePricing.js';
 import { supplierFundingEnabled, SupplierFundingStore } from '../db/supplierFundingStore.js';
 import { usesQualifiedIShareOffer } from '../suppliers/successBizHub/catalogResolver.js';
@@ -37,6 +41,8 @@ export interface PreflightResult {
   customerMessage?: string;
   internalReason?: string;
   supplierCostMinor?: number;
+  packageId?: string;
+  validity?: string;
   supplierOfferRef?: string;
   timings?: {
     servicesMs: number;
@@ -58,7 +64,7 @@ export class FulfilmentService {
   private static registry(): SupplierRegistry {
     return new SupplierRegistry([
       { id: 'success_biz_hub', name: 'Success Biz Hub', provider: this.provider, services: SUPPLIER_SERVICES, networks: SUPPLIER_NETWORKS, plannedServices: [], configured: this.provider.client.isConfigured(), qualified: true, acceptsNewOrders: true },
-      { id: 'telcogh', name: 'TELCOGH', provider: null, services: [], networks: [], plannedServices: ['data', 'airtime'], configured: false, qualified: false, acceptsNewOrders: false },
+      { id: 'telcogh', name: 'TELCOGH', provider: null, services: [], networks: [], plannedServices: ['data'], configured: false, qualified: false, acceptsNewOrders: false },
     ]);
   }
   static resolveRoute(context: SupplierRouteContext) {
@@ -79,12 +85,18 @@ export class FulfilmentService {
     return SupplierFundingStore.observe('success_biz_hub', () => this.provider.getBalance(fresh || supplierFundingEnabled()));
   }
   static async preflightExistingData(order: OrderRecord): Promise<PreflightResult> {
+    if (order.supplier_provider === 'telcogh') {
+      const result = await telcoghOffer(order.product_id,order.network,order.bundle_size_snapshot,order.recipient_phone,this.provider);
+      return result && result.candidate.offerRef === order.supplier_offer_ref && result.candidate.costMinor === order.supplier_cost_minor
+        ? {allowed:true,supplierOfferRef:result.candidate.offerRef,supplierCostMinor:result.candidate.costMinor}
+        : {allowed:false,code:'SERVICE_TEMPORARILY_UNAVAILABLE'};
+    }
     this.getProviderForOrder(order);
     return observeSalesPreflight('data',()=>this.preflightData(order.network,order.bundle_size_snapshot,order.recipient_phone));
   }
   static routingOverview(): SupplierRoutingOverview {
     const registry = this.registry();
-    return { mode: 'read_only', providers: registry.list().map(p => ({ id: p.id, name: p.name, implementedServices: p.services, plannedServices: p.plannedServices, networks: p.networks, configured: p.configured, qualified: p.qualified, acceptsNewOrders: p.acceptsNewOrders && p.configured && this.provider.client.isFulfillmentEnabled(), restriction: p.id === 'telcogh' ? 'Not integrated or qualified. Activation is unavailable in this release.' : 'Existing fulfillment configuration, preflight and payment safeguards remain required.' })), routes: DEFAULT_SUPPLIER_ROUTES.map(route => ({...route})) };
+    return { mode: 'read_only', providers: registry.list().map(p => ({ id: p.id, name: p.name, implementedServices: p.id === 'telcogh' ? ['data'] : p.services, plannedServices: p.plannedServices, networks: p.networks, configured: p.configured, qualified: p.qualified, acceptsNewOrders: p.acceptsNewOrders && p.configured && this.provider.client.isFulfillmentEnabled(), restriction: p.id === 'telcogh' ? 'Data adapter prepared. MTN and Telecel need authenticated product, delivery, and debit qualification. No executable mappings.' : 'Existing fulfillment configuration, preflight and payment safeguards remain required.' })), routes: DEFAULT_SUPPLIER_ROUTES.map(route => ({...route})) };
   }
 
   /**
@@ -106,12 +118,35 @@ export class FulfilmentService {
     try { this.resolveRoute({service:'data',network}); } catch { return {allowed:false,code:'SERVICE_TEMPORARILY_UNAVAILABLE',customerMessage:'Supplier service is temporarily unavailable.'}; }
     return observeSalesPreflight('data',()=>this.preflightData(network,bundleSize,recipientPhone));
   }
+  static async newDataPreflight(product: {id:string;network:string;dataAmount:string}, recipient:string) {
+    const started = Date.now();
+    const entry = directCatalogue.find(e=>e.product.id===product.id);
+    const unavailable:PreflightResult={allowed:false,code:'PACKAGE_UNAVAILABLE'};
+    if (!entry) return {preflight:unavailable,offers:[]};
+    const primary = entry.sbh ? await this.preflightCheck(product.network,product.dataAmount,recipient) : unavailable;
+    const offers: VerifiedRouteOffer[] = [];
+    if (!supplierFundingEnabled() || (product.network !== 'mtn' && product.network !== 'telecel')) return {preflight:primary,offers};
+    const exact = entry.sbh === true || !!entry.sbh && primary.supplierOfferRef===entry.sbh.offerRef &&
+      primary.packageId===entry.sbh.packageId && primary.validity===entry.sbh.validity;
+    if (exact && primary.allowed && primary.supplierOfferRef && primary.supplierCostMinor && primary.packageId) {
+      offers.push({provider:'success_biz_hub',network:product.network,productId:product.id,recipient,
+        offerRef:primary.supplierOfferRef,packageId:primary.packageId,costMinor:primary.supplierCostMinor,observedAt:started});
+    }
+    if (entry.telcogh && primary.code !== 'BENEFICIARY_NOT_ELIGIBLE' && primary.code !== 'BENEFICIARY_CHECK_UNAVAILABLE') {
+      const other = await telcoghOffer(product.id,product.network,product.dataAmount,recipient,this.provider);
+      if (other) offers.push(other.candidate);
+    }
+    const first = offers[0];
+    return {preflight:first ? {...primary,allowed:true,supplierCostMinor:first.costMinor,supplierOfferRef:first.offerRef} :
+      primary.allowed ? unavailable : primary,offers};
+  }
   private static async preflightData(
     network: string,
     bundleSize: string,
     recipientPhone: string
   ): Promise<PreflightResult> {
     const qualifiedIShare = usesQualifiedIShareOffer(network,bundleSize);
+    const fresh = qualifiedIShare || supplierFundingEnabled();
     const isEnabled = this.provider.client.isFulfillmentEnabled();
 
     // When fulfillment is disabled, preserve test payment flow without calling supplier
@@ -139,12 +174,12 @@ export class FulfilmentService {
       const [servicesCheckResult, resolvedResult] = await Promise.all([
         (async () => {
           const s0 = performance.now();
-          const res = await this.provider.checkServicesAvailable(qualifiedIShare);
+          const res = await this.provider.checkServicesAvailable(fresh);
           return { res, ms: Math.round(performance.now() - s0) };
         })(),
         (async () => {
           const c0 = performance.now();
-          const catalog = qualifiedIShare ? await this.provider.getRawCatalog(true) : undefined;
+          const catalog = fresh ? await this.provider.getRawCatalog(true) : undefined;
           const res = await this.provider.resolvePackage(network, bundleSize, catalog);
           return { res, ms: Math.round(performance.now() - c0) };
         })(),
@@ -249,6 +284,8 @@ export class FulfilmentService {
       return {
         allowed: true,
         supplierCostMinor: supplierPackage.supplierCostMinor,
+        packageId: supplierPackage.package.id,
+        validity: supplierPackage.package.validity ?? (typeof supplierPackage.offer.validity === 'string' ? supplierPackage.offer.validity : undefined),
         supplierOfferRef: supplierPackage.offerSlug || supplierPackage.offerId,
         timings: { servicesMs, catalogMs, beneficiaryMs, walletMs, totalMs: Math.round(performance.now() - startPreflight) },
       };
@@ -421,6 +458,16 @@ export class FulfilmentService {
       if(!guarded||!q||intent?.source!==claimedOrder.payment_provider||claimedOrder.status!=='queued'||claimedOrder.supplier_order_id||claimedOrder.payment_status!==(q.source==='complimentary'?'not_required':'recorded')||claimedOrder.amount!==(q.source==='complimentary'?0:q.product.retailMinor)||q.recipient!==claimedOrder.recipient_phone||q.product.id!==claimedOrder.product_id||expectedSupplierCostMinor!==q.product.supplierCostMinor||expectedSupplierOffer!==q.product.offerRef)throw new FinanceError('Assisted dispatch requires its exact durable operator authorization.',409);
     }
 
+    if (claimedOrder.supplier_provider === 'telcogh' && qualifiedTelcoghMappings.some(m => m.hubProductId === claimedOrder.product_id)) {
+      if (!supplierFundingEnabled() || this.isTestPaymentEnvironment() || assisted || claimedOrder.store_context ||
+          claimedOrder.marketplace_context || claimedOrder.service_type !== 'data') throw new FinanceError('Original supplier execution is unavailable.',503);
+      if (claimedOrder.network === 'mtn') {
+        const active = await OrdersStore.findActiveMtnOrder(claimedOrder.recipient_phone);
+        if (active && active.id !== claimedOrder.id && ['submitted','processing'].includes(active.status))
+          return {order:await SupplierFundingStore.holdUnattempted(claimedOrder),alreadyHandled:false};
+      }
+      return {order:await dispatchTelcogh(claimedOrder,this.provider),alreadyHandled:false};
+    }
     if (claimedOrder.service_type === 'marketplace') return {order: claimedOrder, alreadyHandled: false};
     let provider: SuccessBizHubProvider;
     try { provider = this.getProviderForOrder(claimedOrder); }
@@ -733,6 +780,10 @@ export class FulfilmentService {
       }
 
       const { offerSlug, offerId, sizeLabel, supplierCostMinor } = resolution.resolved;
+      if (claimedOrder.commercial_context?.routeDecision && claimedOrder.commercial_context.routeDecision.packageId !== resolution.resolved.package.id) return holdFunding();
+      const directEntry = directCatalogue.find(e=>e.product.id===claimedOrder.product_id);
+      if (directEntry?.requiresFunding && (!fundingEnabled || !directEntry.sbh || directEntry.sbh === true ||
+          directEntry.sbh.validity !== (resolution.resolved.package.validity ?? resolution.resolved.offer.validity))) return holdFunding();
       // New Data checkouts capture an offer/cost pair. A later catalogue change must not silently replace it.
       // Legacy rows without an offer snapshot retain the established preflight/economic checks below.
       if (claimedOrder.supplier_offer_ref && (claimedOrder.supplier_offer_ref !== (offerSlug || offerId) || claimedOrder.supplier_cost_minor != null && claimedOrder.supplier_cost_minor !== supplierCostMinor)) {
@@ -852,6 +903,10 @@ export class FulfilmentService {
    */
   static async refreshOrderStatusIfDue(order: OrderRecord, force = false): Promise<OrderRecord> {
     if (order.service_type === 'marketplace') return order;
+    if (order.supplier_provider === 'telcogh' && qualifiedTelcoghMappings.some(m => m.hubProductId === order.product_id)) {
+      try { return await refreshTelcogh(order,force); }
+      catch { if (force) throw new FinanceError('The original supplier status could not be verified.',503); return order; }
+    }
     let provider: SuccessBizHubProvider;
     try { provider = this.getProviderForOrder(order); }
     catch {
