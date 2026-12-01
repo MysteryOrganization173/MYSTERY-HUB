@@ -3,8 +3,8 @@ import { operatingStatus } from '../services/operatingMode.js';
 import { dataPublicPage, servicePausedMessage } from '../../shared/operatingMode.js';
 
 // Match methods and routes, not service names supplied by the browser. The default for new public APIs is closed.
-const reads = /^\/api\/(?:health|operating-mode|auth\/me|service-status|seasonal\/status|commercial\/(?:products|quote\/[^/]+)|instant-bundles(?:\/[^/]+\/quote)?|websites\/[^/]+\/store-orders\/[^/]+|results-checkers\/orders\/[^/]+\/receipt|orders\/(?:lookup\/[^/]+|my-orders)|account\/orders(?:\/[^/]+\/reorder)?|payments\/verify\/[^/]+|sms\/(?:arkesel\/callback|preferences)|notifications\/(?:config|preferences|subscriptions|guest))$/i;
-const writes = /^\/api\/(?:auth\/(?:register|login|logout|logout-all|change-password)|payments\/(?:initialize|cancel)|finance\/topups\/[^/]+\/verify|webhooks\/(?:paystack|success-biz-hub))$/i;
+const reads = /^\/api\/(?:health|operating-mode|checkout-assistance|auth\/me|service-status|seasonal\/status|commercial\/(?:products|quote\/[^/]+)|instant-bundles(?:\/[^/]+\/quote)?|websites\/[^/]+\/store-orders\/[^/]+|results-checkers\/orders\/[^/]+\/receipt|orders\/(?:lookup\/[^/]+|my-orders)|account\/orders(?:\/[^/]+\/reorder)?|payments\/verify\/[^/]+|sms\/(?:arkesel\/callback|preferences)|notifications\/(?:config|preferences|subscriptions|guest))$/i;
+const writes = /^\/api\/(?:checkout-assistance|auth\/(?:register|login|logout|logout-all|change-password)|payments\/(?:initialize|cancel)|finance\/topups\/[^/]+\/verify|webhooks\/(?:paystack|success-biz-hub))$/i;
 export function dataApiAllowed(method: string, path: string) {
   const canonical = path.replace(/\/$/, '');
   if (/^\/api\/admin(?:\/|$)/i.test(canonical)) return true; // Individual Admin routers authorize all their operations.

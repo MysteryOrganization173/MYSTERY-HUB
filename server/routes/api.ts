@@ -1,3 +1,4 @@
+import {assistanceStatus,requestAssistance} from '../services/checkoutAssistance.js';
 import {operatingStatus,newPaystackPaymentsAllowed} from '../services/operatingMode.js';
 import {paymentPausedMessage,servicePausedMessage} from '../../shared/operatingMode.js';
 import { createFundedTelecomCheckoutOnce } from '../services/directCheckoutRecovery.js';
@@ -89,6 +90,22 @@ apiRouter.get('/public/sites/:slug', handlePublicSiteBySlug);
  * 0. GET /api/health
  * Lightweight health check endpoint for monitoring & Render deployment checks
  */
+apiRouter.get('/checkout-assistance',async(_req,res)=>{
+  res.set('Cache-Control','no-store');
+  try {res.json(await assistanceStatus());}catch{res.status(503).json({error:'Assistance settings cannot be read.'});}
+});
+const assistanceLimit=createRateLimiter({windowMs:60_000,max:90});
+const assistanceRecipientLimit=createRateLimiter({windowMs:10*60_000,max:10,key:req=>{
+  const phone=typeof req.body?.recipient==='string'?normalizeGhanaPhoneIdentifier(req.body.recipient.slice(0,32)):null;
+  return phone?'checkout-assistance:'+phone:'invalid-assistance';
+}});
+apiRouter.post('/checkout-assistance',assistanceLimit,assistanceRecipientLimit,optionalAuth,async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(req.headers.authorization&&!req.user){res.status(401).json({error:'Sign in again or contact support directly.'});return;}
+  try {res.status(201).json(await requestAssistance(req.body,req.user?.id??null));}
+  catch(error){res.status(error instanceof FinanceError?error.status:503).json({error:error instanceof FinanceError?error.message:'Request storage unavailable. You can still contact support directly.'});}
+});
+
 apiRouter.get('/health', (_req: Request, res: Response) => {
   res.json({
     status: 'ok',
