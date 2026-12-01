@@ -9,6 +9,7 @@ import {routingOrder} from './fixtures/routingOrder.js';
 import {FulfilmentService} from '../../services/fulfilmentService.js';
 import {saveDirectRoutePolicy,directRoutePolicy} from '../../services/directRoutePolicy.js';
 import {recoveryBlock} from '../../services/adminOrderRecovery.js';
+import {validateOrderPayment} from '../../services/paymentValidation.js';
 import {isSharedMerchantOrder} from '../../services/paymentScope.js';
 import {approvedDirectExpansions, buildDirectSupplierCatalog} from '../../data/directSupplierCatalog.js';
 import {resolveSupplierPackage} from '../successBizHub/catalogResolver.js';
@@ -133,14 +134,17 @@ test('supplier catalogue is a union: preserve SBH-only Telecel 100 GB, require e
   assert.ok(!buildDirectSupplierCatalog(approvals,[...proposals,proposals[0]]).some(entry=>entry.product.id===extra[0]));
 });
 
-test('a withdrawn expansion can verify a prior exact Paystack attempt with its durable routing snapshot',()=>{
+test('withdrawn product rejects new payment initialization and preserves verification of an exact paid attempt',()=>{
   const order=routingOrder({product_id:'telecel-5gb',network:'telecel',bundle_size_snapshot:'5GB',payment_reference:'MH_PAY_TELECEL_1000_100000',
     supplier_provider:'telcogh',supplier_offer_ref:'17',supplier_cost_minor:390});
   assert.equal(isSharedMerchantOrder(order),false);
   order.commercial_context={regularMinor:499,discountMinor:0,paidMinor:499,pricingRevision:'fixture',promotionId:null,promotionRevision:null,
     buyerPhone:null,supplierCostMinor:390,reserveMinor:0,contributionMinor:109,
     routeDecision:{revision:'confirmed',supplier:'telcogh',offer:'17',packageId:'17',costMinor:390,variableMinor:0,referralMinor:0,contributionMinor:109,observedAt:now}};
-  assert.equal(isSharedMerchantOrder(order),true);
+  assert.equal(isSharedMerchantOrder(order),false);
+  const payment={isVerified:true,status:'success',amountPesewas:order.amount,currency:'GHS',reference:order.payment_reference};
+  assert.equal(validateOrderPayment(order,payment),null);
+  assert.equal(validateOrderPayment(order,{...payment,amountPesewas:order.amount+1}),'payment_amount_mismatch');
   assert.match(recoveryBlock({...order,status:'paid'}) || '', /original TELCOGH route/);
   assert.equal(isSharedMerchantOrder({...order,supplier_provider:'success_biz_hub'}),false);
   assert.equal(isSharedMerchantOrder({...order,bundle_size_snapshot:'50GB'}),false);

@@ -1,4 +1,5 @@
-import {isDirectExpansionIdentity} from '../data/directSupplierCatalog.js';
+import {getDirectCanonicalProduct} from '../data/directSupplierCatalog.js';
+import {supplierFundingEnabled} from '../db/supplierFundingStore.js';
 import { sharedMerchantCheckoutAvailable } from '../../shared/paymentAvailability.js';
 import { getAuthoritativeProduct } from '../data/productCatalog.js';
 import { MAX_MONEY_MINOR } from '../../shared/money.js';
@@ -23,12 +24,9 @@ export function isSharedMerchantOrder(order: OrderRecord): boolean {
   let prefix: string;
   switch (order.service_type) {
     case 'data': {
-      const product = getAuthoritativeProduct(order.product_id);
-      const route = order.commercial_context?.routeDecision;
-      const priorExpansion = isDirectExpansionIdentity(order.product_id,network,order.bundle_size_snapshot) &&
-        order.commercial_context?.paidMinor===order.amount && (route?.supplier==='telcogh' || route?.supplier==='success_biz_hub') &&
-        route.supplier===order.supplier_provider && route.costMinor===order.supplier_cost_minor && route.offer===order.supplier_offer_ref;
-      if ((product?.id !== order.product_id || product.network !== network) && !priorExpansion) return false;
+      const product = getDirectCanonicalProduct(order.product_id);
+      if (product?.id !== order.product_id || product.network !== network) return false;
+      if (!getAuthoritativeProduct(order.product_id) && (!supplierFundingEnabled() || product.dataAmount!==order.bundle_size_snapshot)) return false;
       prefix = 'MH_PAY_';
       break;
     }
