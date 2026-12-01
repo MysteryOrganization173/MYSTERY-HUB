@@ -1,3 +1,4 @@
+import {CheckoutAssistance} from './CheckoutAssistance';
 import {useOperatingMode} from '../../context/OperatingMode';
 import {paymentPausedMessage} from '../../../shared/operatingMode';
 import { checkoutFailurePresentation, readCheckoutFailure } from '../../../shared/checkoutFailure';
@@ -977,6 +978,14 @@ export const CheckoutModal: React.FC = () => {
             <p className="text-xs text-slate-400 leading-relaxed">Delivered orders sent to the wrong number may not be reversible. Keep your reference to Track Order.</p>
           </section>
           </>}
+          {isRegularData && <CheckoutAssistance productId={checkoutBundle.id} network={currentNetwork.name}
+            bundle={checkoutBundle.dataAmount} recipient={phoneComplete?phone.trim():''}
+            displayedMinor={commercial?.regularMinor??Math.round(checkoutBundle.priceGhc*100)}
+            attemptKey={directRequest.current} orderReference={attemptRef??knownReference.current}
+            token={sessionToken} accountId={user?.id}
+            reason={awaitingPayment||recoveryOnly||attemptRef||activeMtnConflict?'payment_status':paymentsPaused?'payment_unavailable':
+              preflightIssue?.code==='BENEFICIARY_NOT_ELIGIBLE'?'verification_required':
+              preflightIssue?.code==='BENEFICIARY_CHECK_UNAVAILABLE'?'verification_unavailable':serverError||preflightIssue?'checkout_failed':'requested'} />}
         </form>
 
         {/* 6. Proceed to Secure Payment CTA, pinned above the keyboard */}
