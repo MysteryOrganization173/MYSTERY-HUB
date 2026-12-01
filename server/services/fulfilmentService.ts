@@ -471,7 +471,20 @@ export class FulfilmentService {
     if(assisted){
       const {AdminAssistedStore}=await import('../db/adminAssistedStore.js');
       const intent=await AdminAssistedStore.decision({order:claimedOrder.id}),q=intent?.snapshot;
-      if(!guarded||!q||intent?.source!==claimedOrder.payment_provider||claimedOrder.status!=='queued'||claimedOrder.supplier_order_id||claimedOrder.payment_status!==(q.source==='complimentary'?'not_required':'recorded')||claimedOrder.amount!==(q.source==='complimentary'?0:q.product.retailMinor)||q.recipient!==claimedOrder.recipient_phone||q.product.id!==claimedOrder.product_id||expectedSupplierCostMinor!==q.product.supplierCostMinor||expectedSupplierOffer!==q.product.offerRef)throw new FinanceError('Assisted dispatch requires its exact durable operator authorization.',409);
+      const authorizedAmount=q?.source==='complimentary'?0:(q?.externalReceivedMinor??q?.product.retailMinor);
+      const pricing=claimedOrder.commercial_context;
+      const exactWelcome=!q?.discountMinor||(
+        q.externalReceivedMinor===q.product.retailMinor-q.discountMinor&&
+        pricing?.promotionId==='welcome-v1'&&pricing.promotionRevision===q.promotionRevision&&
+        pricing.regularMinor===q.product.retailMinor&&pricing.discountMinor===q.discountMinor&&
+        pricing.paidMinor===authorizedAmount
+      );
+      if(!guarded||!q||intent?.source!==claimedOrder.payment_provider||claimedOrder.status!=='queued'||
+         claimedOrder.supplier_order_id||claimedOrder.payment_status!==(q.source==='complimentary'?'not_required':'recorded')||
+         claimedOrder.amount!==authorizedAmount||!exactWelcome||q.recipient!==claimedOrder.recipient_phone||
+         q.product.id!==claimedOrder.product_id||expectedSupplierCostMinor!==q.product.supplierCostMinor||
+         expectedSupplierOffer!==q.product.offerRef)
+        throw new FinanceError('Assisted dispatch requires its exact durable operator authorization.',409);
     }
 
     if (claimedOrder.supplier_provider === 'telcogh' && qualifiedTelcoghMappings.some(m => m.hubProductId === claimedOrder.product_id)) {

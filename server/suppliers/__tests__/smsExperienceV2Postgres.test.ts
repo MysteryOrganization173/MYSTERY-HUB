@@ -7,11 +7,13 @@ import {randomUUID} from 'node:crypto';
 import {getPool,initDatabase} from '../../db/connection.js';
 import {assertSafeTestDatabase} from '../../utils/environment.js';
 import {AuthStore} from '../../db/authStore.js';
+import {AdminAssistedStore} from '../../db/adminAssistedStore.js';
+import {orderSmsVisibility} from '../../sms/orderVisibility.js';
 import {OrdersStore} from '../../db/ordersStore.js';
 import {contactOrder} from './fixtures/contactHub.js';
 import {expandSmsEvents,smsTick,claimSms} from '../../sms/worker.js';
 import {orderRecipients} from '../../sms/policy.js';
-import {SmsService} from '../../sms/service.js';
+import {applyReport,SmsService} from '../../sms/service.js';
 import {publishAutomaticTemplate} from '../../sms/templatePublishing.js';
 import {transactionalMessage} from '../../sms/transactional.js';
 import {withSmsRuntime} from '../../sms/runtime.js';
@@ -134,6 +136,56 @@ test('SMS experience V2 native lifecycle, recipients and release policy',{skip:!
     });
     await t.test('runtime observation contains only safe actual gates, no key, secret or test contacts',()=>{
       const value=JSON.stringify(withSmsRuntime());assert.ok(!value.includes('synthetic-only'));assert.ok(!value.includes('testNumbers'));assert.equal(withSmsRuntime().auto,true);
+    });
+    await t.test('discounted assisted order sends only after opt-in and cutoff, with separate masked acceptance and delivery evidence',async()=>{
+      await clear();
+      await configure();
+      await db.query('UPDATE mysteryhub_sms.settings SET cutoff=clock_timestamp()');
+      await new Promise(resolve=>setTimeout(resolve,5));
+      const activeStart=new Date().toISOString();
+      Object.assign(process.env,{ARKESEL_ASSISTED_TRANSACTIONAL_ENABLED:'true',ARKESEL_ASSISTED_TRANSACTIONAL_START_AT:activeStart});
+      const order=await fresh({payment_provider:'admin_external',payment_status:'recorded',paid_at:null,
+        amount:389,customer_phone:'+233591234567',recipient_phone:'+233241234567',product_id:'at-1gb',
+        network:'airteltigo',supplier_order_id:'fixture-accepted'});
+      const started=order.submitted_at!;
+      const snapshot={id:'aq_'+randomUUID(),actorId:'v2-admin',source:'admin_external' as const,customerId:order.user_id??null,
+        product:{id:'at-1gb',name:'AirtelTigo 1GB',network:'airteltigo' as const,size:'1GB',retailMinor:489,supplierCostMinor:390,offerRef:'fixture',pricingRevision:'fixture'},
+        customerName:'Synthetic',customerPhone:order.customer_phone,customerEmail:'',recipient:order.recipient_phone,
+        reason:'Synthetic native authorization',externalReference:'synthetic-sms-receipt',externalReceivedMinor:389,discountMinor:100,
+        createdAt:started,expiresAt:new Date(Date.now()+30_000).toISOString(),transactionalSms:true as const};
+      try{
+        await expandSmsEvents();
+        assert.equal((await count(order.id)).length,0);
+        assert.match((await orderSmsVisibility(order.id)).reason!,/permission or rollout evidence/);
+        await AdminAssistedStore.addQuote(snapshot);
+        await AdminAssistedStore.transaction(client=>AdminAssistedStore.append({order_id:order.id,quote_id:snapshot.id,actor_id:'v2-admin',
+          source:snapshot.source,request_id:randomUUID(),input_hash:'synthetic',snapshot,created_at:started},client));
+        const before=sends;
+        await expandSmsEvents();await smsTick(api);await smsTick(api);
+        assert.equal(sends,before+1);
+        const [processing]=await count(order.id,'order_processing');
+        assert.equal(processing.state,'accepted');
+        assert.equal(processing.recipient,order.customer_phone);
+        assert.equal(processing.context.templateId,'order_processing');
+        const visible=await orderSmsVisibility(order.id);
+        assert.equal(visible.messages[0].destination,'•••567');
+        assert.equal(visible.messages[0].providerIdRecorded,true);
+        assert.equal(visible.messages[0].state,'accepted');
+        assert.equal('body' in visible.messages[0],false);
+        assert.equal('provider_id' in visible.messages[0],false);
+        const c=await db.connect();try{
+          await applyReport(c,processing.provider_id,'delivered',Math.floor(Date.now()/1000),{digest:randomUUID(),phone:processing.recipient,segments:1});
+        }finally{c.release();}
+        assert.equal((await orderSmsVisibility(order.id)).messages[0].state,'delivered');
+        await db.query("UPDATE orders SET status='delivered',delivered_at=now() WHERE id=$1",[order.id]);
+        await expandSmsEvents();await smsTick(api);
+        assert.equal((await count(order.id,'order_delivered'))[0].state,'accepted');
+        assert.equal(sends,before+2);
+      }finally{
+        delete process.env.ARKESEL_ASSISTED_TRANSACTIONAL_ENABLED;
+        delete process.env.ARKESEL_ASSISTED_TRANSACTIONAL_START_AT;
+        await clear();
+      }
     });
     await t.test('confirmed sender rejection blocks before claim markers and cannot be bypassed by resume',async()=>{
       await clear();const o=await fresh();await expandSmsEvents();const before=(await db.query('SELECT count(*)::int n FROM mysteryhub_sms.attempts')).rows[0].n;

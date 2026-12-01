@@ -12,7 +12,7 @@ let memory:Memory={accounts:{},operations:[],ledger:[],config:{}};
 let tail = Promise.resolve();
 export class FinanceError extends Error { constructor(message:string, public status=400){super(message);} }
 export class FinanceTx {
-  constructor(public userId:string, public client?:PoolClient, private state?:Memory,private readOnly=false) {}
+  constructor(public userId:string, public client?:PoolClient, private state?:Memory,readonly readOnly=false) {}
   async account():Promise<{wallet_minor:number;restricted:boolean}> {
     if(this.client) {
       if(this.readOnly)return (await this.client.query('SELECT wallet_minor::float8 AS wallet_minor,restricted FROM finance_accounts WHERE user_id=$1',[this.userId])).rows[0]||{wallet_minor:0,restricted:false};

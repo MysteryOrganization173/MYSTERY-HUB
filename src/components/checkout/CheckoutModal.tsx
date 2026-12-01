@@ -979,7 +979,7 @@ export const CheckoutModal: React.FC = () => {
           </section>
           </>}
           {isRegularData && <CheckoutAssistance productId={checkoutBundle.id} network={currentNetwork.name}
-            bundle={checkoutBundle.dataAmount} recipient={phoneComplete?phone.trim():''}
+            bundle={checkoutBundle.dataAmount} recipient={phone.trim()}
             displayedMinor={commercial?.regularMinor??Math.round(checkoutBundle.priceGhc*100)}
             displayedPromotion={commercial?.campaign?.label}
             attemptKey={directRequest.current} orderReference={attemptRef??knownReference.current}
