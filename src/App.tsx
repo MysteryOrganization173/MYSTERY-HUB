@@ -138,7 +138,7 @@ const AppContent: React.FC = () => {
       {/* 3-zone Header Contract */}
       {!dataOnly && <GrowthTracker />}
       <a href="#main-content" className="fixed -top-20 left-4 focus:top-3 z-[120] mh-button">Skip to content</a>
-      {dataOnly ? <DataOnlyNavigation /> : <Navbar />}
+      {dataOnly ? <DataOnlyNavigation page={activePage} /> : <Navbar />}
       {/* 3.6.3: announcements from the Service Control Center, under the header on the pages each one names. */}
       {!dataOnly && <AnnouncementBar page={activePage} />}
       {!newPaystackPayments && (activePage==='data' || activePage==='home') &&
@@ -163,10 +163,10 @@ const AppContent: React.FC = () => {
       </main>
 
       {/* Footer (the season's own footer while a pack applies; the ordinary one otherwise) */}
-      {dataOnly ? <SeasonalDataOnlyFooter fallback={<DataOnlyFooter />} /> : <SeasonalFooter fallback={<Footer />} />}
+      {dataOnly ? <SeasonalDataOnlyFooter page={activePage} fallback={<DataOnlyFooter />} /> : <SeasonalFooter fallback={<Footer />} />}
 
       {/* Mobile Sticky Bottom Nav (<15% viewport height cap) */}
-      {dataOnly ? <DataOnlyMobileNav /> : <MobileNav />}
+      {dataOnly ? <DataOnlyMobileNav page={activePage} /> : <MobileNav />}
 
       {/* Global Interactive Overlays */}
       <CheckoutModal />

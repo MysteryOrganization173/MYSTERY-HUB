@@ -63,6 +63,9 @@ function useOnScreen(ref: React.RefObject<HTMLElement | null>) {
 /* ───────────────────────── Hero ───────────────────────── */
 
 function Hero({ status, purchasesOpen }: { status: SeasonStatus; purchasesOpen: boolean }) {
+  // Only networks the Service Control Center has not paused are listed as available.
+  const serviceStatus = useServiceStatus();
+  const available = [...NETWORKS.filter(n => !serviceControl('data', n.id, serviceStatus)?.blocksPurchases).map(n => n.label), 'Order tracking'];
   const { setActivePage } = useApp();
   const ref = useRef<HTMLElement>(null);
   useOnScreen(ref);
@@ -99,7 +102,7 @@ function Hero({ status, purchasesOpen }: { status: SeasonStatus; purchasesOpen: 
             <a href="/orders#mh-track-order" onClick={e => { if (!plain(e)) return; e.preventDefault(); openTrackOrder(setActivePage); }} className="mh-button-secondary xh-btn-quiet">Track an Order</a>
           </div>
           {/* While payments are paused, the status line under the header says so (App.tsx), once for the whole page. */}
-          <ul className="xh-hero-live" aria-label="Available now">{['MTN', 'AirtelTigo', 'Telecel', 'Order tracking'].map(item => <li key={item}><Check className="w-3.5 h-3.5" aria-hidden="true" />{item}</li>)}</ul>
+          <ul className="xh-hero-live" aria-label="Available now">{available.map(item => <li key={item}><Check className="w-3.5 h-3.5" aria-hidden="true" />{item}</li>)}</ul>
         </div>
       </div>
     </section>

@@ -94,7 +94,7 @@ export function DataOnlyChristmasMember({ view, status }: { view: DataOnlyMember
         ? <OrderSpotlight order={latest} view={view} />
         : <section aria-labelledby="xm-order-heading" className="xm-order is-first">
             <div className="xm-order-head"><h2 id="xm-order-heading"><Sparkles className="size-4" aria-hidden="true" />Start here</h2></div>
-            <p className="xm-first-title">No orders on this account yet.</p>
+            <p className="xm-first-title">{view.otherOrders === 'none' ? 'No orders on this account yet.' : 'No Data orders on this account yet.'}</p>
             <p className="xm-order-next">{purchasesOpen ? 'Choose a network to see its bundles. After you pay, you can follow the order right here.' : 'Choose a network to see its bundles and this month’s prices. New payments are temporarily unavailable.'}</p>
             <div className="xm-networks">{NETWORKS.map(n => <button key={n.id} onClick={() => actions.data(n.id)} style={{ '--network': n.color } as React.CSSProperties}><span aria-hidden="true" />{n.label}<span className="sr-only"> data bundles</span></button>)}</div>
           </section>;
@@ -163,6 +163,7 @@ export function DataOnlyChristmasMember({ view, status }: { view: DataOnlyMember
           <section aria-labelledby="xm-help" className="xm-help">
             <div className="xm-help-text">
               <h2 id="xm-help">Need a hand?</h2>
+              {view.otherOrders === 'open' && <p className="xd-member-other">Another order on your account is still being processed or needs a look. <button className="xm-inline-link" onClick={actions.orders}>Follow it in My Orders</button>.</p>}
               <p>For a question about an order, message support with its reference. We will never ask for your MoMo PIN.</p>
             </div>
             <div className="xm-help-actions">

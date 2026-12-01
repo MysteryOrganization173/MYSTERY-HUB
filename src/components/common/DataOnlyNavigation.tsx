@@ -27,8 +27,9 @@ const DESTINATIONS: Destination[] = [
   { key: 'help', label: 'Help & Support', Icon: CircleHelp, page: 'help', href: ROUTE_PATH_MAP.help },
 ];
 
-export function DataOnlyNavigation() {
-  const { activePage, setActivePage, user, openAuth, openAccount, logoutUser } = useApp();
+/** `page` is the page App renders (a suspended address shows Home), so the current-page mark always matches it. */
+export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
+  const { setActivePage, user, openAuth, openAccount, logoutUser } = useApp();
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
@@ -80,7 +81,7 @@ export function DataOnlyNavigation() {
     else setActivePage(destination.page);
   };
   const follow = (event: React.MouseEvent<HTMLAnchorElement>, destination: Destination) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    if (modified(event)) return;
     event.preventDefault();
     go(destination);
   };
@@ -214,6 +215,9 @@ export function DataOnlyNavigation() {
   );
 }
 
+/** A click that asks the browser for a new tab or window (modifier key or middle button), which SPA links leave alone. */
+export const modified = (event: React.MouseEvent) => event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0;
+
 const TABS: { key: string; label: string; Icon: LucideIcon; page: ActivePage }[] = [
   { key: 'home', label: 'Home', Icon: Home, page: 'home' },
   { key: 'data', label: 'Data', Icon: Wifi, page: 'data' },
@@ -222,8 +226,8 @@ const TABS: { key: string; label: string; Icon: LucideIcon; page: ActivePage }[]
 ];
 
 /** The phone tab bar (<768px) in Data-only mode: the approved bar's design with the four open destinations. */
-export function DataOnlyMobileNav() {
-  const { activePage, setActivePage, isCheckoutOpen, isStatusModalOpen, isAuthModalOpen, isAccountOpen } = useApp();
+export function DataOnlyMobileNav({ page: activePage }: { page: ActivePage }) {
+  const { setActivePage, isCheckoutOpen, isStatusModalOpen, isAuthModalOpen, isAccountOpen } = useApp();
   // Never cover a payment review, receipt, sign-in or account sheet: those surfaces own the bottom of the screen.
   if (isCheckoutOpen || isStatusModalOpen || isAuthModalOpen || isAccountOpen) return null;
   return (
@@ -233,7 +237,7 @@ export function DataOnlyMobileNav() {
           const current = activePage === tab.page;
           return (
             <a key={tab.key} href={ROUTE_PATH_MAP[tab.page]} aria-current={current ? 'page' : undefined} className="mh-bottom-nav-item"
-              onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return; event.preventDefault(); setActivePage(tab.page); }}>
+              onClick={event => { if (modified(event)) return; event.preventDefault(); setActivePage(tab.page); }}>
               <span className="mh-bottom-nav-indicator" aria-hidden="true"><tab.Icon className="mh-bottom-nav-icon" strokeWidth={current ? 2.25 : 1.85} aria-hidden /></span>
               <span className="mh-bottom-nav-label">{tab.label}</span>
             </a>
@@ -251,7 +255,7 @@ export function DataOnlyFooter() {
   const { contact } = BUSINESS_CONFIG;
   const year = new Date().getFullYear();
   const link = (event: React.MouseEvent<HTMLAnchorElement>, destination: Destination) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    if (modified(event)) return;
     event.preventDefault();
     if (destination.track) openTrackOrder(setActivePage); else setActivePage(destination.page);
   };
@@ -281,8 +285,8 @@ export function DataOnlyFooter() {
       <div className="border-t border-slate-800/80">
         <p className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-4 text-xs text-slate-500 sm:px-6 lg:px-8">
           <span>© {year} Mystery Hub · {contact.supportLocation}</span>
-          <a className="inline-flex min-h-11 items-center hover:text-emerald-300" href="/help#privacy" onClick={event => { event.preventDefault(); revealOnPage(setActivePage, 'help', 'privacy'); }}>Privacy</a>
-          <a className="inline-flex min-h-11 items-center hover:text-emerald-300" href="/admin" onClick={event => { event.preventDefault(); setActivePage('admin'); }}>Staff Portal</a>
+          <a className="inline-flex min-h-11 items-center hover:text-emerald-300" href="/help#privacy" onClick={event => { if (modified(event)) return; event.preventDefault(); revealOnPage(setActivePage, 'help', 'privacy'); }}>Privacy</a>
+          <a className="inline-flex min-h-11 items-center hover:text-emerald-300" href="/admin" onClick={event => { if (modified(event)) return; event.preventDefault(); setActivePage('admin'); }}>Staff Portal</a>
         </p>
       </div>
     </footer>

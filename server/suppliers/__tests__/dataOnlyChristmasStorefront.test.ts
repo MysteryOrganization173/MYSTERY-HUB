@@ -9,7 +9,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OperatingModeContext } from '../../../src/context/OperatingMode.js';
 import { usePurchasesOpen } from '../../../src/hooks/usePurchaseAvailability.js';
-import { dataOnlyFaqs, dataOnlySteps } from '../../../src/components/home/dataOnlyContent.js';
+import { dataOnlyFaqs, dataOnlySteps, isDataOrder } from '../../../src/components/home/dataOnlyContent.js';
 import { DECEMBER_EXPANDED_PLAN } from '../../../shared/decemberExpandedPlan.js';
 import type { OperatingStatus } from '../../../shared/operatingMode.js';
 
@@ -46,9 +46,10 @@ test('the Data-only pages name, link and import nothing suspended', () => {
 
 test('App keeps DATA_ONLY in charge: Data-only header, tab bar and footer; the full-platform ones only in FULL_PLATFORM', () => {
   const app = read('src/App.tsx');
-  assert.match(app, /\{dataOnly \? <DataOnlyNavigation \/> : <Navbar \/>\}/);
-  assert.match(app, /\{dataOnly \? <DataOnlyMobileNav \/> : <MobileNav \/>\}/);
-  assert.match(app, /\{dataOnly \? <SeasonalDataOnlyFooter fallback=\{<DataOnlyFooter \/>\} \/> : <SeasonalFooter fallback=\{<Footer \/>\} \/>\}/);
+  // They receive the page App renders, so a suspended address (shown as Home) is marked as Home.
+  assert.match(app, /\{dataOnly \? <DataOnlyNavigation page=\{activePage\} \/> : <Navbar \/>\}/);
+  assert.match(app, /\{dataOnly \? <DataOnlyMobileNav page=\{activePage\} \/> : <MobileNav \/>\}/);
+  assert.match(app, /\{dataOnly \? <SeasonalDataOnlyFooter page=\{activePage\} fallback=\{<DataOnlyFooter \/>\} \/> : <SeasonalFooter fallback=\{<Footer \/>\} \/>\}/);
   // PR 165's routing and the payment pause notice are unchanged.
   assert.match(app, /const activePage = dataOnly && !checkerReceipt && !\['home','data','orders','help','admin'\]\.includes\(requestedPage\) \? 'home' : requestedPage;/);
   assert.match(app, /\{!newPaystackPayments && \(activePage==='data' \|\| activePage==='home'\) &&/);
@@ -72,10 +73,14 @@ test('in Data-only mode the season downloads only the Data-only homepages', () =
   }
 });
 
-test('the signed-in Data-only homepage reads only the account’s recent orders', () => {
+test('the signed-in Data-only homepage reads the account’s recent orders and presents only Data orders', () => {
   const home = code('src/components/home/DataOnlyHome.tsx');
   const calls = home.match(/\b(get|post|fetch)\w*OnServer\(|\bfetch\(/g) || [];
-  assert.deepEqual(calls, ['getAccountOrdersOnServer('], 'one account read');
+  // The only read made here; Buy again's reorder lookup (useBuyAgain) runs only when payments are open.
+  assert.deepEqual(calls, ['getAccountOrdersOnServer('], 'one account read on load');
+  assert.match(home, /orders: orders\.filter\(isDataOrder\)/);
+  const order = (service_type?: string) => ({ service_type } as Parameters<typeof isDataOrder>[0]);
+  assert.deepEqual(['data', 'instant_bundle', undefined, 'airtime', 'marketplace', 'afa', 'website'].map(t => isDataOrder(order(t))), [true, true, true, false, false, false, false]);
   assert.match(home, /if \(isAuthChecking\)/, 'a placeholder holds the page while the session is checked');
   assert.match(home, /if \(user && sessionToken\) return <DataOnlyMemberDashboard key=\{sessionToken\} \/>;/);
   // Buy again is offered only while payments are open.

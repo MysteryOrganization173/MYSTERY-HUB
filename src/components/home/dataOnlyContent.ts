@@ -37,11 +37,20 @@ export function dataOnlySteps(purchasesOpen: boolean): { icon: StepIcon; title: 
   ];
 }
 
+/**
+ * The orders the Data-only homepage presents: Data and Instant bundles. Orders of other kinds placed before the
+ * emergency mode keep their receipts, tracking and recovery in My Orders; the homepage only points there.
+ */
+export const isDataOrder = (order: AuthenticatedCustomerOrderDetails) => !order.service_type || order.service_type === 'data' || order.service_type === 'instant_bundle';
+
 /** What a signed-in customer's Data-only homepage receives: the account's own orders and the permitted actions. */
 export interface DataOnlyMemberProps {
   name: string;
   greeting: string;
+  /** The account's recent Data and Instant bundle orders (isDataOrder). */
   orders: AuthenticatedCustomerOrderDetails[];
+  /** Recent orders of other kinds: none, all settled, or one still open (in progress or needing attention). */
+  otherOrders: 'none' | 'settled' | 'open';
   loading: boolean;
   error: boolean;
   retry: () => void;

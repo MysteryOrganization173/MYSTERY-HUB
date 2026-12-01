@@ -117,10 +117,10 @@ export function SeasonalFooter({ fallback }: { fallback: ReactNode }) {
 }
 
 /** The seasonal footer in the Data-only operating mode (only open destinations); `fallback` otherwise or on failure. */
-export function SeasonalDataOnlyFooter({ fallback }: { fallback: ReactNode }) {
+export function SeasonalDataOnlyFooter({ page, fallback }: { page: string; fallback: ReactNode }) {
   const season = useSeason();
   if (!season.shellActive || season.status.pack !== 'christmas-2026') return <>{fallback}</>;
-  return <SeasonalBoundary fallback={fallback}><Suspense fallback={fallback}><ShellDataOnlyFooter status={season.status} /></Suspense></SeasonalBoundary>;
+  return <SeasonalBoundary fallback={fallback}><Suspense fallback={fallback}><ShellDataOnlyFooter status={season.status} page={page} /></Suspense></SeasonalBoundary>;
 }
 
 /**

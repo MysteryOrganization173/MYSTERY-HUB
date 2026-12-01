@@ -199,8 +199,8 @@ export function ChristmasFooter({ status }: { status: SeasonStatus }) {
  * ChristmasFooter, holding only what is open: Data, orders and tracking, help and policies, and the real ways to reach
  * support. The payment line follows the server's payment status, so it never offers checkout while payments are paused.
  */
-export function DataOnlyChristmasFooter({ status }: { status: SeasonStatus }) {
-  const { setActivePage, openDataPage, activePage } = useApp();
+export function DataOnlyChristmasFooter({ status, page }: { status: SeasonStatus; page: string }) {
+  const { setActivePage, openDataPage } = useApp();
   const { newPaystackPayments } = useOperatingMode();
   const { contact } = BUSINESS_CONFIG;
   const christmas = isChristmasPhase(status.phase);
@@ -232,7 +232,7 @@ export function DataOnlyChristmasFooter({ status }: { status: SeasonStatus }) {
     <footer className="xs-footer" aria-labelledby="xs-footer-title">
       <div className="xs-footer-edge" aria-hidden="true"><span /><i /><span /></div>
       <div className="xs-footer-inner">
-        {activePage !== 'home' && (
+        {page !== 'home' && (
           <p className="xs-footer-greeting">{christmas ? 'Wishing you a wonderful Christmas.' : 'Wishing you a happy New Year.'} <span lang="ak">Afehyia pa!</span></p>
         )}
         <div className="xs-footer-top">

@@ -20,15 +20,18 @@ import { Hero } from './Hero';
 import { HomeFeaturedData } from './HomeFeaturedData';
 import { WhyMysteryHub } from './WhyMysteryHub';
 import { NETWORKS, orderTitle } from './MemberHomeView';
-import { dataOnlyFaqs, type DataOnlyMemberProps } from './dataOnlyContent';
+import { dataOnlyFaqs, isDataOrder, type DataOnlyMemberProps } from './dataOnlyContent';
+import { modified } from '../common/DataOnlyNavigation';
 
 /**
  * The homepage while the public scope is Data only (emergency operating mode, see docs/emergency-data-only.md).
  *
  * - Signed-out visitors: the season's Data-only composition while a pack applies, otherwise (and if the seasonal chunk
  *   cannot load) the ordinary Data-only homepage below.
- * - Signed-in customers: their own name, orders and the permitted actions. The only account read is their recent
- *   orders (GET /api/account/orders); Wallet, websites, referrals and every other suspended surface are never asked for.
+ * - Signed-in customers: their own name, Data orders and the permitted actions. The page reads their recent orders
+ *   (GET /api/account/orders); "Buy again", offered only while payments are open, also asks for that order's reorder
+ *   details (GET /api/account/orders/:reference/reorder, through useBuyAgain). Wallet, websites, referrals and every
+ *   other suspended surface are never asked for. Orders of other kinds stay in My Orders, which the page points to.
  * - While the session is being checked, a quiet placeholder holds the page, so a returning customer never sees the guest
  *   homepage flash before their own.
  */
@@ -60,7 +63,7 @@ export function DataOnlyGuestHome() {
               <p className="home-eyebrow">A little clarity goes a long way</p>
               <h2 id="home-faq-heading">Questions? We’ve got answers.</h2>
             </div>
-            <a href="/help" onClick={event => { event.preventDefault(); setActivePage('help'); }} className="home-text-action">View All FAQs<ArrowRight size={17} aria-hidden="true" /></a>
+            <a href="/help" onClick={event => { if (modified(event)) return; event.preventDefault(); setActivePage('help'); }} className="home-text-action">View All FAQs<ArrowRight size={17} aria-hidden="true" /></a>
           </div>
           <FaqAccordion questions={dataOnlyFaqs(purchasesOpen)} />
         </section>
@@ -76,7 +79,7 @@ function MemberWelcomeChip() {
   return <WelcomeAdvert variant="chip" offer={offer} bundles={bundles} catalogConfirmed={directCatalogConfirmed()} />;
 }
 
-/** Reads this account's recent orders (the only account read here) and hands the same props to either presentation. */
+/** Reads this account's recent orders and hands the same props to either presentation. */
 function DataOnlyMemberDashboard() {
   const { user, sessionToken, openDataPage, setActivePage, openOrderStatus } = useApp();
   const purchasesOpen = usePurchasesOpen();
@@ -92,10 +95,12 @@ function DataOnlyMemberDashboard() {
   }, [sessionToken, retry]);
   const { buyAgain, pending } = useBuyAgain();
   const firstPurchase = !loading && !error && orders.length === 0;
+  const others = orders.filter(order => !isDataOrder(order));
   const view: DataOnlyMemberProps = {
     name: user?.name.trim().split(/\s+/)[0] || 'Member',
     greeting: memberGreeting(new Date().getHours()),
-    orders, loading, error, retry: () => setRetry(x => x + 1),
+    orders: orders.filter(isDataOrder), loading, error, retry: () => setRetry(x => x + 1),
+    otherOrders: !others.length ? 'none' : others.some(order => memberOrderTone(order) !== 'done') ? 'open' : 'settled',
     track: order => openOrderStatus(memberTrackingOrder(order)),
     purchasesOpen,
     actions: {
@@ -148,7 +153,7 @@ export function DataOnlyMemberView(view: DataOnlyMemberProps) {
     : latest ? <OrderCard order={latest} view={view} />
     : <section aria-labelledby="member-order-heading" className="member-order member-first">
         <div className="member-order-head"><h2 id="member-order-heading"><Sparkles className="size-4" aria-hidden="true" />Start here</h2>{welcome}</div>
-        <p className="member-first-title">No orders on this account yet.</p>
+        <p className="member-first-title">{view.otherOrders === 'none' ? 'No orders on this account yet.' : 'No Data orders on this account yet.'}</p>
         <p className="member-order-next">{purchasesOpen ? 'Choose a network to see its bundles. After you pay, you can follow the order right here.' : 'Choose a network to see its bundles and current prices. New payments are temporarily unavailable.'}</p>
         <div className="member-network-picks">{NETWORKS.map(n => <button key={n.id} onClick={() => actions.data(n.id)} style={{ '--network': n.color } as React.CSSProperties}><span aria-hidden="true" />{n.label}<span className="sr-only"> data bundles</span></button>)}</div>
       </section>;
@@ -179,7 +184,7 @@ export function DataOnlyMemberView(view: DataOnlyMemberProps) {
             : recent.length ? <ul>{recent.map(o => <li key={o.public_reference}><button onClick={() => view.track(o)}><span className="min-w-0"><span className="member-recent-title">{orderTitle(o)}</span><span className="member-recent-ref">{o.public_reference}</span></span><span className="member-recent-end"><span className="tabular-nums">{formatGhs(o.amount)}</span><span className={`member-recent-status is-${memberOrderTone(o)}`}>{memberOrderLabel(o)}</span></span></button></li>)}</ul>
             : <p className="member-muted">You’re all caught up. Other recent orders will appear here.</p>}
         </section>
-        <section aria-labelledby="member-help" className="member-help"><h2 id="member-help">Need a hand?</h2><p>For a question about an order, message support with its reference. We will never ask for your MoMo PIN.</p>
+        <section aria-labelledby="member-help" className="member-help"><h2 id="member-help">Need a hand?</h2>{view.otherOrders === 'open' && <p className="member-order-next">Another order on your account is still being processed or needs a look. <button className="member-inline-link" onClick={actions.orders}>Follow it in My Orders</button>.</p>}<p>For a question about an order, message support with its reference. We will never ask for your MoMo PIN.</p>
           <div className="member-help-actions"><a className="member-text-link" href={BUSINESS_CONFIG.contact.supportWhatsAppUrl} target="_blank" rel="noopener noreferrer"><MessageCircle className="size-4" aria-hidden="true" />WhatsApp support</a><a className="member-text-link" href={BUSINESS_CONFIG.contact.smsLink}><MessageSquareText className="size-4" aria-hidden="true" />SMS {BUSINESS_CONFIG.contact.supportSmsDisplay}</a></div>
         </section>
       </div>
