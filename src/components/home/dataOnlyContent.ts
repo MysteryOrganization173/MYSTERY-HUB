@@ -16,7 +16,7 @@ const ALL = HELP_CATEGORIES.flatMap(category => category.questions);
 const PAUSED_FAQ: HelpFaq = {
   id: 'payments-paused',
   question: 'Can I buy a bundle right now?',
-  answer: 'New payments are temporarily unavailable. You can still browse bundles and their current prices, follow an existing order with its reference and contact support about a previous purchase. Nothing is charged while payments are paused.',
+  answer: 'New payments are temporarily unavailable. You can still browse bundles and their current prices, follow an existing order with its reference and contact support. Checkout does not take a payment while payments are paused.',
 };
 export function dataOnlyFaqs(purchasesOpen: boolean): HelpFaq[] {
   const faqs = FAQ_IDS.map(id => ALL.find(question => question.id === id)).filter((faq): faq is HelpFaq => Boolean(faq));
@@ -32,7 +32,7 @@ export function dataOnlySteps(purchasesOpen: boolean): { icon: StepIcon; title: 
     { icon: 'track', title: 'Track your order', desc: 'Follow it from confirmed payment to delivery. Timing depends on the network.' },
   ] : [
     { icon: 'browse', title: 'Browse bundles and prices', desc: 'Every network, size and current price, straight from our catalogue.' },
-    { icon: 'pause', title: 'New payments are paused', desc: 'Checkout will not start a payment until payments are restored. Nothing is charged.' },
+    { icon: 'pause', title: 'New payments are paused', desc: 'Checkout will not start a payment until payments are restored.' },
     { icon: 'track', title: 'Follow an existing order', desc: 'Use your order reference to see its status, or contact support with it.' },
   ];
 }
