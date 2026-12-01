@@ -623,6 +623,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 };
 
+/** The signed-in customer, or null; unlike useApp it also works outside the provider (shared rows rendered on their own). */
+export const useSignedInUser = () => useContext(AppContext)?.user ?? null;
+
 export const useApp = () => {
   const context = useContext(AppContext);
   if (!context) {

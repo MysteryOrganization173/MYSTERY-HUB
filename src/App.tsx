@@ -4,7 +4,7 @@
  */
 
 import { useOperatingMode } from './context/OperatingMode';
-import { DataOnlyNavigation, DataOnlyFooter } from './components/common/DataOnlyNavigation';
+import { DataOnlyNavigation, DataOnlyFooter, DataOnlyMobileNav } from './components/common/DataOnlyNavigation';
 import { dataPublicPage, paymentPausedMessage } from '../shared/operatingMode';
 import React, { useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
@@ -28,7 +28,7 @@ import { NotificationsEntryHost } from './components/pwa/NotificationsEntry';
 import { NotificationCenterHost } from './components/notifications/NotificationCenter';
 import {GrowthTracker} from './components/common/GrowthTracker';
 import { SeasonProvider, seasonShellAttributes, useSeason } from './seasonal/SeasonProvider';
-import { SeasonalFooter, SeasonalShellLayer } from './seasonal/Seasonal';
+import { SeasonalDataOnlyFooter, SeasonalFooter, SeasonalShellLayer } from './seasonal/Seasonal';
 
 // Home is the start URL and ships with the app. Every other page downloads when it is first opened (and is
 // warmed during idle time, see utils/lazyPage), so a phone on a slow network starts with far less JavaScript.
@@ -138,7 +138,7 @@ const AppContent: React.FC = () => {
       {/* 3-zone Header Contract */}
       {!dataOnly && <GrowthTracker />}
       <a href="#main-content" className="fixed -top-20 left-4 focus:top-3 z-[120] mh-button">Skip to content</a>
-      {dataOnly ? <DataOnlyNavigation /> : <Navbar />}
+      {dataOnly ? <DataOnlyNavigation page={activePage} /> : <Navbar />}
       {/* 3.6.3: announcements from the Service Control Center, under the header on the pages each one names. */}
       {!dataOnly && <AnnouncementBar page={activePage} />}
       {!newPaystackPayments && (activePage==='data' || activePage==='home') &&
@@ -163,10 +163,10 @@ const AppContent: React.FC = () => {
       </main>
 
       {/* Footer (the season's own footer while a pack applies; the ordinary one otherwise) */}
-      {dataOnly ? <DataOnlyFooter /> : <SeasonalFooter fallback={<Footer />} />}
+      {dataOnly ? <SeasonalDataOnlyFooter page={activePage} fallback={<DataOnlyFooter />} /> : <SeasonalFooter fallback={<Footer />} />}
 
       {/* Mobile Sticky Bottom Nav (<15% viewport height cap) */}
-      {!dataOnly && <MobileNav />}
+      {dataOnly ? <DataOnlyMobileNav page={activePage} /> : <MobileNav />}
 
       {/* Global Interactive Overlays */}
       <CheckoutModal />

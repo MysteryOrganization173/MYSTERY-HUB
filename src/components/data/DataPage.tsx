@@ -766,7 +766,7 @@ export const DataPage: React.FC = () => {
               <div>
                 <h3 className="font-bold text-sm text-white">Still have questions about an order?</h3>
                 <p className="text-xs text-slate-400">
-                  Track your purchase in Orders, or contact our WhatsApp support team. Mystery AI can help with general service questions.
+                  Track your purchase in Orders, or contact our WhatsApp support team.{!dataOnly && ' Mystery AI can help with general service questions.'}
                 </p>
               </div>
             </div>

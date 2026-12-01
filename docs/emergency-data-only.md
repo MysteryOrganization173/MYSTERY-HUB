@@ -13,3 +13,9 @@ The production backend defaults to `DATA_ONLY` with new Paystack initialization 
 1. Once the public scope can expand again, open **Admin → Commercial Pricing → Service Control Center → Public operating mode**. Select **Restore full platform** and enter `FULL_PLATFORM`. The existing Admin audit records the previous and new revisions. Reload existing customer tabs. To suspend again, choose **Switch to Data only** and enter `DATA_ONLY`.
 2. Keep this separate from payment restoration. After Paystack reinstates the merchant and confirms its current scope, an authorized operator may set `PAYSTACK_NEW_CHECKOUT_ENABLED=true` on the Render backend and verify the new deployment. A live credential must already be present. Individual merchant, service, supplier, AFA and reseller restrictions still apply. Remove the setting or set it to `false` to pause new attempts again.
 3. The static-origin sitemap and raw fallback metadata remain conservative. Full-mode routing and browser metadata return when the Admin choice is restored. The backend provides route-specific metadata. Expand static search discovery only once the applicable public scope has been approved.
+
+## Storefront presentation
+
+The Data-only storefront keeps the approved premium and seasonal design (header, phone menu and tab bar, homepages for
+guests and signed-in customers, footer). See `docs/data-only-christmas-restoration.md`. Buying words follow the
+server's payment status; nothing suspended is named, linked or loaded.

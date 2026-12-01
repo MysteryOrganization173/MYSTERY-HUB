@@ -1,3 +1,4 @@
+import { usePurchasesOpen } from '../../hooks/usePurchaseAvailability';
 import React, { useId, useState } from 'react';
 import { PublicInstantBundle } from '../../services/apiClient';
 import { GHANA_NETWORKS } from '../../data/bundles';
@@ -35,6 +36,7 @@ export const InstantBundleCard: React.FC<InstantBundleCardProps> = ({ product, o
   const CategoryIcon = tone.icon;
   const isOutOfStock = product.availability === 'out_of_stock';
   const [tapped, confirmTap] = useTapFeedback();
+  const verb = usePurchasesOpen('instant') ? 'Buy' : 'View';
   const amountId = useId();
   const min = product.minAmountGhc || 1;
   const max = product.maxAmountGhc || 500;
@@ -131,7 +133,7 @@ export const InstantBundleCard: React.FC<InstantBundleCardProps> = ({ product, o
     <button type="button" onClick={buyFixed} disabled={isOutOfStock} data-tapped={tapped}
       aria-label={isOutOfStock
         ? `${info.formattedAmount} ${network.name} ${info.categoryLabel} unavailable`
-        : `Buy ${info.formattedAmount} ${network.name} ${info.categoryLabel} for ${ghs(product.retailPriceGhc)}${fee ? ` plus ${ghs(fee)} checkout fee` : ''}`}
+        : `${verb} ${info.formattedAmount} ${network.name} ${info.categoryLabel} for ${ghs(product.retailPriceGhc)}${fee ? ` plus ${ghs(fee)} checkout fee` : ''}`}
       className={`mh-press mh-ds-instant group w-full text-left rounded-2xl border bg-[#0e141a] p-3.5 sm:p-4 flex items-center gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00c365] disabled:cursor-not-allowed ${
         isOutOfStock ? 'border-slate-800/70 opacity-60' : 'border-slate-800/90 hover:border-[#00c365]/50 hover:bg-[#111922]'}`}>
       <span className="shrink-0"><NetworkBrandBadge network={product.network} size="sm" /></span>
@@ -152,7 +154,7 @@ export const InstantBundleCard: React.FC<InstantBundleCardProps> = ({ product, o
         <span aria-hidden="true" className={`mh-buy min-h-11 px-3.5 rounded-xl border font-bold text-sm flex items-center gap-1 ${isOutOfStock
           ? 'border-slate-700 bg-slate-800 text-slate-500'
           : 'border-[#00c365]/50 bg-[#00c365]/[0.14] text-[#5ae6a0] group-hover:bg-[#00c365] group-hover:border-[#00c365] group-hover:text-[#03160c] group-focus-visible:bg-[#00c365] group-focus-visible:text-[#03160c]'}`}>
-          {isOutOfStock ? 'Unavailable' : <>Buy<ArrowRight className="w-3.5 h-3.5" /></>}
+          {isOutOfStock ? 'Unavailable' : <>{verb}<ArrowRight className="w-3.5 h-3.5" /></>}
         </span>
       </span>
     </button>

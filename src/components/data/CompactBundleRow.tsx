@@ -1,3 +1,4 @@
+import { usePurchasesOpen } from '../../hooks/usePurchaseAvailability';
 import { dataValidityLabel } from '../../utils/dataPurchasePresentation';
 import React from 'react';
 import { DataBundle } from '../../types';
@@ -25,6 +26,8 @@ export const CompactBundleRow: React.FC<CompactBundleRowProps> = ({
   const campaignPrice = welcomePrice ? null : campaignPriceForBundle(bundle);
   const network = GHANA_NETWORKS[bundle.network];
   const [tapped, confirmTap] = useTapFeedback();
+  // While new payments are paused the row still opens checkout's review (the price and the pause), but never says Buy.
+  const verb = usePurchasesOpen() ? 'Buy' : 'View';
   const buy = () => { confirmTap(); onBuy(bundle); };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -44,8 +47,8 @@ export const CompactBundleRow: React.FC<CompactBundleRowProps> = ({
       onClick={buy}
       onKeyDown={handleKeyDown}
       data-tapped={tapped}
-      aria-label={`Buy ${bundle.dataAmount} ${network.name} data${welcomePrice ? '. '+welcomePrice.description : campaignPrice ? '. '+campaignPrice.description : ` for GH₵${bundle.priceGhc.toFixed(2)}`}`}
-      className="mh-press group relative rounded-2xl border border-slate-800/90 hover:border-[#00c365]/50 bg-[#0e141a] hover:bg-[#111922] p-3 sm:p-3.5 flex items-center justify-between gap-2.5 sm:gap-3 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00c365] active:bg-[#131d26]"
+      aria-label={`${verb} ${bundle.dataAmount} ${network.name} data${welcomePrice ? '. '+welcomePrice.description : campaignPrice ? '. '+campaignPrice.description : ` for GH₵${bundle.priceGhc.toFixed(2)}`}`}
+      className="mh-press group relative rounded-2xl border border-slate-800/90 hover:border-[#00c365]/50 bg-[#0e141a] hover:bg-[#111922] p-2.5 min-[390px]:p-3 sm:p-3.5 flex items-center justify-between gap-2.5 sm:gap-3 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00c365] active:bg-[#131d26]"
     >
       {/* Left: Network logo & Data Details */}
       <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
@@ -88,8 +91,8 @@ export const CompactBundleRow: React.FC<CompactBundleRowProps> = ({
           aria-hidden="true"
           className="mh-buy min-h-11 px-2.5 min-[360px]:px-3.5 rounded-xl border border-[#00c365]/50 bg-[#00c365]/[0.14] text-[#5ae6a0] group-hover:bg-[#00c365] group-hover:border-[#00c365] group-hover:text-[#03160c] group-focus-visible:bg-[#00c365] group-focus-visible:text-[#03160c] font-bold text-sm flex items-center justify-center gap-1 shrink-0"
         >
-          <span>Buy</span>
-          <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+          <span>{verb}</span>
+          <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 max-[389px]:hidden" />
         </span>
       </div>
     </div>

@@ -8,7 +8,9 @@ import { GHANA_NETWORKS } from '../../data/bundles';
 import { NetworkId } from '../../types';
 import { CompactBundleRow } from '../data/CompactBundleRow';
 import { getInstantBundlesOnServer } from '../../services/apiClient';
-import { ArrowRight, Wifi, Zap, ReceiptText, ShieldCheck, PackageSearch } from 'lucide-react';
+import { ArrowRight, Wifi, Zap, ReceiptText, ShieldCheck, PackageSearch, LayoutList, PauseCircle } from 'lucide-react';
+import { usePurchasesOpen } from '../../hooks/usePurchaseAvailability';
+import { dataOnlySteps, type StepIcon } from './dataOnlyContent';
 import { useServiceStatus, serviceControl, useOpenNetworkChoice } from '../../hooks/useServiceStatus';
 import { ServiceInlineNotice } from '../service/ServiceUpdate';
 
@@ -19,12 +21,9 @@ const NETWORKS: { id: NetworkId; label: string }[] = [
 ];
 const NETWORK_IDS = NETWORKS.map((n) => n.id);
 
-// What happens after Buy; timing depends on the network, so no delivery promises.
-const STEPS = [
-  { icon: ReceiptText, title: 'Check the total and number', desc: 'Checkout shows the bundle price, any fee and the recipient before you pay.' },
-  { icon: ShieldCheck, title: 'Pay with MoMo through Paystack', desc: 'Payments are handled by Paystack. Never share your MoMo PIN with anyone, including support.' },
-  { icon: PackageSearch, title: 'Track your order', desc: 'Follow it from confirmed payment to delivery. Timing depends on the network.' },
-];
+// What happens after Buy; timing depends on the network, so no delivery promises. While new payments are paused the
+// same panel says so and describes browsing and tracking instead (dataOnlyContent.ts).
+const STEP_ICONS: Record<StepIcon, typeof ReceiptText> = { receipt: ReceiptText, shield: ShieldCheck, track: PackageSearch, browse: LayoutList, pause: PauseCircle };
 
 export const HomeFeaturedData: React.FC = () => {
   const DATA_BUNDLES=useDirectCatalog();
@@ -40,6 +39,8 @@ export const HomeFeaturedData: React.FC = () => {
   const [selectedNetwork, setSelectedNetwork] = useOpenNetworkChoice<NetworkId>('data', NETWORK_IDS, serviceStatus);
   const incident = serviceControl('data', selectedNetwork, serviceStatus);
   const [instantAvailable, setInstantAvailable] = useState(false);
+  const purchasesOpen = usePurchasesOpen();
+  const steps = dataOnlySteps(purchasesOpen).map(step => ({ ...step, icon: STEP_ICONS[step.icon] }));
 
   useEffect(() => {
     let mounted = true;
@@ -69,7 +70,7 @@ export const HomeFeaturedData: React.FC = () => {
           <div>
             <p className="home-eyebrow"><Wifi className="w-3.5 h-3.5" />Data Bundles</p>
             <h2 id="popular-data-heading">Popular data bundles</h2>
-            <p>Pick a bundle. You confirm the recipient number and total before you pay.</p>
+            <p>{purchasesOpen ? 'Pick a bundle. You confirm the recipient number and total before you pay.' : 'Browse current bundles and prices. New payments are temporarily unavailable.'}</p>
           </div>
           {/* 3.7 closeout: the year-round Welcome Offer. For a signed-out visitor (the server's guest state whenever the
               offer is on) its room is kept from the first paint until the server answers, so the card fills it without
@@ -125,9 +126,9 @@ export const HomeFeaturedData: React.FC = () => {
           </div>
 
           <aside className="home-buy-steps" aria-labelledby="buy-steps-heading">
-            <h3 id="buy-steps-heading">How buying works</h3>
+            <h3 id="buy-steps-heading">{purchasesOpen ? 'How buying works' : 'How it works right now'}</h3>
             <ol>
-              {STEPS.map(({ icon: Icon, title, desc }, index) => (
+              {steps.map(({ icon: Icon, title, desc }, index) => (
                 <li key={title}>
                   <span className="home-step-index" aria-hidden="true">{index + 1}</span>
                   <div><strong><Icon className="w-4 h-4" aria-hidden="true" />{title}</strong><p>{desc}</p></div>

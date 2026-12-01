@@ -1,0 +1,11 @@
+/* The Data-only signed-in Christmas homepage (emergency operating mode): only what it adds to the approved .xm- design. */
+
+/* Help is the only card below the dashboard here, so it takes the full row: words beside the contacts on wider screens. */
+.xd-member-lower { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 768px) {
+  .xd-member-lower { grid-template-columns: minmax(0, 1fr); }
+  .xd-member-lower .xm-help { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 24px; padding: 18px 22px; }
+}
+
+/* An open order of another kind, from before the Data-only mode: a pointer to My Orders, where it keeps its receipt. */
+.xd-member-other { color: #f3e5c4; }

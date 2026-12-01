@@ -1,3 +1,4 @@
+import { usePurchasesOpen } from '../../hooks/usePurchaseAvailability';
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
 import type { DataBundle } from '../../types';
@@ -38,6 +39,8 @@ export const DataBundleTile: React.FC<DataBundleTileProps> = ({ bundle, onBuy, d
   const campaignPrice = welcomePrice ? null : campaignPriceForBundle(bundle);
   const network = GHANA_NETWORKS[bundle.network];
   const [tapped, confirmTap] = useTapFeedback();
+  // While new payments are paused the tile still opens checkout's review (the price and the pause), but never says Buy.
+  const verb = usePurchasesOpen() ? 'Buy' : 'View';
   const buy = () => { confirmTap(); onBuy(bundle); };
   const [size, unit] = splitDataAmount(bundle.dataAmount);
   const validity = dataValidityLabel(bundle.validity);
@@ -62,7 +65,7 @@ export const DataBundleTile: React.FC<DataBundleTileProps> = ({ bundle, onBuy, d
       data-offer={welcomePrice ? 'welcome' : campaignPrice ? 'campaign' : undefined}
       data-flag={flag ? (bundle.isBestValue ? 'value' : 'popular') : undefined}
       style={{ '--net': TILE_NETWORK_COLOR[bundle.network], '--i': Math.min(index, 11) } as React.CSSProperties}
-      aria-label={`Buy ${bundle.dataAmount} ${network.name} data${welcomePrice ? '. ' + welcomePrice.description : campaignPrice ? '. ' + campaignPrice.description : ` for GH₵${bundle.priceGhc.toFixed(2)}`}`}
+      aria-label={`${verb} ${bundle.dataAmount} ${network.name} data${welcomePrice ? '. ' + welcomePrice.description : campaignPrice ? '. ' + campaignPrice.description : ` for GH₵${bundle.priceGhc.toFixed(2)}`}`}
       className="mh-ds-tile group"
     >
       <span className="mh-ds-tile-band" aria-hidden="true" />
@@ -92,7 +95,7 @@ export const DataBundleTile: React.FC<DataBundleTileProps> = ({ bundle, onBuy, d
           </> : <Money ghc={bundle.priceGhc} text="text-[1.05rem] min-[360px]:text-[1.2rem] sm:text-[1.3rem]" />}
         </span>
         <span aria-hidden="true" className="mh-buy mh-ds-tile-buy">
-          <span className="mh-ds-tile-buy-word">Buy</span>
+          <span className="mh-ds-tile-buy-word">{verb}</span>
           <ArrowRight className="w-4 h-4 shrink-0" />
         </span>
       </span>
