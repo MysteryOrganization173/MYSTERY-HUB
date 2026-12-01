@@ -4,7 +4,7 @@ import type { PaystackVerifyResult } from './paystackService.js';
 /** Shared validation for server verification, signed webhooks and reconciliation. */
 export function validateOrderPayment(
   order: OrderRecord,
-  payment: Pick<PaystackVerifyResult, 'isVerified' | 'status' | 'amountPesewas' | 'currency' | 'reference' | 'isSimulated' | 'metadata'>
+  payment: Pick<PaystackVerifyResult, 'isVerified' | 'status' | 'amountPesewas' | 'currency' | 'reference' | 'isSimulated' | 'isTestMode' | 'metadata'>
 ): string | null {
   if (order.payment_provider === 'wallet') return 'wallet_payment_not_external';
   if (order.payment_provider !== 'paystack') return 'order_payment_not_provider_verified';
@@ -19,6 +19,11 @@ export function validateOrderPayment(
   if (!devSimulation && (!Number.isSafeInteger(payment.amountPesewas)
     || payment.amountPesewas <= 0 || payment.amountPesewas !== order.amount)) {
     return 'payment_amount_mismatch';
+  }
+  if (order.service_type==='afa' && order.commercial_context?.afaCostConfirmed) {
+    const metadata=payment.metadata;
+    if (payment.isSimulated || payment.isTestMode || metadata?.service_type!=='afa' || metadata.product_id!=='afa-registration' ||
+        metadata.public_reference!==order.public_reference || metadata.purpose!==undefined) return 'afa_payment_identity_mismatch';
   }
   if(order.store_context) {
     const metadata=payment.metadata;

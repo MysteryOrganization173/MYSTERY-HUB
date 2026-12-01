@@ -1,3 +1,4 @@
+import {validateOrderPayment} from '../../services/paymentValidation.js';
 import { paymentOrder } from './paymentFixtures.js';
 import assert from 'node:assert/strict';
 import {test,before,after,beforeEach,afterEach} from 'node:test';
@@ -49,7 +50,7 @@ beforeEach(async()=>{
  process.env.PAYSTACK_SECRET_KEY='sk_live_fixture';process.env.SUCCESS_BIZ_HUB_API_KEY=`fixture_${randomUUID()}`;process.env.SUCCESS_BIZ_HUB_FULFILLMENT_ENABLED='true';
  OrdersStore.clearDevStore();AfaStore.clearTestStore();AuthStore._clearDevStore();AdminAuditStore._clearDevStore();FinanceStore._reset();posts=0;inits=[];available=true;paid=1999;
  globalThis.fetch=async()=>{throw new Error('Unexpected external request: test blocked it');};
- AfaService.provider={client:{isConfigured:()=>true,isFulfillmentEnabled:()=>true},checkAfaAvailable:async()=>available?{available:true,status:'available'}:{available:false,status:'unavailable'},placeAfaRegistration:async()=>{posts++;return reply();},getAfaStatus:async()=>reply()} as unknown as SuccessBizHubProvider;
+ AfaService.provider={client:{isConfigured:()=>true,isFulfillmentEnabled:()=>true},getBalance:async()=>({currency:'GHS',balancePesewas:100_000}),checkAfaAvailable:async()=>available?{available:true,status:'available'}:{available:false,status:'unavailable'},placeAfaRegistration:async()=>{posts++;return reply();},getAfaStatus:async()=>reply()} as unknown as SuccessBizHubProvider;
  PaystackServerService.initializeTransaction=async p=>{inits.push(p);return {success:true,reference:p.reference,authorizationUrl:'https://checkout.paystack.com/fixture'};};
  PaystackServerService.verifyTransaction=async reference=>({reference,isVerified:true,status:'success',amountPesewas:paid,currency:'GHS'});
  for(const [id,role,phone] of [['customer','customer',null],['data-buyer','customer','+233241112222'],['admin','admin',null]] as const){await AuthStore.createUser({id,name:id,email:`${id}@example.com`,phone,passwordHash:'fixture-only',role});await AuthStore.createSession(id,`${id}-token`);}
@@ -141,12 +142,12 @@ test('"Up to 33%" only while the AFA December price applies and AFA can be bough
  await store({...AFA_PRICING_DEFAULT,cost:confirmedCost()});assert.deepEqual(await C.withAfaHeadline(await C.catalog()),plain,'confirmed cost alone is not an offer');
  await FinanceStore.transaction('admin',tx=>tx.saveConfig('direct-campaign',{...DIRECT_CAMPAIGN_DEFAULT,enabled:true,version:'data-on'}));
  assert.equal((await C.withAfaHeadline(await C.catalog())).campaign!.maxSavingPercent,14,'data only: 14%');
- await activeConfig();assert.equal((await C.withAfaHeadline(await C.catalog())).campaign!.maxSavingPercent,33,'AFA purchasable: 33%');
+ process.env.AFA_PAYSTACK_CHECKOUT_ENABLED='true';await activeConfig();assert.equal((await C.withAfaHeadline(await C.catalog())).campaign!.maxSavingPercent,33,'AFA purchasable: 33%');
  assert.equal(savingPercent(2999,1999),33,'33.34% shown as 33, never rounded up');
  available=false;assert.equal((await C.withAfaHeadline(await C.catalog())).campaign!.maxSavingPercent,14,'AFA unavailable: back to 14%');
  available=true;await FinanceStore.transaction('admin',tx=>tx.saveConfig('direct-campaign',{...DIRECT_CAMPAIGN_DEFAULT,enabled:false,version:'data-off'}));
  const afaOnly=(await C.withAfaHeadline(await C.catalog())).campaign!;assert.equal(afaOnly.maxSavingPercent,33);assert.equal(afaOnly.title,'December Specials');
- const json=await (await request('/commercial/products','GET',undefined,'')).json();assert.equal(json.campaign,undefined,'an AFA-only promotion cannot advertise a purchase on the public catalogue');
+ const json=await (await request('/commercial/products','GET',undefined,'')).json();assert.equal(json.campaign?.maxSavingPercent,33,'the gate plus verified AFA availability permits the public headline');
 });
 
 // ───────── Admin ─────────
@@ -187,18 +188,18 @@ test('stored AFA settings fail closed when malformed',()=>{
   const c=normalizeAfaPricing(stored);assert.ok(c.enabled===false||c.startDate===null||c.campaignMinor===0||c.cost===null,JSON.stringify(stored));
  }
 });
-test('page: exact fee review from the server quote, savings only when genuine, reviewed values sent on both payment paths',()=>{
+test('page: exact fee review from the server quote, savings only when genuine, reviewed values sent through the dedicated Paystack path',()=>{
  const page=readFileSync('src/components/services/AfaRegistrationPage.tsx','utf8');
  assert.match(page,/getAfaQuote\(\)/);assert.doesNotMatch(page,/getAfaConfig\(\)/);
  assert.match(page,/const promo = config\?\.campaign && config\.standardMinor != null && config\.totalMinor != null && config\.standardMinor > config\.totalMinor \? config : null;/);
- assert.match(page,/walletCheckout\(sessionToken,'afa\/payments\/initialize',\{\.\.\.payload,consent:true,customerEmail:formData\.customerEmail,\.\.\.\(accepted\|\|\{\}\)/);
+ assert.doesNotMatch(page,/walletCheckout|WalletPaymentChoice/);
  assert.match(page,/initializeAfaPayment\(payload, formData\.consent, formData\.customerEmail, sessionToken, accepted\)/);
  assert.match(page,/review\.code === 'AFA_REVIEW_REQUIRED'/);assert.match(page,/Nothing was charged/);
  assert.match(page,/A one-time registration fee\. MTN AFA call and data packages are bought separately from MTN afterwards\. Data welcome benefits do not apply to AFA\./);
  assert.match(page,/<del aria-label=\{`Regular price/);
 });
 test('untouched: encryption, supplier payload handling and status reconciliation are not edited by this change',()=>{
- const route=readFileSync('server/routes/afaApi.ts','utf8');assert.match(route,/AfaStore\.create\(order, payload\)/);assert.match(route,/metadata:\{public_reference:publicRef,service_type:'afa',product_id:'afa-registration'\}/);
+ const route=readFileSync('server/routes/afaApi.ts','utf8');assert.match(route,/AfaStore\.create\(order, payload\)/);assert.match(route,/initializeAfaTransaction\(reference,req.user!/);
  const service=readFileSync('server/services/afaService.ts','utf8');assert.doesNotMatch(service,/afa-pricing|campaign/i,'supplier submission and status code read no promotion');
 });
 test('deploy order: a new page against an API without /quote falls back to /config at the standard price, with no revision sent',async()=>{
@@ -207,4 +208,69 @@ test('deploy order: a new page against an API without /quote falls back to /conf
  const q=await getAfaQuote();assert.deepEqual([q.available,q.standardMinor,q.totalMinor,q.pricingRevision,'campaign' in q],[true,2999,2999,null,false]);
  // The page then sends no expected fields (accepted is undefined without a revision), which every API accepts at the standard price.
  assert.match(readFileSync('src/components/services/AfaRegistrationPage.tsx','utf8'),/const accepted = config\?\.totalMinor != null && config\.pricingRevision \? \{/);
+});
+
+test('dedicated AFA route sends one server-priced Paystack request and retains encrypted identity on uncertainty',async()=>{
+ process.env.AFA_PAYSTACK_CHECKOUT_ENABLED='true';
+ await activeConfig();
+ const q=await (await request('/afa/quote','GET',undefined,'')).json();
+ assert.deepEqual([q.available,q.totalMinor,q.standardMinor,q.welcomeApplies],[true,1999,2999,false]);
+ let calls=0;
+ globalThis.fetch=async(url,init)=>{
+   assert.equal(String(url),'https://api.paystack.co/transaction/initialize');
+   const sent=JSON.parse(String(init?.body));
+   assert.equal(sent.amount,1999);assert.match(sent.reference,/^MH_afa_/);
+   assert.deepEqual(Object.keys(sent.metadata).sort(),['product_id','public_reference','service_type']);
+   assert.equal(sent.metadata.service_type,'afa');assert.ok(!String(init?.body).includes(payload.idNumber));
+   calls++;return new Response('{}',{status:504});
+ };
+ const body={expectedTotalMinor:q.totalMinor,pricingRevision:q.pricingRevision};
+ assert.equal((await pay({...body,expectedTotalMinor:2999})).status,409);
+ assert.equal((await pay({...body,paymentMethod:'wallet'})).status,503);
+ assert.equal((await pay(body)).status,503);
+ const saved=OrdersStore.adminDevOrders()[0];
+ assert.equal(saved.amount,1999);assert.equal(saved.status,'pending_payment');
+ const exact={isVerified:true,status:'success' as const,reference:saved.payment_reference,currency:'GHS',amountPesewas:1999,
+   metadata:{service_type:'afa',product_id:'afa-registration',public_reference:saved.public_reference}};
+ assert.equal(validateOrderPayment(saved,exact),null);
+ assert.equal(validateOrderPayment(saved,{...exact,metadata:{...exact.metadata,service_type:'data'}}),'afa_payment_identity_mismatch');
+ assert.equal(validateOrderPayment(saved,{...exact,metadata:undefined}),'afa_payment_identity_mismatch');
+ assert.ok((await AfaStore.find(saved.id))?.encrypted_payload);
+ assert.equal((await OrdersStore.cancelOrder(saved.id)).cancelled,false);
+ assert.equal((await OrdersStore.expireOrder(saved.id)).expired,false);
+ assert.equal((await pay(body)).status,409);
+ assert.equal((await PaystackServerService.initializeAfaTransaction(saved.payment_reference,'customer','https://fixture.example/afa')).success,false);
+ assert.equal(calls,1);
+ process.env.SUPPLIER_FUNDING_ADMISSION_ENABLED='true';
+ assert.equal((await C.afaCheckoutQuote()).available,false,'funding enforcement excludes the unqualified AFA spend path');
+});
+
+test('AFA dedicated checkout blocks stale/missing cost, low float and test mode before payment or storage',async()=>{
+ process.env.AFA_PAYSTACK_CHECKOUT_ENABLED='true';
+ assert.equal((await C.afaCheckoutQuote()).available,false);
+ await activeConfig({cost:confirmedCost(1200,'2026-10-01T00:00:00Z')});
+ assert.equal((await C.afaCheckoutQuote()).available,false);
+ await activeConfig();
+ AfaService.provider.getBalance=async()=>({currency:'GHS',balancePesewas:1499,balanceGhc:14.99,providerName:'fixture'});
+ assert.equal((await C.afaCheckoutQuote()).available,false);
+ process.env.PAYSTACK_SECRET_KEY='sk_test_fixture';
+ assert.equal((await C.afaCheckoutQuote()).available,false);
+ assert.equal((await pay()).status,503);assert.equal(OrdersStore.adminDevOrders().length,0);
+});
+
+test('pre-claim failure expires only the unsent AFA order and releases the encrypted registration safely',async()=>{
+ process.env.AFA_PAYSTACK_CHECKOUT_ENABLED='true';await activeConfig();
+ const q=await C.afaCheckoutQuote(),body={expectedTotalMinor:q.totalMinor,pricingRevision:q.pricingRevision};
+ const initial=PaystackServerService.initializeAfaTransaction;
+ PaystackServerService.initializeAfaTransaction=async()=>{throw Error('Synthetic pre-claim outage');};
+ try {
+  assert.equal((await pay(body)).status,503);
+  const unstarted=OrdersStore.adminDevOrders()[0];
+  assert.equal(unstarted.status,'expired');
+  assert.equal((await AfaStore.find(unstarted.id))?.encrypted_payload,null);
+ } finally {PaystackServerService.initializeAfaTransaction=initial;}
+ let called=0;
+ globalThis.fetch=async()=>{called++;return new Response('{}',{status:503});};
+ assert.equal((await pay(body)).status,503);
+ assert.equal(called,1,'the same recipient can create a genuinely new attempt');
 });

@@ -45,6 +45,19 @@ export function isSharedMerchantOrder(order: OrderRecord): boolean {
 }
 
 
+/** AFA uses a dedicated initializer. Its approval never changes the generic merchant allowlist. */
+export function afaPaystackEnabled(): boolean {
+  return process.env.AFA_PAYSTACK_CHECKOUT_ENABLED === 'true' &&
+    process.env.PAYSTACK_SECRET_KEY?.trim().startsWith('sk_live_') === true && !supplierFundingEnabled();
+}
+
+export function isAfaPaystackOrder(order:OrderRecord):boolean {
+  return order.service_type==='afa' && order.product_id==='afa-registration' && order.network==='mtn' &&
+    order.supplier_provider==='success_biz_hub' && order.payment_provider==='paystack' && !!order.user_id &&
+    order.store_context==null && order.marketplace_context==null &&
+    /^MH_afa_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(order.payment_reference);
+}
+
 /** This approval switch is independent of the main shared-merchant service allowlist. */
 export function managedDataStoreCheckoutEnabled(): boolean {
   return process.env.MANAGED_DATA_STOREFRONT_CHECKOUT_ENABLED === 'true' &&

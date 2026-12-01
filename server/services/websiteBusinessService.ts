@@ -1,3 +1,4 @@
+import {AuthStore} from '../db/authStore.js';
 import { SupplierFundingStore } from '../db/supplierFundingStore.js';
 import { PAYMENT_UNAVAILABLE } from '../../shared/paymentAvailability.js';
 import { isManagedDataStoreOrder, managedDataStoreCheckoutEnabled, managedStoreIntentMatches } from './paymentScope.js';
@@ -107,7 +108,9 @@ export class WebsiteBusinessService {
       if(!userId&&!eligible)return [];
       return [{id:product.id,network:product.network,networkName:product.networkName,dataAmount:product.dataAmount,validity:product.validity,description:product.description,retailMinor:price?.retailMinor||0,enabled:price?.enabled||false,...(userId?{wholesaleMinor:cost?.wholesaleMinor??null,minimumMinor:floor,recommendedMinor:Math.max(floor??0,commercial?.products?.[product.id]?.recommendedMinor??commercial?.products?.[product.id]?.retailMinor??product.amountPesewas),estimatedMinor:eligible?price.retailMinor-cost.wholesaleMinor-storeReserve(price.retailMinor,policy):null,eligible,configured:!!cost?.enabled}: {})}];
     });
-    return {managed:true,version:prices.version,products,checkoutAvailable:policy.enabled&&this.checkoutEnabled()&&(!!userId||products.length>0),...(userId?{policy}:{})};
+    const checkoutAvailable=policy.enabled && this.checkoutEnabled() && (products.length>0) &&
+      (await AuthStore.findUserById(site.user_id))?.status==='active';
+    return {managed:true,version:prices.version,products,checkoutAvailable,...(userId?{policy}:{})};
   }
   static async savePrices(siteId:string,userId:string,input:Record<string,unknown>) {
     exact(input,['expectedVersion','products']);
@@ -202,6 +205,9 @@ export class WebsiteBusinessService {
       const site=await WebsiteStore.findPublishedSiteById(siteId,tx.client);
       if(!site||site.user_id!==initialSite.user_id||site.template_id!=='tmpl-data-reseller'||
         (await ServiceControlService.blockedNetworks('data',tx)).has(product.network))return block('SERVICE_TEMPORARILY_UNAVAILABLE');
+      const ownerActive=tx.client ? (await tx.client.query("SELECT 1 FROM users WHERE id=$1 AND status='active' FOR SHARE",[site.user_id])).rowCount===1 :
+        (await AuthStore.findUserById(site.user_id))?.status==='active';
+      if (!ownerActive) return block('SERVICE_TEMPORARILY_UNAVAILABLE');
       const policy=await currentPolicy(tx),costs=await wholesale(tx),prices=await priceConfig(siteId,tx),cost=costs[product.id],price=prices.products[product.id];
       if(!policy.enabled||!cost?.enabled||!price?.enabled||cost.wholesaleMinor<Number(preflight.supplierCostMinor)||
         price.retailMinor<minimumStorePrice(cost.wholesaleMinor,policy))return block('PACKAGE_UNAVAILABLE');

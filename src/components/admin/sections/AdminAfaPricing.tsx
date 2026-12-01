@@ -28,7 +28,7 @@ export function AdminAfaPricing({afa,busy,submit}:{afa:any;busy:boolean;submit:(
    <dt className="text-slate-400">December price</dt><dd className="tabular-nums">{cash(c.campaignMinor)}{afa.discountPercent!==null?` (${afa.discountPercent}% off)`:''}</dd>
    <dt className="text-slate-400">Customer pays now</dt><dd className="tabular-nums">{cash(customerPays)}</dd>
    <dt className="text-slate-400">Dates (Accra)</dt><dd>{c.startDate||'not set'} to {c.endDate||'not set'}{afa.endsAt?` · normal price from ${afa.endsAt.slice(0,10)}`:''}</dd>
-   <dt className="text-slate-400">Supplier availability</dt><dd>{afa.available?'Available':`Unavailable (${String(afa.supplierStatus).replaceAll('_',' ')})`}</dd>
+   <dt className="text-slate-400">Online checkout</dt><dd>{afa.available?'Available':`Unavailable (${String(afa.checkoutStatus??afa.supplierStatus).replaceAll('_',' ')})`}</dd>
    <dt className="text-slate-400">Supplier cost</dt><dd>{c.cost?`${cash(c.cost.costMinor)} · confirmed ${c.cost.confirmedAt.slice(0,10)} by Admin ${c.cost.actorId} (${afa.costAgeDays} days ago)`:`Not confirmed. Historical ${cash(afa.approved.historicalCostMinor)} is a reference only.`}</dd>
    {c.cost&&<><dt className="text-slate-400">Cost evidence</dt><dd className="break-words">{c.cost.evidence}</dd></>}
    <dt className="text-slate-400">December contribution (est.)</dt><dd className="tabular-nums">{cash(afa.promotionContributionMinor)}</dd>

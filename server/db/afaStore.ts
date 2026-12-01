@@ -17,6 +17,7 @@ const memory = new Map<string, AfaRecord>();
 const locks = new Map<string, Promise<void>>();
 export class AfaDuplicateError extends Error { constructor() { super('This number already has an active or completed AFA registration through Mystery Hub. Contact support if you need help.'); } }
 export class AfaStore {
+  static paymentInitializationKey(orderId:string) { return `afa-init:${orderId}`; }
   static clearTestStore() { if (process.env.NODE_ENV !== 'test') throw new Error('Test only'); memory.clear(); locks.clear(); }
   static async create(order: OrderRecord, payload: AfaPayload, transactionClient?: import('pg').PoolClient): Promise<void> {
     const record: AfaRecord = { id: randomUUID(), order_id: order.id, phone: order.recipient_phone,
@@ -60,6 +61,14 @@ export class AfaStore {
   static async find(orderId: string): Promise<AfaRecord | null> {
     const pool = getPool();
     return pool ? (await pool.query('SELECT * FROM afa_registrations WHERE order_id=$1', [orderId])).rows[0] || null : memory.get(orderId) || null;
+  }
+  static async hasPendingRegistration(orderId:string,phone:string,client?:import('pg').PoolClient) {
+    if (client) return Boolean((await client.query(`SELECT 1 FROM afa_registrations WHERE order_id=$1 AND phone=$2
+      AND purchase_blocked AND encrypted_payload IS NOT NULL AND submission_attempted_at IS NULL AND supplier_public_id IS NULL`,
+      [orderId,phone])).rowCount);
+    const registration=memory.get(orderId);
+    return !!registration && registration.phone===phone && registration.purchase_blocked && !!registration.encrypted_payload &&
+      !registration.submission_attempted_at && !registration.supplier_public_id;
   }
   static async operationalDetails(orderId: string) {
     const record = await this.find(orderId);

@@ -44,7 +44,8 @@ test('identity fields stay out of autofill, storage and URLs; only the POST body
 
 test('payment starts only from a valid submit and the button locks while it starts', () => {
   assert.match(page, /disabled=\{isSubmitting \|\| isPriceLoading \|\| !priceAvailable\}/);
-  assert.match(page, /requestKey.current \|\|= crypto.randomUUID\(\)/);
+  assert.match(page, /initializeAfaPayment\(payload, formData.consent, formData.customerEmail, sessionToken, accepted\)/);
+  assert.doesNotMatch(page, /walletCheckout|WalletPaymentChoice/);
   assert.match(page, /url.hostname !== 'checkout.paystack.com'/);
   assert.match(page, /Registration starts only after the payment is confirmed/);
 });

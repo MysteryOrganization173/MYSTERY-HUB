@@ -74,11 +74,10 @@ test('guests sign in before typing; the start button never skips the existing bo
   assert.match(afa, /if \(user.mustChangePassword\) \{ openAccount\(\); return; \}/);
 });
 
-test('the pay button says where the tap goes and payment code paths are unchanged', () => {
-  assert.match(afa, /`Pay \$\{feeText\} from Mystery Wallet`/);
+test('AFA pay button and submission use only Paystack', () => {
+  assert.doesNotMatch(afa, /walletCheckout|WalletPaymentChoice|Pay .* from Mystery Wallet/);
   assert.match(afa, /`Continue to Paystack · \$\{feeText\}`/);
   assert.doesNotMatch(afa, /Activate/);
-  assert.match(afa, /walletCheckout\(sessionToken,'afa\/payments\/initialize'/);
   assert.match(afa, /initializeAfaPayment\(payload, formData.consent, formData.customerEmail, sessionToken, accepted\)/);
   assert.match(afa, /url.hostname !== 'checkout.paystack.com'/);
 });

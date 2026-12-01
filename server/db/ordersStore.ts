@@ -11,6 +11,7 @@ import { WebsiteBusinessService } from '../services/websiteBusinessService.js';
  * for local development environments.
  */
 
+import { FinanceStore } from './financeStore.js';
 import { AfaStore } from './afaStore.js';
 import { FinanceService } from '../services/financeService.js';
 import { getPool, initDatabase } from './connection.js';
@@ -617,6 +618,11 @@ export class OrdersStore {
       return { order: existing, cancelled: false, alreadyPaid: true };
     }
 
+    // Closing the browser cannot establish that an AFA payment failed. Keep its reservation
+    // and encrypted payload until Paystack authoritatively closes the attempt.
+    if (existing.commercial_context?.afaCostConfirmed && failureReason==='customer_closed_checkout')
+      return {order:existing,cancelled:false,alreadyPaid:false};
+
     const nowIso = new Date().toISOString();
     const updated: OrderRecord = {
       ...existing,
@@ -673,6 +679,28 @@ export class OrdersStore {
       ['paid', 'queued', 'submitted', 'processing', 'delivered', 'refund_pending', 'refunded'].includes(existing.status)
     ) {
       return { order: existing, expired: false, alreadyPaid: true };
+    }
+
+    if (existing.service_type==='afa' && existing.commercial_context?.afaCostConfirmed) {
+      if (!existing.user_id) return {order:existing,expired:false,alreadyPaid:false};
+      // The initializer holds the same per-buyer transaction lock while writing its claim.
+      // Either expiry wins while the order is still unsent, or the durable claim preserves it.
+      const closed=await FinanceStore.transaction(existing.user_id,async tx=>{
+        if (await tx.find(AfaStore.paymentInitializationKey(existing.id))) return null;
+        if (tx.client) return (await tx.client.query<OrderRecord>(`UPDATE orders SET status='expired',payment_status='expired',
+          failure_reason=$2,payment_closed_at=clock_timestamp(),updated_at=clock_timestamp()
+          WHERE id=$1 AND user_id=$3 AND service_type='afa' AND status='pending_payment' AND payment_status='pending'
+          AND paid_at IS NULL RETURNING *`,[existing.id,failureReason,tx.userId])).rows[0]??null;
+        const current=await this.findOrder(existing.id);
+        if (current?.status!=='pending_payment' || current.payment_status!=='pending' || current.paid_at) return null;
+        const now=new Date().toISOString();
+        const expired:OrderRecord={...current,status:'expired',payment_status:'expired',failure_reason:failureReason,payment_closed_at:now,updated_at:now};
+        this.restoreResolutionMemory(expired);
+        return expired;
+      });
+      if (closed) await AfaStore.onOrderTerminal(closed);
+      const current=closed??await this.findOrder(ref);
+      return {order:current,expired:!!closed,alreadyPaid:current?.payment_status==='success'};
     }
 
     const nowIso = new Date().toISOString();
@@ -756,7 +784,7 @@ export class OrdersStore {
             AND paid_at IS NULL
             AND supplier_order_id IS NULL
             AND created_at <= $1
-          ORDER BY created_at ASC
+          ORDER BY CASE WHEN commercial_context->>'afaCostConfirmed' = 'true' THEN updated_at ELSE created_at END ASC, id ASC
           LIMIT $2;
         `;
         const res = await pool.query(query, [cutoffIso, limit]);
@@ -775,7 +803,7 @@ export class OrdersStore {
               !o.supplier_order_id &&
               new Date(o.created_at).getTime() <= cutoffTime
           )
-          .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+          .sort((a,b) => Date.parse(a.commercial_context?.afaCostConfirmed ? a.updated_at : a.created_at) - Date.parse(b.commercial_context?.afaCostConfirmed ? b.updated_at : b.created_at))
           .slice(0, limit);
       }
 
@@ -790,6 +818,11 @@ export class OrdersStore {
           if (await SupplierFundingStore.releaseUnstarted(order)) {
             const expired = await this.expireOrder(order.id, 'supplier_funding_initialization_never_started');
             if (expired.expired) expiredCount++;
+            continue;
+          }
+          if (order.service_type==='afa' && order.commercial_context?.afaCostConfirmed &&
+              (await this.expireOrder(order.id,'afa_initialization_never_started')).expired) {
+            expiredCount++;
             continue;
           }
           const txRes = await PaystackServerService.verifyTransaction(order.payment_reference);
@@ -809,17 +842,26 @@ export class OrdersStore {
             );
             verifiedPaidCount++;
           } else if (txRes.status === 'abandoned' || txRes.status === 'failed') {
-            await this.cancelOrder(order.id, 'paystack_abandoned_reconciled');
-            cancelledCount++;
+            if (order.commercial_context?.afaCostConfirmed && (txRes.isSimulated || txRes.isTestMode ||
+                txRes.reference!==order.payment_reference || txRes.amountPesewas!==order.amount || txRes.currency!==order.currency)) {
+              unresolvedCount++;
+              continue;
+            }
+            if ((await this.cancelOrder(order.id,'paystack_abandoned_reconciled')).cancelled) cancelledCount++;
           } else if (txRes.status === 'pending') {
-            await this.expireOrder(order.id, 'stale_pending_payment_expired');
-            expiredCount++;
+            if (order.commercial_context?.afaCostConfirmed) unresolvedCount++;
+            else if ((await this.expireOrder(order.id,'stale_pending_payment_expired')).expired) expiredCount++;
           } else {
             unresolvedCount++;
           }
         } catch (err) {
           console.warn(`[Stale Reconciler] Error reconciling order ${order.public_reference}:`, err);
           unresolvedCount++;
+        } finally {
+          // Rotate still-payable AFA attempts so recovery continues through the rest of the bounded batch.
+          if (pool && order.commercial_context?.afaCostConfirmed) await pool.query(
+            "UPDATE orders SET updated_at=clock_timestamp() WHERE id=$1 AND status='pending_payment' AND payment_status='pending'",[order.id]
+          ).catch(()=>{});
         }
       }
     } finally {

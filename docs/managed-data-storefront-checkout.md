@@ -27,3 +27,25 @@ This is technically a Mystery Hub collection and fulfillment flow with retailer 
 5. On insufficient capital, loss of scope authorization, or operational problems, set the flag false and verify the storefront reports checkout unavailable. Continue tracking and reconciling previously issued payment links through existing workflows.
 
 The code release is dormant. It changes no production environment setting, credential, settlement state or records.
+
+The production inventory on December 1 showed 13 published managed reseller sites with active owners. Ten had seller prices meeting the saved 2% processing-reserve floor. Nine had 26 configured packages and one had 13. The other three had no seller-enabled prices. These are configuration counts. The existing payment gate, current supplier prices, recipient eligibility and funding still govern checkout. The 13 new AirtelTigo sizes from 6 to 100 GB lack wholesale settings. Use the existing versioned wholesale bulk preview after approving the proposed rate and checking fresh SBH costs, then let each reseller set their own retail prices.
+
+### Proposed AirtelTigo wholesale completion
+
+The proposal extends the existing GH₵4.20/GB wholesale rate used for AirtelTigo 3–5 GB. It uses the November 27 SBH sample of GH₵3.90/GB. Confirm current costs and approve the rate before applying. Values below are GHS. The example earnings use the current ordinary direct retail as an illustration. Each seller independently chooses their retail price, and earnings at the minimum price are zero.
+
+| Size | Sample SBH cost | Proposed wholesale | Platform gross spread | Minimum seller price | Example seller earnings |
+|---|---:|---:|---:|---:|---:|
+| 6GB | 23.40 | 25.20 | 1.80 | 25.71 | 1.74 |
+| 7GB | 27.30 | 29.40 | 2.10 | 30.00 | 1.95 |
+| 8GB | 31.20 | 33.60 | 2.40 | 34.29 | 2.16 |
+| 9GB | 35.10 | 37.80 | 2.70 | 38.57 | 2.37 |
+| 10GB | 39.00 | 42.00 | 3.00 | 42.86 | 2.58 |
+| 12GB | 46.80 | 50.40 | 3.60 | 51.43 | 3.00 |
+| 15GB | 58.50 | 63.00 | 4.50 | 64.29 | 3.63 |
+| 20GB | 78.00 | 84.00 | 6.00 | 85.71 | 4.68 |
+| 25GB | 97.50 | 105.00 | 7.50 | 107.14 | 5.73 |
+| 30GB | 117.00 | 126.00 | 9.00 | 128.57 | 6.78 |
+| 40GB | 156.00 | 168.00 | 12.00 | 171.43 | 8.88 |
+| 50GB | 195.00 | 210.00 | 15.00 | 214.29 | 10.98 |
+| 100GB | 390.00 | 420.00 | 30.00 | 428.57 | 21.48 |

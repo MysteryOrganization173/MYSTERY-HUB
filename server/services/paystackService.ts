@@ -7,7 +7,7 @@ import { SupplierFundingStore } from '../db/supplierFundingStore.js';
 
 import crypto from 'node:crypto';
 import { PAYMENT_UNAVAILABLE } from '../../shared/paymentAvailability.js';
-import { isManagedDataStoreOrder, isSharedMerchantOrder, managedDataStoreCheckoutEnabled, managedStoreIntentMatches } from './paymentScope.js';
+import { afaPaystackEnabled, isAfaPaystackOrder, isManagedDataStoreOrder, isSharedMerchantOrder, managedDataStoreCheckoutEnabled, managedStoreIntentMatches } from './paymentScope.js';
 
 export interface PaystackInitializeParams {
   email: string;
@@ -69,6 +69,51 @@ export class PaystackServerService {
     return this.sendInitialization(params);
   }
 
+  /** AFA initiation accepts an owned, exact pending registration once. Credentials and metadata stay server-side. */
+  static async initializeAfaTransaction(reference:string,buyerId:string,callbackUrl:string):Promise<PaystackInitializeResult & {errorCode?:'AFA_REVIEW_REQUIRED'}> {
+    const unavailable = { success:false, reference, definitiveFailure:true, error:PAYMENT_UNAVAILABLE.error };
+    if (!afaPaystackEnabled()) return unavailable;
+    const {OrdersStore}=await import('../db/ordersStore.js');
+    const {FinanceStore}=await import('../db/financeStore.js');
+    const {CommercialService}=await import('./commercialService.js');
+    const {AfaService}=await import('./afaService.js');
+    const {AfaStore}=await import('../db/afaStore.js');
+    const pending = (o:Awaited<ReturnType<typeof OrdersStore.findOrder>>) => o && isAfaPaystackOrder(o) &&
+      o.user_id===buyerId && o.payment_reference===reference && o.status==='pending_payment' &&
+      o.payment_status==='pending' && !o.paid_at && !o.supplier_order_id && o.currency==='GHS' &&
+      o.commercial_context?.afaCostConfirmed===true && o.commercial_context.paidMinor===o.amount &&
+      Number.isSafeInteger(o.amount) && o.amount>0 && !!o.customer_email;
+    const original=await OrdersStore.findOrder(reference);
+    if (!original || !pending(original) || !original.supplier_cost_minor) return unavailable;
+    if (!(await AfaService.publicConfig()).available || !await AfaService.coversCost(original.supplier_cost_minor,true)) return unavailable;
+    const result = await FinanceStore.transaction(buyerId,async tx=>{
+      const key=AfaStore.paymentInitializationKey(original.id);
+      if (await tx.find(key)) return {state:'claimed' as const};
+      const price=await CommercialService.afaPrice(tx), cost=await CommercialService.afaCheckoutCost(tx);
+      const order=tx.client?(await tx.client.query<typeof original>('SELECT * FROM orders WHERE id=$1 FOR UPDATE',[original.id])).rows[0]:
+        await OrdersStore.findOrder(original.id);
+      if (!order || !pending(order) || !await AfaStore.hasPendingRegistration(order.id,order.recipient_phone,tx.client)) return {state:'blocked' as const};
+      if (!price || price.totalMinor!==order.amount || price.pricingRevision!==order.commercial_context!.pricingRevision ||
+          cost!==original.supplier_cost_minor || cost!==order.supplier_cost_minor || cost===null || cost>order.amount)
+        return {state:'changed' as const};
+      const attempt=await tx.create('direct_checkout',key,order.amount,{orderId:order.id,productId:order.product_id,reference},'initializing');
+      return {state:'ready' as const,order,key,attemptId:attempt.id};
+    });
+    if (result.state==='claimed') return {...unavailable,definitiveFailure:false};
+    if (result.state==='changed') return {...unavailable,errorCode:'AFA_REVIEW_REQUIRED'};
+    if (result.state!=='ready') return unavailable;
+    const {order}=result;
+    if (!afaPaystackEnabled()) return unavailable;
+    const payment=await this.sendInitialization({email:order.customer_email!,amountPesewas:order.amount,reference,callbackUrl,
+      metadata:{public_reference:order.public_reference,service_type:'afa',product_id:'afa-registration'}});
+    const ready=payment.success && payment.reference===reference && !!payment.accessCode && !!payment.authorizationUrl;
+    await FinanceStore.transaction(buyerId,async tx=>{
+      const current=await tx.find(result.key);
+      if (current?.id!==result.attemptId || current.state!=='initializing') return;
+      await tx.update(current,ready?'pending':!payment.success&&payment.definitiveFailure?'failed':'initialization_uncertain',current.payload);
+    });
+    return payment.success && !ready ? {...unavailable,definitiveFailure:false} : payment;
+  }
   /** Only the managed checkout service can initialize its newly committed intent on this path. */
   static async initializeManagedDataStoreTransaction(reference: string, key: string): Promise<PaystackInitializeResult> {
     const unavailable = { success: false, reference, definitiveFailure: true, error: PAYMENT_UNAVAILABLE.error };
@@ -84,6 +129,8 @@ export class PaystackServerService {
     const { FinanceStore } = await import('../db/financeStore.js');
     const site = await WebsiteStore.findPublishedSiteById(store.siteId);
     if (site?.template_id !== 'tmpl-data-reseller' || site.user_id !== store.ownerId) return unavailable;
+    const {AuthStore}=await import('../db/authStore.js');
+    if ((await AuthStore.findUserById(store.ownerId))?.status!=='active') return unavailable;
     const intent = await FinanceStore.read(store.ownerId, tx => tx.find(key));
     if (!intent || intent.state !== 'initializing' || !managedStoreIntentMatches(order,intent)) return unavailable;
 

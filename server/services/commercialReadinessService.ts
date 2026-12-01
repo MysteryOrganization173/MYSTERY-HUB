@@ -1,3 +1,4 @@
+import {afaPaystackEnabled} from './paymentScope.js';
 import { createHash } from 'node:crypto';
 import { SuccessBizHubClient } from '../suppliers/successBizHub/client.js';
 import { CommercialService } from './commercialService.js';
@@ -125,6 +126,7 @@ export class CommercialReadinessService {
         const price = parseMinor(process.env.AFA_RETAIL_PRICE_MINOR || '');
         service.pricing = price && price <= 100_000_000 ? `Configured retail: GH₵${(price / 100).toFixed(2)}; supplier cost unverified.` : 'AFA retail price is not configured.';
         if (!enabled(process.env.AFA_SERVICE_ENABLED)) { service.state = 'disabled'; service.blockers.push('AFA commercial flag is disabled.'); }
+        if (!afaPaystackEnabled()) { service.state='disabled'; service.blockers.push('AFA Paystack checkout is not enabled for this merchant and funding mode.'); }
         if (!isAfaEncryptionConfigured() || !price || price > 100_000_000) service.blockers.push('AFA encryption or retail configuration is incomplete.');
       } else {
         service.pricing = 'BECE GH₵23.99 / WASSCE GH₵24.99. Gross spread excludes fees, rewards and other costs.';

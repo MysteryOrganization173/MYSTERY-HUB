@@ -1,9 +1,5 @@
-import { sharedMerchantCheckoutAvailable } from '../../../shared/paymentAvailability';
 import { BUSINESS_CONFIG } from '../../config/business';
-import { WalletPaymentChoice } from '../finance/WalletPaymentChoice';
 import { defaultReceiptEmail } from '../../utils/receiptEmail';
-import { walletCheckout } from '../../services/financeApi';
-import { getStoredReferralCode,getOrGenerateVisitorKey } from '../../utils/referralCapture';
 import React, { useState, useEffect, useId } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -131,7 +127,6 @@ export const AfaRegistrationPage: React.FC = () => {
   const canonicalFields: Record<string, keyof AfaFormData> = {name:'fullName', phone:'mtnNumber', idNumber:'ghanaCardNumber', location:'town',
     dateOfBirth:'dateOfBirth', region:'region', occupation:'occupation', consent:'consent', customerEmail:'customerEmail'};
   useEffect(() => {
-    if (!sharedMerchantCheckoutAvailable('afa')) return;
     let active = true;
     getAfaQuote().then(value => { if (active) setConfig(value); })
       .catch(() => { if (active) setSubmitError('AFA registration is temporarily unavailable.'); })
@@ -184,12 +179,10 @@ export const AfaRegistrationPage: React.FC = () => {
     }
     if (message) setFormErrors(prev => ({ ...prev, [field]: message }));
   };
-  const [paymentMethod,setPaymentMethod]=React.useState<'paystack'|'wallet'>('paystack');
   // The exact fee and pricing revision the customer is reviewing; the server refuses payment if either changed.
   const accepted = config?.totalMinor != null && config.pricingRevision ? { expectedTotalMinor: config.totalMinor, pricingRevision: config.pricingRevision } : undefined;
   // A promotional price shows only from the server quote, and only when it is genuinely below the standard price.
   const promo = config?.campaign && config.standardMinor != null && config.totalMinor != null && config.standardMinor > config.totalMinor ? config : null;
-  const requestKey=React.useRef<string>('');
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setSubmitError(null); setFormErrors({}); setPriceChange(null);
     if (!user || !sessionToken) { openAuth('login', 'Sign in to register your MTN number for AFA.', () => document.getElementById(fullNameId)?.focus()); return; }
@@ -203,11 +196,6 @@ export const AfaRegistrationPage: React.FC = () => {
       if (!formData.consent) throw Object.assign(new Error('Please authorize submission of your registration details.'), {field:'consent'});
       setIsSubmitting(true);
       confirmTap();
-      if(paymentMethod==='wallet') {
-        requestKey.current ||= crypto.randomUUID();
-        await walletCheckout(sessionToken,'afa/payments/initialize',{...payload,consent:true,customerEmail:formData.customerEmail,...(accepted||{}),requestId:requestKey.current,referralCode:getStoredReferralCode(),visitorKey:getOrGenerateVisitorKey()});
-        window.location.assign('/orders');return;
-      }
       const result = await initializeAfaPayment(payload, formData.consent, formData.customerEmail, sessionToken, accepted);
       if (!result.authorizationUrl) throw new Error('Payment link unavailable. Check My Orders before trying again.');
       const url = new URL(result.authorizationUrl);
@@ -219,7 +207,6 @@ export const AfaRegistrationPage: React.FC = () => {
         // Nothing was charged. Show the server's current fee and ask the customer to confirm it.
         const before = config?.totalMinor ?? null, next = review.quote || null;
         if (next) setConfig(next);
-        requestKey.current = '';
         setPriceChange(next?.totalMinor != null && before !== null && next.totalMinor !== before
           ? `The registration fee changed from ${formatGhs(before)} to ${formatGhs(next.totalMinor)}. Nothing was charged. Review it and continue when ready.`
           : 'The registration fee was updated. Nothing was charged. Review it and continue when ready.');
@@ -231,7 +218,7 @@ export const AfaRegistrationPage: React.FC = () => {
       isSubmitAttempt.current = true;
       if (field) setFormErrors({ [field]:message });
       else setSubmitError(/failed to fetch|network|load failed/i.test(message)
-        ? 'We couldn’t reach Mystery Hub, so no payment was started. Check your connection and try again.' : message);
+        ? 'We couldn’t confirm the payment start. Check My Orders before trying again.' : message);
       setIsSubmitting(false);
     }
   };
@@ -328,7 +315,7 @@ export const AfaRegistrationPage: React.FC = () => {
             </button>
             <button type="button" onClick={() => { setConfirmedOrder(null); setFormData(initialFormData); }}
               className="min-h-12 px-4 rounded-xl bg-[#1a232b] hover:bg-[#222d36] text-slate-200 font-semibold text-sm border border-slate-700 cursor-pointer">
-              {sharedMerchantCheckoutAvailable('afa') ? 'Register another number' : 'Back to AFA'}
+              {priceAvailable ? 'Register another number' : 'Back to AFA'}
             </button>
           </div>
         </div>
@@ -346,7 +333,7 @@ export const AfaRegistrationPage: React.FC = () => {
     );
   }
 
-  if (!sharedMerchantCheckoutAvailable('afa')) return (
+  if (!isPriceLoading && !priceAvailable) return (
     <div className="max-w-3xl mx-auto px-4 py-6 sm:py-10">
       <section className="rounded-3xl border border-slate-800 bg-[#0a0f14] p-5 sm:p-8 space-y-4" aria-labelledby="afa-availability">
         <Seasonal slot="page" page="afa" />
@@ -380,7 +367,7 @@ export const AfaRegistrationPage: React.FC = () => {
         <div className="flex justify-between gap-3"><dt className="text-slate-400">Service</dt><dd className="font-semibold text-white">AFA registration</dd></div>
         <div className="flex justify-between gap-3"><dt className="text-slate-400">MTN line</dt>
           <dd className="font-semibold text-white tabular-nums">{formData.mtnNumber || <span className="font-normal text-slate-400">Not entered yet</span>}</dd></div>
-        <div className="flex justify-between gap-3"><dt className="text-slate-400">Pay with</dt><dd className="text-slate-200">{paymentMethod==='wallet'?'Mystery Wallet':'Mobile Money or card (Paystack)'}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-slate-400">Pay with</dt><dd className="text-slate-200">Mobile Money or card (Paystack)</dd></div>
         {promo && <>
           <div className="flex justify-between gap-3 border-t border-slate-800 pt-3"><dt className="text-slate-400">Regular price</dt><dd className="tabular-nums text-slate-400"><del aria-label={`Regular price ${formatGhs(promo.standardMinor!)}, before the ${promo.campaign!.label}`}>{formatGhs(promo.standardMinor!)}</del></dd></div>
           <div className="flex justify-between gap-3"><dt className="text-amber-200">{promo.campaign!.label}</dt><dd className="tabular-nums text-white">{formatGhs(promo.totalMinor!)}</dd></div>
@@ -395,8 +382,8 @@ export const AfaRegistrationPage: React.FC = () => {
     </section>
   );
 
-  // Says where the next tap goes: sign-in, the Wallet debit, or Paystack's page. Registration itself follows payment.
-  const submitLabel = !user ? 'Sign in to continue' : paymentMethod === 'wallet' ? `Pay ${feeText} from Mystery Wallet` : `Continue to Paystack · ${feeText}`;
+  // Says where the next tap goes: sign-in or Paystack's page. Registration itself follows payment.
+  const submitLabel = !user ? 'Sign in to continue' : `Continue to Paystack · ${feeText}`;
 
   return (
     <div className="py-5 sm:py-10 pb-24 sm:pb-12 text-slate-100 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6 sm:space-y-8">
@@ -551,7 +538,6 @@ export const AfaRegistrationPage: React.FC = () => {
                 onChange={e => update('customerEmail', e.target.value)} onBlur={() => checkOnBlur('customerEmail')} placeholder="you@example.com"
                 className={inputClass(Boolean(formErrors.customerEmail))} />
             </Field>
-            <WalletPaymentChoice amountMinor={config?.retailPriceMinor || 0} value={paymentMethod} onChange={setPaymentMethod}/>
             <div className="rounded-xl bg-[#090d11] border border-slate-800 p-3.5 text-xs text-slate-400 leading-relaxed space-y-1">
               <p className="flex items-center gap-1.5 text-sm font-semibold text-white"><Lock className="w-4 h-4 text-[#44df95]" />How your details are protected</p>
               <p>Your registration details are encrypted and shared with our registration provider. Sensitive identity details are deleted after confirmed completion or safe closure. Unresolved cases remain encrypted while we resolve them. Never provide a PIN, password, card photo or selfie.</p>
@@ -577,13 +563,13 @@ export const AfaRegistrationPage: React.FC = () => {
             <button type="submit" data-tapped={tapped} disabled={isSubmitting || isPriceLoading || !priceAvailable} aria-busy={isSubmitting}
               className="mh-buy w-full min-h-14 px-5 rounded-xl font-bold text-base flex items-center justify-center gap-2 cursor-pointer bg-[#00c365] hover:bg-[#00e070] text-[#03160c] disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
               {isSubmitting ? (
-                <><span className="w-4 h-4 rounded-full border-2 border-current border-t-transparent animate-spin motion-reduce:animate-none" aria-hidden="true" />{paymentMethod === 'wallet' ? 'Confirming wallet payment…' : 'Opening secure payment…'}</>
+                <><span className="w-4 h-4 rounded-full border-2 border-current border-t-transparent animate-spin motion-reduce:animate-none" aria-hidden="true" />Opening secure payment…</>
               ) : isPriceLoading ? 'Checking the fee…'
                 : !priceAvailable ? 'Registration currently unavailable'
                 : <>{submitLabel}<ArrowRight className="w-4 h-4" /></>}
             </button>
             <p className="text-xs text-slate-400 text-center leading-relaxed">
-              {paymentMethod === 'wallet' ? 'Paid from your Mystery Wallet balance.' : 'You approve the payment on Paystack. Registration starts only after the payment is confirmed.'}
+              You approve the payment on Paystack. Registration starts only after the payment is confirmed.
             </p>
           </div>
         </form>
