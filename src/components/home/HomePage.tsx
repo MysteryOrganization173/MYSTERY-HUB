@@ -15,6 +15,7 @@ import { InstallAppPromo } from '../pwa/InstallAppPromo';
 import { CreativeStudioEntry } from '../creative/CreativeStudioEntry';
 import { useSeason } from '../../seasonal/SeasonProvider';
 import { SeasonalHome } from '../../seasonal/Seasonal';
+import { DataOnlyHome } from './DataOnlyHome';
 
 export const HomePage: React.FC<{dataOnly?:boolean}> = ({dataOnly}) => {
   const { user, isAuthChecking } = useApp();
@@ -22,10 +23,8 @@ export const HomePage: React.FC<{dataOnly?:boolean}> = ({dataOnly}) => {
   // composition (lazy-loaded; the ordinary homepage is its fallback). Off, nothing here changes.
   const season = useSeason();
 
-  if (dataOnly) return <div className="home-page">
-    <Hero dataOnly />
-    <HomeFeaturedData />
-  </div>;
+  // Emergency Data-only mode: its own guest and signed-in homepages, which read only what the Data scope permits.
+  if (dataOnly) return <DataOnlyHome />;
 
   if (isAuthChecking) {
     // While a season is on, a returning customer's session check holds the season's quiet placeholder, so the page

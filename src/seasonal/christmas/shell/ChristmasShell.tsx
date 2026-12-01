@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import './shell.css';
-import { ArrowUpRight, Mail, MessageCircle, MessageSquareText, Phone, Send, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, Mail, MessageCircle, MessageSquareText, PauseCircle, Phone, Send, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import { BUSINESS_CONFIG } from '../../../config/business';
 import { ROUTE_PATH_MAP } from '../../../utils/routing';
@@ -10,6 +10,8 @@ import { isChristmasPhase, type SeasonStatus } from '../../../../shared/seasonal
 import { loadSeasonalSerif } from '../font';
 import { isInstalledApp } from '../../../pwa/appEnvironment';
 import { openNotificationSettings } from '../../../components/pwa/NotificationsEntry';
+import { useOperatingMode } from '../../../context/OperatingMode';
+import { openTrackOrder, revealOnPage } from '../../../utils/revealOnPage';
 
 /**
  * The seasonal shell: what every visitor sees around the page while a pack applies, signed in or not.
@@ -186,6 +188,90 @@ export function ChristmasFooter({ status }: { status: SeasonStatus }) {
           <p className="xs-footer-pay"><ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" /><span>Secure Mobile Money checkout</span>{['MTN MoMo', 'Telecel Cash', 'AT Money'].map(method => <b key={method}>{method}</b>)}</p>
           <p className="xs-footer-copy">© {year} Mystery Hub · {contact.supportLocation}
             <a href="/admin" onClick={event => { event.preventDefault(); setActivePage('admin'); }} className="xs-footer-staff">Staff Portal</a></p>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+/**
+ * The season's footer while the public scope is Data only (emergency operating mode). The same design as
+ * ChristmasFooter, holding only what is open: Data, orders and tracking, help and policies, and the real ways to reach
+ * support. The payment line follows the server's payment status, so it never offers checkout while payments are paused.
+ */
+export function DataOnlyChristmasFooter({ status }: { status: SeasonStatus }) {
+  const { setActivePage, openDataPage, activePage } = useApp();
+  const { newPaystackPayments } = useOperatingMode();
+  const { contact } = BUSINESS_CONFIG;
+  const christmas = isChristmasPhase(status.phase);
+  const year = new Date().getFullYear();
+  const columns: { title: string; links: { label: string; href: string; open: () => void }[] }[] = [
+    { title: 'Data bundles', links: [
+      { label: 'All bundles', href: ROUTE_PATH_MAP.data, open: () => setActivePage('data') },
+      { label: 'MTN', href: ROUTE_PATH_MAP.data, open: () => openDataPage('data', 'mtn') },
+      { label: 'Telecel', href: ROUTE_PATH_MAP.data, open: () => openDataPage('data', 'telecel') },
+      { label: 'AirtelTigo', href: ROUTE_PATH_MAP.data, open: () => openDataPage('data', 'airteltigo') },
+    ] },
+    { title: 'Your orders', links: [
+      { label: 'My Orders', href: ROUTE_PATH_MAP.orders, open: () => setActivePage('orders') },
+      { label: 'Track an order', href: `${ROUTE_PATH_MAP.orders}#mh-track-order`, open: () => openTrackOrder(setActivePage) },
+    ] },
+    { title: 'Help', links: [
+      { label: 'Help & FAQs', href: ROUTE_PATH_MAP.help, open: () => setActivePage('help') },
+      { label: 'Privacy', href: `${ROUTE_PATH_MAP.help}#privacy`, open: () => revealOnPage(setActivePage, 'help', 'privacy') },
+    ] },
+  ];
+  const go = (event: React.MouseEvent<HTMLAnchorElement>, open: () => void) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    open();
+  };
+  const [emailUser, emailDomain] = contact.supportEmail.split('@');
+
+  return (
+    <footer className="xs-footer" aria-labelledby="xs-footer-title">
+      <div className="xs-footer-edge" aria-hidden="true"><span /><i /><span /></div>
+      <div className="xs-footer-inner">
+        {activePage !== 'home' && (
+          <p className="xs-footer-greeting">{christmas ? 'Wishing you a wonderful Christmas.' : 'Wishing you a happy New Year.'} <span lang="ak">Afehyia pa!</span></p>
+        )}
+        <div className="xs-footer-top">
+          <div className="xs-footer-brand">
+            <a href="/" onClick={event => go(event, () => setActivePage('home'))} className="xs-footer-logo" aria-label="Mystery Hub Homepage">
+              <BrandMark size="md" ariaHidden /><span>Mystery <b>Hub</b></span>
+            </a>
+            <h2 id="xs-footer-title">Data bundles. <em>Stay connected.</em></h2>
+            <p>MTN, Telecel and AirtelTigo data for customers across Ghana, with every order tracked from payment to delivery.</p>
+          </div>
+
+          <section className="xs-footer-help" aria-labelledby="xs-footer-help-title">
+            <h3 id="xs-footer-help-title">Need help?</h3>
+            <a href={contact.supportWhatsAppUrl} target="_blank" rel="noopener noreferrer" className="xs-footer-whatsapp">
+              <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" /><span><strong>WhatsApp support</strong> <small><span className="xs-nowrap">{contact.supportWhatsAppDisplay}</span> · send your order reference</small></span><ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="sr-only"> (opens WhatsApp)</span>
+            </a>
+            <ul className="xs-footer-contacts">
+              <li><a href={contact.smsLink}><MessageSquareText className="h-4 w-4" aria-hidden="true" /><span><strong>SMS</strong> <small>{contact.supportSmsDisplay}</small></span></a></li>
+              <li><a href={contact.phoneLink}><Phone className="h-4 w-4" aria-hidden="true" /><span><strong>Call</strong> <small>{contact.supportPhoneDisplay}</small></span></a></li>
+              <li className="is-wide"><a href={contact.emailLink}><Mail className="h-4 w-4" aria-hidden="true" /><span><strong>Email</strong> <small>{emailUser}<wbr />@{emailDomain}</small></span></a></li>
+            </ul>
+          </section>
+        </div>
+
+        <nav aria-label="Footer" className="xs-footer-nav">
+          {columns.map(column => (
+            <div key={column.title}>
+              <h3>{column.title}</h3>
+              <ul>{column.links.map(link => <li key={link.label}><a href={link.href} onClick={event => go(event, link.open)}>{link.label}</a></li>)}</ul>
+            </div>
+          ))}
+        </nav>
+
+        <div className="xs-footer-legal">
+          {newPaystackPayments
+            ? <p className="xs-footer-pay"><ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" /><span>Secure Mobile Money checkout</span>{['MTN MoMo', 'Telecel Cash', 'AT Money'].map(method => <b key={method}>{method}</b>)}</p>
+            : <p className="xs-footer-pay"><PauseCircle className="h-4 w-4 shrink-0" aria-hidden="true" /><span>New payments are temporarily unavailable. Order tracking, receipts and support remain open.</span></p>}
+          <p className="xs-footer-copy">© {year} Mystery Hub · {contact.supportLocation}
+            <a href="/admin" onClick={event => go(event, () => setActivePage('admin'))} className="xs-footer-staff">Staff Portal</a></p>
         </div>
       </div>
     </footer>

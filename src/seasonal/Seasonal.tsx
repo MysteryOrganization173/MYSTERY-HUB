@@ -8,6 +8,8 @@ import type { ChristmasSlot } from './christmas/ChristmasPack';
 import type { ShellSlotName } from './christmas/shell/ChristmasShell';
 import type { SeasonPage } from './christmas/copy';
 import type { MemberHomeViewProps } from '../components/home/MemberHomeView';
+import type { DataOnlyMemberProps } from '../components/home/dataOnlyContent';
+import { useOperatingMode } from '../context/OperatingMode';
 
 /**
  * A place in the site where the active seasonal pack may draw. When no season is active it renders nothing and
@@ -23,6 +25,7 @@ const ChristmasHome = lazy(loadChristmasHome);
 const loadShell = retryOnce(() => import('./christmas/shell/ChristmasShell'));
 const ShellSlot = lazy(() => loadShell().then(m => ({ default: m.ShellSlot })));
 const ShellFooter = lazy(() => loadShell().then(m => ({ default: m.ChristmasFooter })));
+const ShellDataOnlyFooter = lazy(() => loadShell().then(m => ({ default: m.DataOnlyChristmasFooter })));
 /** The signed-in customer's seasonal homepage, also its own chunk. */
 const loadMemberHome = retryOnce(() => import('./christmas/member/ChristmasMemberHome'));
 const ChristmasMemberHome = lazy(loadMemberHome);
@@ -32,6 +35,14 @@ const ChristmasDataStore = lazy(loadDataStore);
 /** Orders and the receipt (3.6.2): artwork, a line, a receipt flourish and one celebration, for guests and members. */
 const loadOrders = retryOnce(() => import('./christmas/orders/ChristmasOrders'));
 const ChristmasOrders = lazy(loadOrders);
+/**
+ * The Data-only homepages (emergency operating mode): the same Christmas design, composed only of what the public
+ * scope offers. Their own chunks, so a Data-only visit never downloads the full-platform homepages and their parts.
+ */
+const loadDataOnlyHome = retryOnce(() => import('./christmas/home/DataOnlyChristmasHome'));
+const DataOnlyChristmasHome = lazy(loadDataOnlyHome);
+const loadDataOnlyMember = retryOnce(() => import('./christmas/member/DataOnlyChristmasMember'));
+const DataOnlyChristmasMember = lazy(loadDataOnlyMember);
 
 /** If a seasonal chunk cannot load or render, show the ordinary interface instead of an error. */
 class SeasonalBoundary extends React.Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
@@ -77,6 +88,20 @@ export function SeasonalMemberHome({ view, fallback }: { view: MemberHomeViewPro
   return <SeasonalBoundary fallback={fallback}><Suspense fallback={<div className="mh-season-home-wait is-member" aria-busy="true" />}><ChristmasMemberHome view={view} status={season.status} /></Suspense></SeasonalBoundary>;
 }
 
+/** The signed-out Data-only homepage in season; `fallback` (the ordinary Data-only homepage) otherwise or on failure. */
+export function SeasonalDataOnlyHome({ fallback }: { fallback: ReactNode }) {
+  const season = useSeason();
+  if (!season.active || season.status.pack !== 'christmas-2026') return <>{fallback}</>;
+  return <SeasonalBoundary fallback={fallback}><Suspense fallback={<div className="mh-season-home-wait" aria-busy="true" />}><DataOnlyChristmasHome status={season.status} /></Suspense></SeasonalBoundary>;
+}
+
+/** The signed-in Data-only homepage in season: the account's own orders only, presented in the member design. */
+export function SeasonalDataOnlyMemberHome({ view, fallback }: { view: DataOnlyMemberProps; fallback: ReactNode }) {
+  const season = useSeason();
+  if (!season.memberActive || season.status.pack !== 'christmas-2026') return <>{fallback}</>;
+  return <SeasonalBoundary fallback={fallback}><Suspense fallback={<div className="mh-season-home-wait is-member" aria-busy="true" />}><DataOnlyChristmasMember view={view} status={season.status} /></Suspense></SeasonalBoundary>;
+}
+
 /** A place in the shared shell (header logo, phone menu) where the season may draw, for guests and members alike. */
 export function SeasonalShell({ slot }: { slot: ShellSlotName }) {
   const season = useSeason();
@@ -89,6 +114,13 @@ export function SeasonalFooter({ fallback }: { fallback: ReactNode }) {
   const season = useSeason();
   if (!season.shellActive || season.status.pack !== 'christmas-2026') return <>{fallback}</>;
   return <SeasonalBoundary fallback={fallback}><Suspense fallback={fallback}><ShellFooter status={season.status} /></Suspense></SeasonalBoundary>;
+}
+
+/** The seasonal footer in the Data-only operating mode (only open destinations); `fallback` otherwise or on failure. */
+export function SeasonalDataOnlyFooter({ fallback }: { fallback: ReactNode }) {
+  const season = useSeason();
+  if (!season.shellActive || season.status.pack !== 'christmas-2026') return <>{fallback}</>;
+  return <SeasonalBoundary fallback={fallback}><Suspense fallback={fallback}><ShellDataOnlyFooter status={season.status} /></Suspense></SeasonalBoundary>;
 }
 
 /**
@@ -137,17 +169,25 @@ const PHASE_LABEL: Record<string, string> = {
 export function SeasonalShellLayer({ page }: { page?: string }) {
   const season = useSeason();
   const { isAuthModalOpen } = useApp();
+  // In the Data-only operating mode the homepages are the Data-only compositions, never the full-platform ones.
+  const dataOnly = useOperatingMode().mode === 'DATA_ONLY';
   useEffect(() => { if (season.shellActive) void loadShell().catch(() => undefined); }, [season.shellActive]);
   useEffect(() => { if (season.active || season.memberActive) void loadChristmas().catch(() => undefined); }, [season.active, season.memberActive]);
-  useEffect(() => { if (season.active && page === 'home') void loadChristmasHome().catch(() => undefined); }, [season.active, page]);
+  useEffect(() => { if (season.active && page === 'home') void (dataOnly ? loadDataOnlyHome : loadChristmasHome)().catch(() => undefined); }, [season.active, page, dataOnly]);
   // The member homepage starts downloading while a returning customer's session is still being checked, and when a
   // guest opens Sign in / Create account, so signing in moves straight to it instead of waiting on a download.
-  useEffect(() => { if (season.heldForSignedIn && page === 'home') void loadMemberHome().catch(() => undefined); }, [season.heldForSignedIn, page]);
+  useEffect(() => {
+    if (dataOnly) { if (season.heldForSignedIn && page === 'home') void loadDataOnlyMember().catch(() => undefined); return; }
+    if (season.heldForSignedIn && page === 'home') void loadMemberHome().catch(() => undefined);
+  }, [season.heldForSignedIn, page, dataOnly]);
   // The Data page's seasonal look is for every visitor, so it starts downloading as soon as the page is opened.
   useEffect(() => { if (season.shellActive && page === 'data') void loadDataStore().catch(() => undefined); }, [season.shellActive, page]);
   // Orders and the receipt share one small chunk: it starts downloading on the Orders page, or when a receipt opens.
   useEffect(() => { if (season.shellActive && page === 'orders') void loadOrders().catch(() => undefined); }, [season.shellActive, page]);
-  useEffect(() => { if (season.active && isAuthModalOpen) void loadMemberHome().catch(() => undefined); }, [season.active, isAuthModalOpen]);
+  useEffect(() => {
+    if (dataOnly) { if (season.active && isAuthModalOpen) void loadDataOnlyMember().catch(() => undefined); return; }
+    if (season.active && isAuthModalOpen) void loadMemberHome().catch(() => undefined);
+  }, [season.active, isAuthModalOpen, dataOnly]);
   if (!season.previewing) return null;
   const date = new Date(season.status.date + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const title = isChristmasPhase(season.status.phase) ? 'Christmas preview' : 'New Year preview';

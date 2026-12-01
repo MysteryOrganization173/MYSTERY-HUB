@@ -17,7 +17,14 @@ import { useFitSvgText } from '../kit/motion';
  */
 
 export type SceneLayout = 'wide' | 'compact';
-type TokenId = 'data' | 'airtime' | 'web' | 'shop';
+type TokenId = 'data' | 'airtime' | 'web' | 'shop' | 'instant' | 'track' | 'support';
+/**
+ * Which services rise from the gift, in the four places of each composition. The default is the full platform's four;
+ * the emergency Data-only storefront passes only what it really offers (Data, Instant Bundles, tracking and support),
+ * so the artwork never pictures a suspended service.
+ */
+export type SceneTokens = readonly [TokenId, TokenId, TokenId, TokenId];
+export const DATA_ONLY_TOKENS: SceneTokens = ['data', 'instant', 'track', 'support'];
 interface Composition {
   viewBox: string;
   swag: { x0: number; y0: number; cx: number; cy: number; x1: number; y1: number };
@@ -79,11 +86,14 @@ function TokenIcon({ id }: { id: TokenId }) {
     case 'data': return <g {...common}><path d="M-13 -3 Q0 -15 13 -3" /><path d="M-8.5 2 Q0 -6 8.5 2" /><path d="M-4 7 Q0 4 4 7" /><circle cx="0" cy="11" r="1.6" fill="currentColor" stroke="none" /></g>;
     case 'airtime': return <g {...common}><rect x="-8" y="-13" width="16" height="26" rx="3.5" /><path d="M-2.5 -9.5 H2.5" /><path d="M14 -10 v6 M11 -7 h6" strokeWidth={2.2} /></g>;
     case 'web': return <g {...common}><circle r="12" /><ellipse rx="5.2" ry="12" /><path d="M-12 0 H12 M-10 -6 H10 M-10 6 H10" strokeWidth={1.8} /></g>;
+    case 'instant': return <g {...common}><path d="M3 -14 L-9 2 H0 L-3 14 L9 -2 H0 Z" /></g>;
+    case 'track': return <g {...common}><path d="M-9 -13 H9 V13 L6 10.5 L3 13 L0 10.5 L-3 13 L-6 10.5 L-9 13 Z" /><path d="M-4.5 -6 H4.5 M-4.5 -1 H4.5 M-4.5 4 H1.5" strokeWidth={2.2} /></g>;
+    case 'support': return <g {...common}><path d="M-12 -2 A12 10.5 0 1 1 -5.5 8.4 L-12 11.5 L-10.2 5.2 A10.4 10.4 0 0 1 -12 -2 Z" /><path d="M-5 -1 H5 M-5 4 H1" strokeWidth={2.2} /></g>;
     default: return <g {...common}><path d="M-11 -4 H11 L9 12 H-9 Z" /><path d="M-5 -4 V-7 A5 5 0 0 1 5 -7 V-4" /></g>;
   }
 }
 
-export function HeroScene({ phase, countBig, countSmall, layout = 'wide' }: { phase: SeasonPhase; countBig: string; countSmall: string; layout?: SceneLayout }) {
+export function HeroScene({ phase, countBig, countSmall, layout = 'wide', tokens }: { phase: SeasonPhase; countBig: string; countSmall: string; layout?: SceneLayout; tokens?: SceneTokens }) {
   const ref = useRef<SVGSVGElement>(null);
   const C = COMPOSITIONS[layout];
   // A tap on the gift lifts the lid for a moment and lets a few sparks out; it restarts if tapped again.
@@ -270,7 +280,7 @@ export function HeroScene({ phase, countBig, countSmall, layout = 'wide' }: { ph
 
       {/* The services rising from the gift. */}
       <g className="xh-sc-tokens">
-        {C.tokens.map((t, i) => (
+        {C.tokens.map((place, i) => ({ ...place, id: tokens?.[i] ?? place.id })).map((t, i) => (
           <g key={t.id} transform={`translate(${t.x} ${t.y}) rotate(${t.r})`}>
             <g className={`xh-token xh-token-${t.id}`} style={{ '--fx': `${t.from[0]}px`, '--fy': `${t.from[1]}px`, animationDelay: `${0.75 + i * 0.12}s, ${1.4 + i * 0.15}s` } as React.CSSProperties}>
               <rect x={-t.size / 2} y={-t.size / 2} width={t.size} height={t.size} rx="16" fill="#0b2219" fillOpacity=".72" />
