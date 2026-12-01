@@ -28,7 +28,8 @@ The redacted recipient placeholder is not a usable destination. The request uses
 
 ## Email draft
 
-**To** support@arkesel.com  
+**To** support@arkesel.com
+
 **Subject** Field-level HTTP 422 on approved MYSTERY HUB SMS API sender
 
 Hello Arkesel Support,
@@ -37,7 +38,8 @@ Please trace our POST /api/v2/sms/send requests at 2026-12-01 16:34:59.505 UTC a
 
 Can you confirm the validation rule and any account, template or network restriction that caused the rejection? Please confirm the provider-side correlation ID, whether any credits were consumed, and the approved process for testing processing and delivery copy against a single consented device.
 
-Thank you,  
+Thank you,
+
 Mystery Hub
 
 ## Bounded live verification after separate approval

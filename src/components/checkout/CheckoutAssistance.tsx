@@ -4,7 +4,7 @@ import { BUSINESS_CONFIG } from '../../config/business';
 import { assistanceReasonText,type AssistanceReason,type AssistanceSaved } from '../../../shared/checkoutAssistance';
 
 interface CheckoutAssistanceProps {
-  productId:string; network:string; bundle:string; recipient:string; displayedMinor:number|null;
+  productId:string; network:string; bundle:string; recipient:string; displayedMinor:number|null; displayedPromotion?:string;
   attemptKey?:string; orderReference?:string|null; token?:string|null; accountId?:string|null;
   reason:AssistanceReason;
 }
@@ -19,7 +19,8 @@ export function assistanceMessage(input:CheckoutAssistanceProps,saved?:Assistanc
     paymentStatus?'Please help me check my existing payment or checkout attempt.':"I'd like help completing a data order.", '',
     'Network: '+input.network,'Bundle: '+input.bundle,'Recipient: '+(input.recipient||'Not entered'),
     'Bundle price: '+amount+(amount==='To be confirmed'?'':saved?.current?' (current catalogue price)':' (last displayed; please confirm)'),
-    ...(saved?.promotion?['Promotion: '+saved.promotion]:[]),
+    ...(saved?.promotion?['Promotion: '+saved.promotion+(saved.current?'':' (at request time; please confirm)')]:
+        !saved&&input.displayedPromotion?['Promotion shown: '+input.displayedPromotion+' (please confirm)']:[]),
     ...(saved?['Request reference: '+saved.reference]:[]),
     ...(reference?['Existing order reference: '+reference]:[]), '',
     assistanceReasonText[paymentStatus?'payment_status':input.reason],

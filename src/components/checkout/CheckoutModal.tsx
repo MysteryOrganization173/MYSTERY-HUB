@@ -981,6 +981,7 @@ export const CheckoutModal: React.FC = () => {
           {isRegularData && <CheckoutAssistance productId={checkoutBundle.id} network={currentNetwork.name}
             bundle={checkoutBundle.dataAmount} recipient={phoneComplete?phone.trim():''}
             displayedMinor={commercial?.regularMinor??Math.round(checkoutBundle.priceGhc*100)}
+            displayedPromotion={commercial?.campaign?.label}
             attemptKey={directRequest.current} orderReference={attemptRef??knownReference.current}
             token={sessionToken} accountId={user?.id}
             reason={awaitingPayment||recoveryOnly||attemptRef||activeMtnConflict?'payment_status':paymentsPaused?'payment_unavailable':
