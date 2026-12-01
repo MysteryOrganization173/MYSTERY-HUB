@@ -351,3 +351,32 @@ test('economics: costs only from the routed supplier; unknown cost keeps the ena
  provider.resolvePackage=async(_n:string,size:string)=>size==='5GB'?null as any:({resolved:{supplierCostMinor:400}} as any);
  await assert.rejects(()=>adminEnable({products:PLAN.map(([productId,,campaignMinor])=>({productId,campaignMinor}))}),/MTN Ghana 5GB: a December price must cover/);
 });
+
+test('approved expansion updates all 39 in one validated save, preserving the active campaign on rejection',async()=>{
+ const {DECEMBER_EXPANDED_PLAN:plan}=await import('../../../shared/decemberExpandedPlan.js');
+ await enable();at('2026-12-01T11:00:00Z');
+ const previous=await FinanceStore.readConfig('direct-campaign');
+ const products=Object.entries(plan.products).map(([productId,{campaignMinor}])=>({productId,campaignMinor}));
+ assert.equal(products.length,39);
+ assert.deepEqual(Object.keys(plan.products).sort(),(await C.catalog()).products.map(p=>p.id).sort());
+ const body={kind:'campaign',confirmed:true,expectedVersion:previous.version,enabled:true,activation:DECEMBER_2026_CAMPAIGN_ID,
+  startDate:plan.startDate,endDate:plan.endDate,stacksWithWelcome:plan.stacksWithWelcome,products};
+ provider.resolvePackage=async(n,size)=>({resolved:{supplierCostMinor:n==='telecel'&&size==='100GB'?39600:400}} as any);
+ await assert.rejects(C.save('admin',body),/100GB/);
+ assert.equal((await C.catalog()).products.filter(p=>p.campaign).length,5);
+ assert.equal((await FinanceStore.readConfig('direct-campaign')).version,previous.version);
+ provider.resolvePackage=async()=>({resolved:{supplierCostMinor:400}} as any);
+ await C.save('admin',body);
+ for(const p of (await C.catalog()).products) {
+  assert.equal(p.standardPesewas,DIRECT_RETAIL_MINOR[p.id]);
+  assert.equal(p.amountPesewas,plan.products[p.id].campaignMinor);
+  assert.equal(p.campaign?.label,'December Special');
+  const guest=await C.quote(p.id),member=await C.quote(p.id,'buyer');
+  assert.equal(guest.totalMinor,p.amountPesewas);
+  assert.equal(member.totalMinor,p.amountPesewas-100);
+ }
+ const {campaign}=await C.catalog();
+ assert.equal(campaign?.maxSavingPercent,14);
+ at('2027-01-05T00:00:00Z');
+ assert.ok((await C.catalog()).products.every(p=>p.amountPesewas===DIRECT_RETAIL_MINOR[p.id] && !p.campaign));
+});
