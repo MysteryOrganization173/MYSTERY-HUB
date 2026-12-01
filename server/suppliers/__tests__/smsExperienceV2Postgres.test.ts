@@ -174,7 +174,7 @@ test('SMS experience V2 native lifecycle, recipients and release policy',{skip:!
         assert.equal('body' in visible.messages[0],false);
         assert.equal('provider_id' in visible.messages[0],false);
         const c=await db.connect();try{
-          await applyReport(c,processing.provider_id,'delivered',Math.floor(Date.now()/1000),{digest:randomUUID(),phone:processing.recipient,segments:1});
+          await applyReport(c,processing.provider_id,'DELIVERED',Math.floor(Date.now()/1000),{digest:randomUUID(),phone:processing.recipient,segments:1});
         }finally{c.release();}
         assert.equal((await orderSmsVisibility(order.id)).messages[0].state,'delivered');
         await db.query("UPDATE orders SET status='delivered',delivered_at=now() WHERE id=$1",[order.id]);
