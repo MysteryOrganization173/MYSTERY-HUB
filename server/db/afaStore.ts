@@ -61,6 +61,14 @@ export class AfaStore {
     const pool = getPool();
     return pool ? (await pool.query('SELECT * FROM afa_registrations WHERE order_id=$1', [orderId])).rows[0] || null : memory.get(orderId) || null;
   }
+  static async hasPendingRegistration(orderId:string,phone:string,client?:import('pg').PoolClient) {
+    if (client) return Boolean((await client.query(`SELECT 1 FROM afa_registrations WHERE order_id=$1 AND phone=$2
+      AND purchase_blocked AND encrypted_payload IS NOT NULL AND submission_attempted_at IS NULL AND supplier_public_id IS NULL`,
+      [orderId,phone])).rowCount);
+    const registration=memory.get(orderId);
+    return !!registration && registration.phone===phone && registration.purchase_blocked && !!registration.encrypted_payload &&
+      !registration.submission_attempted_at && !registration.supplier_public_id;
+  }
   static async operationalDetails(orderId: string) {
     const record = await this.find(orderId);
     if (!record) return null;

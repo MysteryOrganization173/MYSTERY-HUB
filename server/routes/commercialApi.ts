@@ -1,6 +1,5 @@
 import {directRoutePolicy,saveDirectRoutePolicy} from '../services/directRoutePolicy.js';
 import { SupplierFundingStore } from '../db/supplierFundingStore.js';
-import { sharedMerchantCheckoutAvailable } from "../../shared/paymentAvailability.js";
 import {FulfilmentService} from '../services/fulfilmentService.js';
 import { Router } from 'express';
 import { optionalAuth,requireAdmin } from '../middleware/authMiddleware.js';
@@ -17,7 +16,7 @@ export const commercialRouter=Router();
 // The headline adds AFA's saving only while its promotional price applies and AFA can be bought.
 commercialRouter.get('/products',handle(async()=>{
   const catalog = await CommercialService.catalog();
-  return sharedMerchantCheckoutAvailable('afa') ? CommercialService.withAfaHeadline(catalog) : catalog;
+  return CommercialService.withAfaHeadline(catalog);
 }));
 commercialRouter.get('/quote/:productId',optionalAuth,handle(async req=>{
   const {buyerPhone,...safe}=await CommercialService.quote(req.params.productId,req.user?.id);return safe;

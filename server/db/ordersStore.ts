@@ -617,6 +617,11 @@ export class OrdersStore {
       return { order: existing, cancelled: false, alreadyPaid: true };
     }
 
+    // Closing the browser cannot establish that an AFA payment failed. Keep its reservation
+    // and encrypted payload until Paystack authoritatively closes the attempt.
+    if (existing.commercial_context?.afaCostConfirmed && failureReason==='customer_closed_checkout')
+      return {order:existing,cancelled:false,alreadyPaid:false};
+
     const nowIso = new Date().toISOString();
     const updated: OrderRecord = {
       ...existing,
@@ -674,6 +679,8 @@ export class OrdersStore {
     ) {
       return { order: existing, expired: false, alreadyPaid: true };
     }
+
+    if (existing.commercial_context?.afaCostConfirmed) return {order:existing,expired:false,alreadyPaid:false};
 
     const nowIso = new Date().toISOString();
     const updated: OrderRecord = {
@@ -756,7 +763,7 @@ export class OrdersStore {
             AND paid_at IS NULL
             AND supplier_order_id IS NULL
             AND created_at <= $1
-          ORDER BY created_at ASC
+          ORDER BY CASE WHEN commercial_context->>'afaCostConfirmed' = 'true' THEN updated_at ELSE created_at END ASC, id ASC
           LIMIT $2;
         `;
         const res = await pool.query(query, [cutoffIso, limit]);
@@ -775,7 +782,7 @@ export class OrdersStore {
               !o.supplier_order_id &&
               new Date(o.created_at).getTime() <= cutoffTime
           )
-          .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+          .sort((a,b) => Date.parse(a.commercial_context?.afaCostConfirmed ? a.updated_at : a.created_at) - Date.parse(b.commercial_context?.afaCostConfirmed ? b.updated_at : b.created_at))
           .slice(0, limit);
       }
 
@@ -809,17 +816,26 @@ export class OrdersStore {
             );
             verifiedPaidCount++;
           } else if (txRes.status === 'abandoned' || txRes.status === 'failed') {
-            await this.cancelOrder(order.id, 'paystack_abandoned_reconciled');
-            cancelledCount++;
+            if (order.commercial_context?.afaCostConfirmed && (txRes.isSimulated || txRes.isTestMode ||
+                txRes.reference!==order.payment_reference || txRes.amountPesewas!==order.amount || txRes.currency!==order.currency)) {
+              unresolvedCount++;
+              continue;
+            }
+            if ((await this.cancelOrder(order.id,'paystack_abandoned_reconciled')).cancelled) cancelledCount++;
           } else if (txRes.status === 'pending') {
-            await this.expireOrder(order.id, 'stale_pending_payment_expired');
-            expiredCount++;
+            if ((await this.expireOrder(order.id,'stale_pending_payment_expired')).expired) expiredCount++;
+            else if (order.commercial_context?.afaCostConfirmed) unresolvedCount++;
           } else {
             unresolvedCount++;
           }
         } catch (err) {
           console.warn(`[Stale Reconciler] Error reconciling order ${order.public_reference}:`, err);
           unresolvedCount++;
+        } finally {
+          // Rotate still-payable AFA attempts so recovery continues through the rest of the bounded batch.
+          if (pool && order.commercial_context?.afaCostConfirmed) await pool.query(
+            "UPDATE orders SET updated_at=clock_timestamp() WHERE id=$1 AND status='pending_payment' AND payment_status='pending'",[order.id]
+          ).catch(()=>{});
         }
       }
     } finally {

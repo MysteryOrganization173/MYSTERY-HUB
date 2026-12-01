@@ -20,6 +20,11 @@ export function validateOrderPayment(
     || payment.amountPesewas <= 0 || payment.amountPesewas !== order.amount)) {
     return 'payment_amount_mismatch';
   }
+  if (order.service_type==='afa' && order.commercial_context?.afaCostConfirmed) {
+    const metadata=payment.metadata;
+    if (payment.isSimulated || metadata?.service_type!=='afa' || metadata.product_id!=='afa-registration' ||
+        metadata.public_reference!==order.public_reference || metadata.purpose!==undefined) return 'afa_payment_identity_mismatch';
+  }
   if(order.store_context) {
     const metadata=payment.metadata;
     if(!metadata||metadata.purpose!=='website_store_order'||metadata.store_id!==order.store_context.siteId||metadata.order_id!==order.id||metadata.product_id!==order.product_id)return 'store_payment_identity_mismatch';

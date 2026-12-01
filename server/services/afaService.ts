@@ -28,6 +28,13 @@ export class AfaService {
     return { enabled, available, retailPriceMinor, retailPriceGhc: retailPriceMinor === null ? null : retailPriceMinor / 100,
       status: capability.status, message: available ? 'AFA registration is available.' : 'AFA registration is temporarily unavailable.' };
   }
+  static async coversCost(costMinor:number, fresh=false): Promise<boolean> {
+    try {
+      const balance=await this.provider.getBalance(fresh);
+      return Number.isSafeInteger(costMinor) && costMinor>0 && balance.currency==='GHS' &&
+        Number.isSafeInteger(balance.balancePesewas) && balance.balancePesewas>=costMinor;
+    } catch { return false; }
+  }
   static async submit(order: OrderRecord): Promise<OrderRecord> {
     if (order.payment_status !== 'success' || order.status !== 'queued') return order;
     const record = await AfaStore.find(order.id);
@@ -48,6 +55,11 @@ export class AfaService {
     if (!(await this.publicConfig()).available) {
       await OrdersStore.updateOrderReview(order.id, true, 'AFA supplier unavailable after payment. Review before submission.');
       return (await OrdersStore.findOrder(order.id)) || order;
+    }
+    // Orders created by the restored checkout carry their quoted supplier cost. Legacy orders use their existing recovery path.
+    if (order.commercial_context?.afaCostConfirmed === true &&
+        (!order.supplier_cost_minor || !await this.coversCost(order.supplier_cost_minor,true))) {
+      return await OrdersStore.updateOrderReview(order.id,true,'AFA supplier funding could not be confirmed. Review the original payment before dispatch.') || order;
     }
     if (!await AfaStore.claimSubmission(order.id)) return (await OrdersStore.findOrder(order.id)) || order;
     try { return await this.applySupplierResult(order, await this.provider.placeAfaRegistration(payload)); }

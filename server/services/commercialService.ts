@@ -1,3 +1,4 @@
+import {afaPaystackEnabled} from './paymentScope.js';
 import { directCatalogue, getDirectCanonicalProduct } from '../data/directSupplierCatalog.js';
 import {directRoutePolicy} from './directRoutePolicy.js';
 import {selectFundedData, referralExposure} from './fundedDataSelection.js';
@@ -46,8 +47,6 @@ const lock=async(tx:FinanceTx,exclusive=false)=>{if(tx.client)await tx.client.qu
 const direct=(order:OrderRecord)=>!order.store_context&&(!order.service_type||order.service_type==='data');
 const campaignConfig=(tx?:FinanceTx)=>config('direct-campaign',tx) as Promise<DirectCampaignConfig>;
 const afaConfig=(tx?:FinanceTx)=>config('afa-pricing',tx) as Promise<AfaPricingConfig>;
-/** The AFA fee changed between the reviewed quote and payment; carries the current quote for the customer to review. */
-export class AfaReviewRequired extends FinanceError { constructor(public quote:unknown){super('The registration fee changed. Review the new total before paying.',409);} }
 export class CommercialService {
   /** Server clock for dated pricing. Tests replace it; nothing from a request can. */
   static now=()=>new Date();
@@ -230,13 +229,34 @@ export class CommercialService {
       ...(available&&price!.campaign?{campaign:{id:price!.campaign.id,label:price!.campaign.label,endDate:price!.campaign.endDate},savingMinor:price!.savingMinor}:{}),
       welcomeApplies:false,retailPriceMinor:total,retailPriceGhc:total===null?null:total/100};
   }
+  static async afaCheckoutCost(tx?: FinanceTx) {
+    const {cost}=await afaConfig(tx);
+    const age=cost ? this.now().getTime()-Date.parse(cost.confirmedAt) : Number.NaN;
+    return cost && age>=0 && age<=AFA_COST_MAX_AGE_DAYS*86_400_000 ? cost.costMinor : null;
+  }
+
+  static async afaCheckoutQuote() {
+    if (!afaPaystackEnabled() || (process.env.NODE_ENV==='production' && !getPool())) return this.unavailableAfa('disabled');
+    const quote=await this.afaQuote();
+    const cost=await this.afaCheckoutCost();
+    if (!quote.available || cost===null || quote.totalMinor===null || cost>quote.totalMinor || !await AfaService.coversCost(cost))
+      return this.unavailableAfa(quote.available?'funding_unavailable':quote.status);
+    return quote;
+  }
+  private static unavailableAfa(status:string) {
+    return {enabled:false,available:false,standardMinor:null,totalMinor:null,pricingRevision:null,retailPriceMinor:null,
+      retailPriceGhc:null,welcomeApplies:false,status,message:PAYMENT_UNAVAILABLE.error,campaign:undefined};
+  }
   /**
    * Public catalogue headline: adds AFA's saving only while its promotional price actually applies AND AFA can be bought.
    * When the AFA promotion does not apply the catalogue is returned unchanged (no supplier call).
    */
   static async withAfaHeadline<T extends {campaign?:any}>(catalog:T):Promise<T> {
-    const price=await CommercialService.afaPrice();if(!price?.campaign)return catalog;
-    if(!(await AfaService.publicConfig().catch(()=>null))?.available)return catalog;
+    if (!afaPaystackEnabled()) return catalog;
+    // Skip the upstream readiness read unless the promotion could actually apply.
+    if (!(await CommercialService.afaPrice())?.campaign) return catalog;
+    const price=await CommercialService.afaCheckoutQuote().catch(()=>null);
+    if (!price?.available || !price.campaign || price.standardMinor===null || price.totalMinor===null) return catalog;
     const percent=savingPercent(price.standardMinor,price.totalMinor),now=CommercialService.now(),c=catalog.campaign;
     return {...catalog,campaign:c?{...c,maxSavingPercent:Math.max(c.maxSavingPercent??0,percent)}:{id:price.campaign.id,label:price.campaign.label,title:'December Specials',endDate:price.campaign.endDate,endsAt:campaignEndsAt({endDate:price.campaign.endDate}),serverTime:now.toISOString(),maxSavingPercent:percent}};
   }
@@ -246,9 +266,10 @@ export class CommercialService {
     const reserveOf=(m:number)=>prices.reserveConfigured?percentMinor(m,prices.reserveBps)+prices.reserveFixedMinor:null;
     const contribution=(revenue:number)=>cfg.cost&&reserveOf(revenue)!==null?revenue-cfg.cost.costMinor-reserveOf(revenue)!:null;
     const blockers=afaPromotionBlockers(cfg,standard,now);
+    const ready=await this.afaCheckoutQuote().catch(()=>null);
     return {standardMinor:standard,approved:AFA_APPROVED,config:cfg,state:afaCampaignState(cfg,now),today:accraDate(now),endsAt:campaignEndsAt(cfg),
-      available:pub.available,supplierStatus:pub.status,costAgeDays:cfg.cost?Math.floor((now.getTime()-Date.parse(cfg.cost.confirmedAt))/86_400_000):null,
-      promotionApplies:blockers.length===0&&pub.available,blockers,enableProblems:afaEnableProblems(cfg,standard,pub.available,now),
+      available:ready?.available===true,supplierStatus:pub.status,checkoutStatus:ready?.status??'unavailable',costAgeDays:cfg.cost?Math.floor((now.getTime()-Date.parse(cfg.cost.confirmedAt))/86_400_000):null,
+      promotionApplies:blockers.length===0&&ready?.available===true,blockers,enableProblems:afaEnableProblems(cfg,standard,pub.available,now),
       discountPercent:standard===null?null:savingPercent(standard,cfg.campaignMinor),
       promotionContributionMinor:contribution(cfg.campaignMinor),standardContributionMinor:standard===null?null:contribution(standard),
       activation:AFA_CAMPAIGN_ACTIVATION,costConfirmation:AFA_COST_CONFIRMATION};

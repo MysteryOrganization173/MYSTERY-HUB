@@ -1,4 +1,3 @@
-import { sharedMerchantCheckoutAvailable } from '../../../shared/paymentAvailability';
 import { BUSINESS_CONFIG } from '../../config/business';
 import { WalletPaymentChoice } from '../finance/WalletPaymentChoice';
 import { defaultReceiptEmail } from '../../utils/receiptEmail';
@@ -131,7 +130,6 @@ export const AfaRegistrationPage: React.FC = () => {
   const canonicalFields: Record<string, keyof AfaFormData> = {name:'fullName', phone:'mtnNumber', idNumber:'ghanaCardNumber', location:'town',
     dateOfBirth:'dateOfBirth', region:'region', occupation:'occupation', consent:'consent', customerEmail:'customerEmail'};
   useEffect(() => {
-    if (!sharedMerchantCheckoutAvailable('afa')) return;
     let active = true;
     getAfaQuote().then(value => { if (active) setConfig(value); })
       .catch(() => { if (active) setSubmitError('AFA registration is temporarily unavailable.'); })
@@ -328,7 +326,7 @@ export const AfaRegistrationPage: React.FC = () => {
             </button>
             <button type="button" onClick={() => { setConfirmedOrder(null); setFormData(initialFormData); }}
               className="min-h-12 px-4 rounded-xl bg-[#1a232b] hover:bg-[#222d36] text-slate-200 font-semibold text-sm border border-slate-700 cursor-pointer">
-              {sharedMerchantCheckoutAvailable('afa') ? 'Register another number' : 'Back to AFA'}
+              {priceAvailable ? 'Register another number' : 'Back to AFA'}
             </button>
           </div>
         </div>
@@ -346,7 +344,7 @@ export const AfaRegistrationPage: React.FC = () => {
     );
   }
 
-  if (!sharedMerchantCheckoutAvailable('afa')) return (
+  if (!isPriceLoading && !priceAvailable) return (
     <div className="max-w-3xl mx-auto px-4 py-6 sm:py-10">
       <section className="rounded-3xl border border-slate-800 bg-[#0a0f14] p-5 sm:p-8 space-y-4" aria-labelledby="afa-availability">
         <Seasonal slot="page" page="afa" />

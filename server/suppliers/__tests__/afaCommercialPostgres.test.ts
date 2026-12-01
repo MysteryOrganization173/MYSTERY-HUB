@@ -33,7 +33,7 @@ test('native PostgreSQL AFA pricing: reviewed fee, Wallet debit, immutable snaps
   await initDatabase();
   globalThis.fetch=(async(input:any,init:any)=>String(input).startsWith('http://127.0.0.1')?original.fetch(input,init):Promise.reject(new Error('External request blocked'))) as any;
   let inits=0;PaystackServerService.initializeTransaction=async p=>{inits++;return {success:true,reference:p.reference,authorizationUrl:'https://checkout.paystack.com/fixture'};};
-  AfaService.provider={client:{isConfigured:()=>true,isFulfillmentEnabled:()=>true},checkAfaAvailable:async()=>({available:true,status:'available'}),placeAfaRegistration:async()=>{throw new Error('no supplier in tests');},getAfaStatus:async()=>{throw new Error('no supplier in tests');}} as unknown as SuccessBizHubProvider;
+  AfaService.provider={client:{isConfigured:()=>true,isFulfillmentEnabled:()=>true},getBalance:async()=>({currency:'GHS',balancePesewas:10000}),checkAfaAvailable:async()=>({available:true,status:'available'}),placeAfaRegistration:async()=>{throw new Error('no supplier in tests');},getAfaStatus:async()=>{throw new Error('no supplier in tests');}} as unknown as SuccessBizHubProvider;
   CommercialService.now=()=>new Date('2026-11-13T10:00:00Z');
   for(const [id,role] of [['afa-customer','customer'],['afa-admin','admin']] as const){await AuthStore.createUser({id,name:id,email:`${id}@example.test`,phone:null,passwordHash:'SYNTHETIC',role});await AuthStore.createSession(id,`${id}-token`);}
   const post=(body:any)=>original.fetch(`${base}/afa/payments/initialize`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer afa-customer-token'},body:JSON.stringify({name:'Synthetic AFA Customer',idNumber:'GHA-202501234-5',location:'Accra',region:'Greater Accra',dateOfBirth:'1990-02-12',consent:true,customerEmail:'receipt@example.test',...body})});
@@ -77,6 +77,35 @@ test('native PostgreSQL AFA pricing: reviewed fee, Wallet debit, immutable snaps
    for(let i=0;i<2;i++){const r=await post(body);assert.equal(r.status,503);assert.equal((await r.json()).code,'PAYMENT_UNAVAILABLE');}
    assert.equal((await FinanceService.summary('afa-customer')).walletMinor,5000);
    const debit=(await observer.query("SELECT delta_minor FROM finance_ledger WHERE user_id='afa-customer' AND delta_minor<0")).rows;assert.deepEqual(debit.map((r:any)=>Number(r.delta_minor)),[]);
+  });
+  await t.test('qualified Paystack uses the exact quote and one durable claim, without a Wallet or supplier transaction',async()=>{
+   process.env.AFA_PAYSTACK_CHECKOUT_ENABLED='true';
+   process.env.PAYSTACK_SECRET_KEY='sk_live_fixture';
+   let providerCalls=0;
+   globalThis.fetch=async(input,init)=>{
+    assert.equal(String(input),'https://api.paystack.co/transaction/initialize');
+    const body=JSON.parse(String(init?.body));
+    assert.equal(body.amount,1999);
+    assert.equal(body.metadata.service_type,'afa');
+    assert.ok(!String(init?.body).includes('GHA-'));
+    providerCalls++;
+    return Response.json({status:true,data:{reference:body.reference,authorization_url:'https://checkout.paystack.com/fixture',access_code:'fixture'}});
+   };
+   const q=await CommercialService.afaCheckoutQuote();
+   const body={phone:'0249116305',expectedTotalMinor:1999,pricingRevision:q.pricingRevision};
+   const stale=await post({...body,expectedTotalMinor:2999});
+   assert.equal(stale.status,409);
+   const responses=await Promise.all([post(body),post(body)]);
+   assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+   const result=await responses.find(r=>r.ok)!.json();
+   assert.equal(result.amountPesewas,1999);
+   const previous=await PaystackServerService.initializeAfaTransaction(result.reference,'afa-customer','https://fixture.example/afa');
+   assert.equal(previous.success,false);assert.equal(previous.definitiveFailure,false);assert.equal(providerCalls,1);
+   const operations=await observer.query("SELECT state,amount_minor FROM finance_operations WHERE idempotency_key LIKE 'afa-init:%'");
+   assert.deepEqual(operations.rows.map(r=>[r.state,Number(r.amount_minor)]),[['pending',1999]]);
+   assert.equal((await FinanceService.summary('afa-customer')).walletMinor,5000);
+   const report=await FinanceReconciliationStore.report({reference:result.orderRef,filter:'all'});
+   assert.notEqual(report.rows[0].code,'finance_conflict');
   });
  }finally{
   AfaService.provider=original.provider;PaystackServerService.initializeTransaction=original.init;CommercialService.now=original.now;globalThis.fetch=original.fetch;
