@@ -142,7 +142,7 @@ test('withdrawn product rejects new payment initialization and preserves verific
     buyerPhone:null,supplierCostMinor:390,reserveMinor:0,contributionMinor:109,
     routeDecision:{revision:'confirmed',supplier:'telcogh',offer:'17',packageId:'17',costMinor:390,variableMinor:0,referralMinor:0,contributionMinor:109,observedAt:now}};
   assert.equal(isSharedMerchantOrder(order),false);
-  const payment={isVerified:true,status:'success',amountPesewas:order.amount,currency:'GHS',reference:order.payment_reference};
+  const payment={isVerified:true,status:'success' as const,amountPesewas:order.amount,currency:'GHS',reference:order.payment_reference};
   assert.equal(validateOrderPayment(order,payment),null);
   assert.equal(validateOrderPayment(order,{...payment,amountPesewas:order.amount+1}),'payment_amount_mismatch');
   assert.match(recoveryBlock({...order,status:'paid'}) || '', /original TELCOGH route/);
