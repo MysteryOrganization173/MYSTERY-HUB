@@ -103,12 +103,12 @@
 
 /* ───────── Service switcher: Data, Instant, Airtime (one sliding indicator) and AFA ───────── */
 .mh-ds .mh-ds-modes {
-  position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1 0 auto; min-width: 0;
+  position: relative; display: grid; grid-template-columns: repeat(var(--modes, 3), minmax(0, 1fr)); flex: 1 0 auto; min-width: 0;
   padding: 4px; border-radius: 16px; border: 1px solid var(--ds-line); background: var(--ds-surface-lo);
   box-shadow: inset 0 1px 0 #ffffff08;
 }
 .mh-ds .mh-ds-modes-thumb {
-  position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 3); border-radius: 12px; pointer-events: none;
+  position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--modes, 3)); border-radius: 12px; pointer-events: none;
   background: linear-gradient(180deg, var(--ds-accent-hi), var(--ds-accent)); box-shadow: inset 0 1px 0 #ffffff59, 0 10px 22px -12px var(--ds-thumb-shadow);
   transform: translateX(calc(var(--mode, 0) * 100%)); transition: transform .45s var(--ds-spring);
 }
@@ -319,7 +319,7 @@
   .mh-ds .mh-ds-journey svg { width: 14px; height: 14px; }
   .mh-ds :is(.mh-ds-modes, .mh-ds-nets) { padding: 3px; }
   .mh-ds .mh-ds-modes-thumb, .mh-ds .mh-ds-nets-thumb { top: 3px; bottom: 3px; left: 3px; }
-  .mh-ds .mh-ds-modes-thumb { width: calc((100% - 6px) / 3); }
+  .mh-ds .mh-ds-modes-thumb { width: calc((100% - 6px) / var(--modes, 3)); }
   .mh-ds .mh-ds-nets-thumb { width: calc((100% - 18px) / 4); }
   .mh-ds .mh-ds-tile-size { margin-top: 8px; }
   .mh-ds .mh-ds-tile-foot { padding-top: 10px; }

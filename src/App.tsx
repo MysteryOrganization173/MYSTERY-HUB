@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { useOperatingMode } from './context/OperatingMode';
+import { DataOnlyNavigation, DataOnlyFooter } from './components/common/DataOnlyNavigation';
+import { dataPublicPage, paymentPausedMessage } from '../shared/operatingMode';
 import React, { useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/common/Navbar';
@@ -61,7 +64,12 @@ function useOnceTrue(condition: boolean) {
 }
 
 const AppContent: React.FC = () => {
-  const { activePage, selectedTemplatePreview, isMysteryAiOpen, isCheckoutOpen, isStatusModalOpen, isAuthModalOpen } = useApp();
+  const { activePage: requestedPage, selectedTemplatePreview, isMysteryAiOpen, isCheckoutOpen, isStatusModalOpen, isAuthModalOpen } = useApp();
+  const {mode,newPaystackPayments} = useOperatingMode();
+  const dataOnly = mode === 'DATA_ONLY';
+  const checkerReceipt = dataOnly && requestedPage==='checkers' &&
+    dataPublicPage(window.location.pathname,new URLSearchParams(window.location.search));
+  const activePage = dataOnly && !checkerReceipt && !['home','data','orders','help','admin'].includes(requestedPage) ? 'home' : requestedPage;
   const templatePreviewNeeded = useOnceTrue(Boolean(selectedTemplatePreview));
   const assistantNeeded = useOnceTrue(isMysteryAiOpen);
   // Seasonal Experience: only the customer shell below carries the season. The editor, Admin and My Business
@@ -112,7 +120,7 @@ const AppContent: React.FC = () => {
         <main id="main-content" tabIndex={-1} className="min-w-0 outline-none">
           <BusinessWorkspacePage />
         </main>
-        {templatePreviewNeeded && <TemplatePreviewModal />}
+        {!dataOnly && templatePreviewNeeded && <TemplatePreviewModal />}
         <AuthModal />
         <AccountControls />
         {/* 3.4.1: My Account links to the Notification Center, so it opens wherever My Account does. Without the
@@ -128,15 +136,17 @@ const AppContent: React.FC = () => {
       <SEOHead />
       <SeasonalShellLayer page={activePage} />
       {/* 3-zone Header Contract */}
-      <GrowthTracker />
+      {!dataOnly && <GrowthTracker />}
       <a href="#main-content" className="fixed -top-20 left-4 focus:top-3 z-[120] mh-button">Skip to content</a>
-      <Navbar />
+      {dataOnly ? <DataOnlyNavigation /> : <Navbar />}
       {/* 3.6.3: announcements from the Service Control Center, under the header on the pages each one names. */}
-      <AnnouncementBar page={activePage} />
+      {!dataOnly && <AnnouncementBar page={activePage} />}
+      {!newPaystackPayments && (activePage==='data' || activePage==='home') &&
+        <p role="status" className="border-b border-amber-500/20 bg-amber-400/10 px-4 py-3 text-center text-sm text-amber-100">{paymentPausedMessage}</p>}
 
       {/* Main Content Area */}
       <main id="main-content" tabIndex={-1} className="flex-1 min-w-0">
-        {activePage === 'home' && <HomePage />}
+        {activePage === 'home' && <HomePage dataOnly={dataOnly} />}
         {activePage === 'data' && <DataPage />}
         {activePage === 'website' && <WebsiteBuilderPage />}
         {activePage === 'marketplace' && <MarketplacePage />}
@@ -153,45 +163,46 @@ const AppContent: React.FC = () => {
       </main>
 
       {/* Footer (the season's own footer while a pack applies; the ordinary one otherwise) */}
-      <SeasonalFooter fallback={<Footer />} />
+      {dataOnly ? <DataOnlyFooter /> : <SeasonalFooter fallback={<Footer />} />}
 
       {/* Mobile Sticky Bottom Nav (<15% viewport height cap) */}
-      <MobileNav />
+      {!dataOnly && <MobileNav />}
 
       {/* Global Interactive Overlays */}
       <CheckoutModal />
       <OrderStatusModal />
-      <AnnouncementModal page={activePage} blocked={isCheckoutOpen || isStatusModalOpen || isAuthModalOpen} />
-      {templatePreviewNeeded && <TemplatePreviewModal />}
-      <WaitlistModal />
+      {!dataOnly && <AnnouncementModal page={activePage} blocked={isCheckoutOpen || isStatusModalOpen || isAuthModalOpen} />}
+      {!dataOnly && templatePreviewNeeded && <TemplatePreviewModal />}
+      {!dataOnly && <WaitlistModal />}
       <AuthModal />
       <AccountControls />
-      <MarketplaceInquiryModal />
+      {!dataOnly && <MarketplaceInquiryModal />}
       <ToastContainer />
-      {assistantNeeded && <MysteryAiAssistant />}
-      <AppLaunchLayer />
-      <InvitationLayer />
-      <NotificationsEntryHost />
-      <NotificationCenterHost />
+      {!dataOnly && assistantNeeded && <MysteryAiAssistant />}
+      {!dataOnly && <AppLaunchLayer />}
+      {!dataOnly && <InvitationLayer />}
+      {!dataOnly && <NotificationsEntryHost />}
+      {!dataOnly && <NotificationCenterHost />}
     </div>
   );
 };
 
 export default function App() {
+  const {mode} = useOperatingMode();
   // Check if running inside an isolated preview iframe
   const searchParams = new URLSearchParams(window.location.search);
   const isolatedTemplateId =
     searchParams.get('isolated_template_preview') ||
     searchParams.get('preview_template_id');
 
-  if (isolatedTemplateId) {
+  if (mode === 'FULL_PLATFORM' && isolatedTemplateId) {
     return <IsolatedTemplatePreview templateId={isolatedTemplateId} />;
   }
 
   // Check if viewing a public published website (/sites/:slug)
   const pathname = window.location.pathname;
   const siteSlugMatch = pathname.match(/^\/sites\/([^/?#]+)/);
-  if (siteSlugMatch && siteSlugMatch[1]) {
+  if (mode === 'FULL_PLATFORM' && siteSlugMatch && siteSlugMatch[1]) {
     return <PublicPublishedSite slug={siteSlugMatch[1]} />;
   }
 

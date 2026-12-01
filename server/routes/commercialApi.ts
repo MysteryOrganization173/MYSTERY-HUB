@@ -7,16 +7,17 @@ import { createRateLimiter } from '../middleware/rateLimiter.js';
 import { CommercialReadinessService } from '../services/commercialReadinessService.js';
 import { CommercialService } from '../services/commercialService.js';
 import { FinanceError } from '../db/financeStore.js';
+import {newPaystackPaymentsAllowed} from '../services/operatingMode.js';
 import { MoneyValidationError } from '../../shared/money.js';
-const handle=(fn:(req:any)=>Promise<unknown>)=>async(req:any,res:any)=>{
+const handle=(fn:(req:any,res:any)=>Promise<unknown>)=>async(req:any,res:any)=>{
   res.setHeader('Cache-Control','no-store');
-  try{res.json(await fn(req));}catch(e){res.status(e instanceof FinanceError?e.status:e instanceof MoneyValidationError?400:503).json({error:e instanceof FinanceError||e instanceof MoneyValidationError?e.message:'Commercial service unavailable.'});}
+  try{res.json(await fn(req,res));}catch(e){res.status(e instanceof FinanceError?e.status:e instanceof MoneyValidationError?400:503).json({error:e instanceof FinanceError||e instanceof MoneyValidationError?e.message:'Commercial service unavailable.'});}
 };
 export const commercialRouter=Router();
 // The headline adds AFA's saving only while its promotional price applies and AFA can be bought.
-commercialRouter.get('/products',handle(async()=>{
+commercialRouter.get('/products',handle(async(_req,res)=>{
   const catalog = await CommercialService.catalog();
-  return CommercialService.withAfaHeadline(catalog);
+  return res.locals.operatingStatus?.mode === 'DATA_ONLY' || !newPaystackPaymentsAllowed() ? catalog : CommercialService.withAfaHeadline(catalog);
 }));
 commercialRouter.get('/quote/:productId',optionalAuth,handle(async req=>{
   const {buyerPhone,...safe}=await CommercialService.quote(req.params.productId,req.user?.id);return safe;

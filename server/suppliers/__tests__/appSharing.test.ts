@@ -118,7 +118,7 @@ test('Express responder answers /app with the same head, without any database re
 test('static build writes dist/app/index.html; Render and Netlify rewrite /app to it before the SPA catch-all', () => {
   const vite = source('vite.config.ts');
   assert.match(vite, /fileName: 'app\/index\.html'/);
-  assert.match(vite, /publicPageHead\('app'\)/);
+  assert.match(vite, /dataOnlySocialHead\('home'\),noindex:true/);
   const render = source('render.yaml');
   const app = render.indexOf('source: /app\n'), catchAll = render.indexOf('source: /*');
   assert.ok(app > 0 && app < catchAll, 'render.yaml: /app rule first');

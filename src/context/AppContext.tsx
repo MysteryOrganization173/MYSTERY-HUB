@@ -1,3 +1,4 @@
+import {useOperatingMode} from './OperatingMode';
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { MarketplaceOverlay, MarketplaceOverlayKind, transitionMarketplaceOverlay, closeMarketplaceOverlayState } from '../utils/marketplaceOverlay';
 import {
@@ -230,10 +231,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => { active = false; clearInterval(timer); document.removeEventListener('visibilitychange', visible); window.removeEventListener('focus', refresh); window.removeEventListener('mystery-auth-refresh', refresh); window.removeEventListener('mystery-auth-invalid', invalid); window.removeEventListener('storage', storageChanged); };
   }, [sessionToken]);
 
+  const {mode: operatingMode} = useOperatingMode();
   // Initialize and capture referral URL context across any landing route
   useEffect(() => {
+    if (operatingMode === 'DATA_ONLY') return;
     return observeReferralNavigation(() => { void initReferralCapture(sessionToken); });
-  }, [sessionToken]);
+  }, [sessionToken, operatingMode]);
 
   const [selectedTemplatePreview, setSelectedTemplatePreview] = useState<WebsiteTemplate | null>(null);
   const [marketplaceOverlay, setMarketplaceOverlay] = useState<MarketplaceOverlay>({kind:'none'});

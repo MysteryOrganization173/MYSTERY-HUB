@@ -231,7 +231,7 @@ export class ReferralService {
    */
   static async processOrderReward(input: OrderRecord): Promise<RewardLedgerRecord | null> {
     // Managed storefront earnings already consume the commercial margin; no automatic referral double credit.
-    if(input.store_context)return null;
+    if(input.store_context || input.commercial_context?.referralSuspended)return null;
     // AFA requires a separately enabled economic policy. A wildcard cannot silently enable it.
     const economy = await economicsPolicy(input.service_type || 'data');
     if ((input.service_type === 'afa' || input.service_type === 'results_checker') && !economy?.enabled) return null;

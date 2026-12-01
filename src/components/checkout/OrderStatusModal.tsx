@@ -1,3 +1,4 @@
+import {useOperatingMode} from '../../context/OperatingMode';
 import './receipt.css';
 import { OrderShield } from './OrderShield';
 import { startReceiptChecks } from '../../utils/receiptChecks';
@@ -33,6 +34,7 @@ const SEAL = { pending: Clock, progress: RefreshCw, success: CheckCircle2, atten
  * learns into the shared order state, so the Orders list never contradicts it.
  */
 export const OrderStatusModal: React.FC = () => {
+  const dataOnly = useOperatingMode().mode === 'DATA_ONLY';
   const {
     isStatusModalOpen,
     closeOrderStatus,
@@ -208,10 +210,11 @@ export const OrderStatusModal: React.FC = () => {
   // 3.6.3: while this service is paused (or slower than usual) the receipt explains it; a pause also withholds Buy again.
   const serviceNote = ['data', 'airtime', 'instant'].includes(view.service) ? serviceControl(view.service === 'instant' ? 'instant_bundle' : view.service, activeOrder.network, serviceStatus) : null;
   const pausedIncident = serviceNote?.blocksPurchases ? serviceNote : null;
-  const smartBuyAgain = delivered && Boolean(sessionToken && user && activeOrder.publicReference) && repeatable && !pausedIncident;
+  const showReorder = !dataOnly || activeOrder.serviceType === 'data' || activeOrder.serviceType === 'instant_bundle';
+  const smartBuyAgain = showReorder && delivered && Boolean(sessionToken && user && activeOrder.publicReference) && repeatable && !pausedIncident;
   // One primary action, chosen by the customer's situation: a problem is resolved before anything is sold.
   const needsHelp = view.tone === 'attention' || view.tone === 'refund';
-  const primary = activeOrder.serviceType === 'results_checker' ? 'results' : needsHelp ? 'help' : delivered && repeatable && !pausedIncident ? 'buy' : 'done';
+  const primary = activeOrder.serviceType === 'results_checker' ? 'results' : needsHelp ? 'help' : showReorder && delivered && repeatable && !pausedIncident ? 'buy' : 'done';
   const supportUrl = BUSINESS_CONFIG.getOrderSupportWhatsAppUrl(displayRef, activeOrder.recipientPhone);
   const mode = view.service === 'airtime' ? 'airtime' : view.service === 'instant' ? 'instant' : 'data';
 
@@ -388,7 +391,7 @@ export const OrderStatusModal: React.FC = () => {
           {sessionToken && user?.role === 'customer' && activeOrder.network === 'mtn' && view.service === 'data' && lookupReference && (
             <OrderShield key={sessionToken + lookupReference} token={sessionToken} reference={lookupReference} />
           )}
-          <PostPurchaseInvite order={activeOrder} onExplore={() => { closeOrderStatus(); setActivePage('earn'); }} />
+          {!dataOnly && <PostPurchaseInvite order={activeOrder} onExplore={() => { closeOrderStatus(); setActivePage('earn'); }} />}
 
           {/* WhatsApp Support Assistance (the main action already, when the order needs help) */}
           {primary !== 'help' && (

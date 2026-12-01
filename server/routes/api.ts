@@ -1,3 +1,5 @@
+import {operatingStatus,newPaystackPaymentsAllowed} from '../services/operatingMode.js';
+import {paymentPausedMessage,servicePausedMessage} from '../../shared/operatingMode.js';
 import { createFundedTelecomCheckoutOnce } from '../services/directCheckoutRecovery.js';
 import { supplierFundingEnabled, SupplierFundingStore, SupplierFundingUnavailable } from '../db/supplierFundingStore.js';
 import {campaignOrderContext} from '../services/campaignContext.js';
@@ -245,7 +247,19 @@ function restrictSharedMerchantCheckout(req: Request, res: Response, next: () =>
 }
 
 const walletCheckoutLimiter=createRateLimiter({windowMs:60_000,max:10});
-apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalAuth,campaignOrderContext, (req,res,next)=>req.body?.paymentMethod==='wallet'?walletCheckoutLimiter(req,res,next):next(), observeSalesRequest(salesCheckoutKind), async (req: Request, res: Response) => {
+apiRouter.post('/payments/initialize', async (req,res,next) => {
+  const {mode,revision} = res.locals.operatingStatus ?? await operatingStatus();
+  const body = req.body;
+  if (mode === 'DATA_ONLY' && (body?.paymentMethod === 'wallet' ||
+      (body?.serviceType !== undefined && !['data','instant_bundle'].includes(body.serviceType)) ||
+      typeof body?.productId === 'string' && /^(?:airtime(?:-|$)|mp_)/i.test(body.productId))) {
+    res.status(503).json({code:'SERVICE_SUSPENDED',error:servicePausedMessage}); return;
+  }
+  if (body?.paymentMethod !== 'wallet' && (revision === 'unavailable' || !newPaystackPaymentsAllowed())) {
+    res.status(503).json({code:'PAYMENTS_PAUSED',error:paymentPausedMessage}); return;
+  }
+  next();
+}, restrictSharedMerchantCheckout, optionalAuth,campaignOrderContext, (req,res,next)=>req.body?.paymentMethod==='wallet'?walletCheckoutLimiter(req,res,next):next(), observeSalesRequest(salesCheckoutKind), async (req: Request, res: Response) => {
   const reqStart = performance.now();
   try {
     const { productId, recipientPhone, phone: bodyPhone, customerPhone, customerEmail: suppliedCustomerEmail, customerName, serviceType, network: reqNetwork, amount: reqAmount } = req.body || {};
@@ -295,7 +309,10 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
       (req.query?.ref as string) ||
       null;
 
-    const referralContext = await ReferralService.resolveReferralContextForOrder({
+    const referralSuspended = res.locals.operatingStatus?.mode === 'DATA_ONLY';
+    const referralContext = referralSuspended
+      ? {referrerUserId:null,attributionId:null,referralCode:null}
+      : await ReferralService.resolveReferralContextForOrder({
       userId: req.user?.id || null,
       visitorKey,
       explicitCode: explicitReferralCode,
@@ -596,6 +613,10 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
         recipient_phone: phoneVal.normalized,
         network,
         service_type: 'instant_bundle',
+        ...(referralSuspended ? {commercial_context:{referralSuspended:true, regularMinor:pricing.customerTotalPesewas,
+          discountMinor:0, paidMinor:pricing.customerTotalPesewas,promotionId:null,promotionRevision:null,
+          pricingRevision:'instant',buyerPhone:null,supplierCostMinor:pricing.supplierCostPesewas,
+          reserveMinor:null,normalReserveMinor:null,contributionMinor:null}} : {}),
         product_id: `instant-${pkg.id}`,
         product_name_snapshot: pkg.name || `${pkg.dataAmount || 'Instant'} Data`,
         bundle_size_snapshot: isFlexi ? `GH₵${requestedMajorVal} Flexi` : (pkg.dataAmount || pkg.name || 'Instant Data'),
@@ -964,7 +985,7 @@ apiRouter.post('/payments/initialize', restrictSharedMerchantCheckout, optionalA
       referral_code: referralContext.referralCode,
     };
 
-    const result = await CommercialService.initialize(newOrder,req.body,offers);
+    const result = await CommercialService.initialize(newOrder,req.body,offers,referralSuspended);
     if(result.payment_provider==='wallet') {res.json({success:true,paymentMethod:'wallet',orderRef:result.public_reference,reference:result.payment_reference,status:result.status,amountPesewas:result.amount});return;}
     sendDataCheckout(result);
   } catch (err) {
@@ -1001,7 +1022,7 @@ apiRouter.get('/payments/verify/:reference', async (req: Request, res: Response)
     // If already marked paid or beyond, return safe details immediately
     if (order.status !== 'pending_payment' && order.payment_status === 'success') {
       let confirmedOrder=order;
-      if(order.commercial_context){await CommercialService.sync(order);if(order.status==='paid'&&!order.manual_review){const recovered=await FulfilmentService.processPaidOrder(order.payment_reference,order.paid_at!,'Direct payment recovery');confirmedOrder=recovered.order||order;}}
+      if(order.commercial_context&&order.service_type!=='instant_bundle'){await CommercialService.sync(order);if(order.status==='paid'&&!order.manual_review){const recovered=await FulfilmentService.processPaidOrder(order.payment_reference,order.paid_at!,'Direct payment recovery');confirmedOrder=recovered.order||order;}}
       if(order.store_context){await WebsiteBusinessService.syncOrder(order);if(order.status==='paid')await FulfilmentService.processPaidOrder(order.payment_reference,order.paid_at!,'Managed store payment recovery');}
       res.json({
         verified: true,
@@ -1247,42 +1268,45 @@ apiRouter.post('/auth/register', signupRateLimiter, async (req: Request, res: Re
       return AuthStore.createSession(user.id, rawToken, Boolean(rememberMe), client);
     });
 
-    // Mystery Earn: Ensure permanent referral profile is generated
-    try {
-      await ReferralStore.getOrCreateProfile(user.id);
-    } catch (refErr) {
-      console.warn('[Auth] Failed to initialize referral profile:', refErr);
-    }
+    if ((res.locals.operatingStatus ?? await operatingStatus()).mode !== 'DATA_ONLY') {
+      // Mystery Earn: Ensure permanent referral profile is generated
+      try {
+        await ReferralStore.getOrCreateProfile(user.id);
+      } catch (refErr) {
+        console.warn('[Auth] Failed to initialize referral profile:', refErr);
+      }
 
-    // Mystery Earn: Bind first-touch referral attribution if supplied
-    const refCode = (req.body?.referralCode || req.body?.ref || req.query?.ref) as string | undefined;
-    const visitorKey = (req.body?.visitorKey || req.headers['x-visitor-key']) as string | undefined;
-    if (refCode) {
-      try {
-        await ReferralService.captureVisitorReferral({
-          code: refCode,
-          visitorKey: visitorKey || null,
-          landingPath: req.body?.landingPath || null,
-          userAgent: (req.headers['user-agent'] as string) || null,
-          currentUserId: user.id,
-        });
-      } catch (bindErr) {
-        console.warn('[Auth] Failed to bind referral code on signup:', bindErr);
-      }
-    } else if (visitorKey) {
-      try {
-        const guestAttr = await ReferralStore.findAttributionByVisitorKey(visitorKey);
-        if (guestAttr && guestAttr.referrer_user_id !== user.id) {
-          await ReferralStore.bindAttributionToUser({
-            referredUserId: user.id,
-            referrerUserId: guestAttr.referrer_user_id,
-            sourceCode: guestAttr.source_code,
-            visitorKey,
+      // Mystery Earn: Bind first-touch referral attribution if supplied
+      const refCode = (req.body?.referralCode || req.body?.ref || req.query?.ref) as string | undefined;
+      const visitorKey = (req.body?.visitorKey || req.headers['x-visitor-key']) as string | undefined;
+      if (refCode) {
+        try {
+          await ReferralService.captureVisitorReferral({
+            code: refCode,
+            visitorKey: visitorKey || null,
+            landingPath: req.body?.landingPath || null,
+            userAgent: (req.headers['user-agent'] as string) || null,
+            currentUserId: user.id,
           });
+        } catch (bindErr) {
+          console.warn('[Auth] Failed to bind referral code on signup:', bindErr);
         }
-      } catch (bindErr) {
-        console.warn('[Auth] Failed to bind visitor key referral on signup:', bindErr);
+      } else if (visitorKey) {
+        try {
+          const guestAttr = await ReferralStore.findAttributionByVisitorKey(visitorKey);
+          if (guestAttr && guestAttr.referrer_user_id !== user.id) {
+            await ReferralStore.bindAttributionToUser({
+              referredUserId: user.id,
+              referrerUserId: guestAttr.referrer_user_id,
+              sourceCode: guestAttr.source_code,
+              visitorKey,
+            });
+          }
+        } catch (bindErr) {
+          console.warn('[Auth] Failed to bind visitor key referral on signup:', bindErr);
+        }
       }
+
     }
 
     res.status(201).json({
@@ -1518,6 +1542,10 @@ apiRouter.get('/account/orders/:reference/reorder', requireAuth, reorderLimit, a
     // Only the public reference names an order here (never a payment reference or internal id), and only its owner may ask.
     const order = await OrdersStore.findAccountOrderByReference(req.user!.id, reference);
     if (!order || order.public_reference !== reference || order.user_id !== req.user!.id) { notFound(); return; }
+    if (res.locals.operatingStatus?.mode === 'DATA_ONLY' && (order.store_context || order.marketplace_context ||
+        ![null,undefined,'data','instant_bundle'].includes(order.service_type))) {
+      res.status(503).json({code:'SERVICE_SUSPENDED',error:servicePausedMessage}); return;
+    }
     res.json({ success: true, reorder: await resolveReorder(order) });
   } catch {
     console.error('Reorder lookup unavailable');

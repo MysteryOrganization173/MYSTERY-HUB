@@ -1,0 +1,39 @@
+import type { RequestHandler } from 'express';
+import { operatingStatus } from '../services/operatingMode.js';
+import { dataPublicPage, servicePausedMessage } from '../../shared/operatingMode.js';
+
+// Match methods and routes, not service names supplied by the browser. The default for new public APIs is closed.
+const reads = /^\/api\/(?:health|operating-mode|auth\/me|service-status|seasonal\/status|commercial\/(?:products|quote\/[^/]+)|instant-bundles(?:\/[^/]+\/quote)?|websites\/[^/]+\/store-orders\/[^/]+|results-checkers\/orders\/[^/]+\/receipt|orders\/(?:lookup\/[^/]+|my-orders)|account\/orders(?:\/[^/]+\/reorder)?|payments\/verify\/[^/]+|sms\/(?:arkesel\/callback|preferences)|notifications\/(?:config|preferences|subscriptions|guest))$/i;
+const writes = /^\/api\/(?:auth\/(?:register|login|logout|logout-all|change-password)|payments\/(?:initialize|cancel)|finance\/topups\/[^/]+\/verify|webhooks\/(?:paystack|success-biz-hub))$/i;
+export function dataApiAllowed(method: string, path: string) {
+  const canonical = path.replace(/\/$/, '');
+  if (/^\/api\/admin(?:\/|$)/i.test(canonical)) return true; // Individual Admin routers authorize all their operations.
+  if (method === 'GET' || method === 'HEAD') return reads.test(canonical);
+  if (method === 'POST') return writes.test(canonical);
+  if (method === 'PATCH') return /^\/api\/auth\/profile$/i.test(canonical) || /^\/api\/notifications\/preferences$/i.test(canonical);
+  if (method === 'PUT') return /^\/api\/(?:(?:sms|notifications)\/preferences|auth\/receipt-email)$/i.test(canonical);
+  return method === 'DELETE' && /^\/api\/notifications\/(?:subscriptions\/[^/]+|guest)$/i.test(canonical);
+}
+
+export const enforceOperatingMode: RequestHandler = async (req,res,next) => {
+  // Recovery callbacks must never wait for the public mode setting. Their original auth is unchanged.
+  if (req.method==='POST' && /^\/api\/webhooks\/(?:paystack|success-biz-hub)\/?$/i.test(req.path) ||
+      req.method==='GET' && /^\/api\/sms\/arkesel\/callback\/?$/i.test(req.path) ||
+      /^\/api\/admin(?:\/|$)/i.test(req.path)) {next();return;}
+  // Public assets are inert, including cached JS needed for order recovery and the Admin shell.
+  if (/^\/(?:assets|og)\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:js|css|json|webmanifest|png|jpe?g|svg|webp|avif|ico|woff2?|mp4|webm|gif)$/i.test(req.path) || /^\/(?:manifest\.json|push-sw\.js|robots\.txt|sitemap\.xml)$/i.test(req.path) ||
+      /^\/(?:@vite|@react-refresh|src|node_modules)\b/.test(req.path) && process.env.NODE_ENV !== 'production') {next();return;}
+  const status = await operatingStatus();
+  res.locals.operatingStatus = status;
+  if (status.mode === 'FULL_PLATFORM') { next();return; }
+  if (/^\/api(?:\/|$)/i.test(req.path)) {
+    if (dataApiAllowed(req.method,req.path)) { next();return; }
+    res.status(503).set('Cache-Control','no-store').json({code:'SERVICE_SUSPENDED',error:servicePausedMessage});
+    return;
+  }
+  const search = new URLSearchParams(req.originalUrl.split('?').slice(1).join('?'));
+  if (dataPublicPage(req.path,search)) { next();return; }
+  res.status(503).set({'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}).type('html').send(
+    '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Service temporarily unavailable | Mystery Hub</title><h1>Service temporarily unavailable</h1><p><a href="/data">Data bundles</a> · <a href="/orders">Track an order</a> · <a href="/help">Support</a></p></html>'
+  );
+};

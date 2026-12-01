@@ -1,3 +1,5 @@
+import {newPaystackPaymentsAllowed} from './operatingMode.js';
+import {paymentPausedMessage} from '../../shared/operatingMode.js';
 import { SupplierFundingStore } from '../db/supplierFundingStore.js';
 /**
  * Server-Side Paystack Payment Service
@@ -142,6 +144,7 @@ export class PaystackServerService {
   }
 
   private static async sendInitialization(params: PaystackInitializeParams): Promise<PaystackInitializeResult> {
+    if (!newPaystackPaymentsAllowed()) return { success:false,reference:params.reference,error:paymentPausedMessage,definitiveFailure:true };
     const secretKey = this.getSecretKey();
     const isProd = process.env.NODE_ENV === 'production';
 

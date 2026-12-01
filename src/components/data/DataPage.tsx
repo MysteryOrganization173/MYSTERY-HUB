@@ -1,3 +1,4 @@
+import { useOperatingMode } from '../../context/OperatingMode';
 import { DataNetworkSelector, DATA_NETWORK_CHOICES } from './DataNetworkSelector';
 import { BUSINESS_CONFIG } from '../../config/business';
 import { Money } from '../purchase/Money';
@@ -76,7 +77,7 @@ export const DataPage: React.FC = () => {
   const welcomeOffer=useWelcomeOffer(DATA_BUNDLES);
   const {
     openCheckout,
-    dataProductMode,
+    dataProductMode: requestedMode,
     setDataProductMode,
     dataNetwork: activeNetwork,
     setDataNetwork: setActiveNetwork,
@@ -85,6 +86,8 @@ export const DataPage: React.FC = () => {
     openAuth,
   } = useApp();
   const season = useSeason();
+  const dataOnly = useOperatingMode().mode === "DATA_ONLY";
+  const dataProductMode = dataOnly && requestedMode === "airtime" ? "data" : requestedMode;
 
   const [sizeFilter, setSizeFilter] = useState<'all' | 'small' | 'medium' | 'large'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -400,7 +403,7 @@ export const DataPage: React.FC = () => {
         <div className="space-y-2.5 sm:space-y-3">
           {/* 4 Product Mode Navigation Tabs / Discovery Shortcuts: one sliding indicator carries the active service. */}
           <div onFocus={revealFocusedChip} className="mh-chip-scroll items-center gap-2 -mx-4 px-4 sm:mx-0 sm:px-0">
-            <div role="group" aria-label="Choose a service" className="mh-ds-modes" style={{ '--mode': MODE_INDEX[dataProductMode] } as React.CSSProperties}>
+            <div role="group" aria-label="Choose a service" className="mh-ds-modes" style={{ '--mode': MODE_INDEX[dataProductMode], '--modes': dataOnly ? 2 : 3 } as React.CSSProperties}>
               <span className="mh-ds-modes-thumb" aria-hidden="true" />
               <button
                 type="button"
@@ -428,7 +431,7 @@ export const DataPage: React.FC = () => {
                 <span><Zap aria-hidden="true" className={dataProductMode === 'instant' ? 'fill-current' : 'text-amber-300'} />Instant</span>
                 <small>Network packages</small>
               </button>
-              <button
+              {!dataOnly && <button
                 type="button"
                 aria-label="Airtime"
                 aria-pressed={dataProductMode === 'airtime'}
@@ -437,9 +440,9 @@ export const DataPage: React.FC = () => {
               >
                 <span><Smartphone aria-hidden="true" />Airtime</span>
                 <small>MTN, AT and Telecel</small>
-              </button>
+              </button>}
             </div>
-            <button
+            {!dataOnly && <button
               type="button"
               aria-label="AFA Registration"
               onClick={() => setActivePage('afa')}
@@ -448,7 +451,7 @@ export const DataPage: React.FC = () => {
             >
               <BadgeCheck aria-hidden="true" />
               <span>AFA<span className="hidden sm:inline"> Registration</span></span>
-            </button>
+            </button>}
           </div>
 
           {/* One network selector, backed by the existing AppContext state. */}

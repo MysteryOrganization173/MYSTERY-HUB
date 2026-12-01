@@ -1,3 +1,4 @@
+import type {OperatingMode, OperatingStatus} from '../../../../shared/operatingMode';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { commercialRequest } from '../../../services/commercialApi';
 import { AdminPanel, AdminButton, AdminNotice, AdminSheet, StatusPill, RefreshButton, adminField, adminLabel, type AdminTone } from '../ui/AdminUi';
@@ -44,6 +45,8 @@ const errorText = (e: any) => e?.status === 409 ? `${e.message} Your edits are s
 const loadErrorText = (e: any) => typeof e?.status === 'number' ? errorText(e) : 'We could not reach the server. Check the connection, then refresh.';
 
 export function AdminServiceControlCenter({ token }: { token: string }) {
+  const [operating,setOperating] = useState<OperatingStatus|null>(null);
+  const [modeBusy,setModeBusy] = useState(false);
   const [view, setView] = useState<AdminView | null>(null);
   const [loading, setLoading] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [sheet, setSheet] = useState<{ kind: 'control'; scope: ScopeView } | { kind: 'announcement'; item: Announcement | null } | null>(null);
@@ -51,15 +54,16 @@ export function AdminServiceControlCenter({ token }: { token: string }) {
   const refresh = useCallback(async () => {
     const mine = ++generation.current; setLoading(true); setError('');
     try {
-      const next = await commercialRequest('admin/service-control', token);
+      const [next,mode] = await Promise.all([commercialRequest('admin/service-control', token),commercialRequest('admin/service-control/operating-mode',token)]);
       if (generation.current !== mine) return;
       if (!next || !Array.isArray(next.scopes) || !next.controls || !next.announcements) throw Error('Invalid response');
       setView(next);
+      setOperating(mode);
     } catch (e) { if (generation.current === mine) setError(loadErrorText(e)); } // the last confirmed view stays; every save is version-checked
     finally { if (generation.current === mine) setLoading(false); }
   }, [token]);
   // A different session never sees the previous one's view, and a late answer for it is dropped.
-  useEffect(() => { setView(null); setSheet(null); setNotice(''); void refresh(); return () => { generation.current++; }; }, [refresh]);
+  useEffect(() => { setView(null); setOperating(null); setSheet(null); setNotice(''); void refresh(); return () => { generation.current++; }; }, [refresh]);
 
   const save = async (path: 'control' | 'announcement', body: Record<string, unknown>, done: string) => {
     const result = await commercialRequest(`admin/service-control/${path}`, token, { ...body, confirmed: true });
@@ -70,8 +74,27 @@ export function AdminServiceControlCenter({ token }: { token: string }) {
   };
 
   const paused = view?.scopes.filter((s) => s.blocksPurchases).length ?? 0, delayed = view?.scopes.filter((s) => s.control.state === 'delayed').length ?? 0;
+  const changeMode = async (mode:OperatingMode) => {
+    if (!operating || modeBusy) return;
+    const confirmation=window.prompt(`Type ${mode} to change the public storefront. Payment approval is managed separately.`);
+    if (confirmation !== mode) return;
+    setModeBusy(true);setError('');
+    try {
+      setOperating(await commercialRequest('admin/service-control/operating-mode',token,{mode,confirmation,expectedRevision:operating.revision}));
+      setNotice('Public operating mode updated.');
+    } catch (e) { setError(errorText(e)); }
+    finally { setModeBusy(false); }
+  };
   return (
     <AdminPanel id="service-control-center" title="Service Control Center" description="Pause or reopen new purchases by service and network, and tell customers. Existing orders, payments, recovery and refunds are never affected." actions={<RefreshButton onClick={() => void refresh()} busy={loading} />}>
+      {operating && <section className="mb-4 space-y-2 rounded-xl border border-emerald-500/20 p-4">
+        <h3 className="font-semibold">Public operating mode</h3>
+        <p>{operating.mode === 'DATA_ONLY' ? 'Data only' : 'Full platform'} · {operating.newPaystackPayments ? 'New Paystack attempts permitted by configuration' : 'New Paystack payments paused'}</p>
+        <p className="text-sm text-slate-400">Restoring the full platform leaves individual payment, supplier and merchant approval controls in force.</p>
+        <AdminButton disabled={modeBusy || loading} onClick={()=>void changeMode(operating.mode==='DATA_ONLY'?'FULL_PLATFORM':'DATA_ONLY')}>
+          {operating.mode==='DATA_ONLY'?'Restore full platform':'Switch to Data only'}
+        </AdminButton>
+      </section>}
       <div className="space-y-5">
         {error && <AdminNotice tone="danger" title={view ? 'Could not refresh; showing the last confirmed state' : 'The Service Control Center could not load'}>{error}</AdminNotice>}
         {notice && <p role="status" className="rounded-xl border border-emerald-800 bg-emerald-950/30 p-3 text-sm text-emerald-200">{notice}</p>}

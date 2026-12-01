@@ -1,3 +1,4 @@
+import {newPaystackPaymentsAllowed} from './operatingMode.js';
 import {getDirectCanonicalProduct} from '../data/directSupplierCatalog.js';
 import {supplierFundingEnabled} from '../db/supplierFundingStore.js';
 import { sharedMerchantCheckoutAvailable } from '../../shared/paymentAvailability.js';
@@ -47,7 +48,7 @@ export function isSharedMerchantOrder(order: OrderRecord): boolean {
 
 /** AFA uses a dedicated initializer. Its approval never changes the generic merchant allowlist. */
 export function afaPaystackEnabled(): boolean {
-  return process.env.AFA_PAYSTACK_CHECKOUT_ENABLED === 'true' &&
+  return newPaystackPaymentsAllowed() && process.env.AFA_PAYSTACK_CHECKOUT_ENABLED === 'true' &&
     process.env.PAYSTACK_SECRET_KEY?.trim().startsWith('sk_live_') === true && !supplierFundingEnabled();
 }
 
@@ -60,7 +61,7 @@ export function isAfaPaystackOrder(order:OrderRecord):boolean {
 
 /** This approval switch is independent of the main shared-merchant service allowlist. */
 export function managedDataStoreCheckoutEnabled(): boolean {
-  return process.env.MANAGED_DATA_STOREFRONT_CHECKOUT_ENABLED === 'true' &&
+  return newPaystackPaymentsAllowed() && process.env.MANAGED_DATA_STOREFRONT_CHECKOUT_ENABLED === 'true' &&
     (process.env.NODE_ENV !== 'production' || process.env.PAYSTACK_SECRET_KEY?.trim().startsWith('sk_live_') === true);
 }
 
