@@ -33,6 +33,7 @@ afaRouter.post('/payments/initialize', requireAuth,(_req,res,next)=>{
   next();
 },campaignOrderContext, createRateLimiter({windowMs:600_000,max:10}), async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  let createdOrderId:string | undefined;
   try {
     if (!req.body || Array.isArray(req.body) || Buffer.byteLength(JSON.stringify(req.body)) > 8192) { res.status(413).json({error:'Registration request is too large.'}); return; }
     if (req.body.consent !== true) { res.status(400).json({error:'Please authorize submission of your registration details.',field:'consent'}); return; }
@@ -62,6 +63,7 @@ afaRouter.post('/payments/initialize', requireAuth,(_req,res,next)=>{
       promotionId:null,promotionRevision:null,buyerPhone:null,afaCostConfirmed:true,supplierCostMinor:supplierCost,reserveMinor:null,contributionMinor:null,
       ...(quote.campaign?{standardMinor:quote.standardMinor!,priceCampaignId:quote.campaign.id,priceCampaignRevision:quote.pricingRevision}:{})};
     await AfaStore.create(order, payload);
+    createdOrderId=id;
     const payment = await PaystackServerService.initializeAfaTransaction(reference,req.user!.id,`${origin}/afa`);
     if (!payment.success) {
       // An ambiguous provider outcome keeps the same registration and reference for verification.
@@ -75,7 +77,8 @@ afaRouter.post('/payments/initialize', requireAuth,(_req,res,next)=>{
     }
     res.json({success:true,orderRef:publicRef,reference,authorizationUrl:payment.authorizationUrl,accessCode:payment.accessCode,amountPesewas:order.amount,amountGhc:order.amount/100,currency:'GHS',isSimulated:payment.isSimulated || false});
   } catch (err) {
-    // The fresh quote is read after the transaction, so no supplier call happens while it holds locks.
+    if (createdOrderId) await OrdersStore.expireOrder(createdOrderId,'afa_initialization_never_started').catch(()=>{});
+    // If the initialization claim exists its original order and reference remain recoverable.
     if (err instanceof FinanceError) {res.status(err.status).json({error:err.message});return;}
     if (err instanceof AfaValidationError) { res.status(400).json({error:err.message,field:err.field}); return; }
     if (err instanceof AfaDuplicateError || (err as {code?:string}).code === '23505') { res.status(409).json({error:new AfaDuplicateError().message}); return; }

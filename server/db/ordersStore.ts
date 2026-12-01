@@ -11,6 +11,7 @@ import { WebsiteBusinessService } from '../services/websiteBusinessService.js';
  * for local development environments.
  */
 
+import { FinanceStore } from './financeStore.js';
 import { AfaStore } from './afaStore.js';
 import { FinanceService } from '../services/financeService.js';
 import { getPool, initDatabase } from './connection.js';
@@ -680,7 +681,27 @@ export class OrdersStore {
       return { order: existing, expired: false, alreadyPaid: true };
     }
 
-    if (existing.commercial_context?.afaCostConfirmed) return {order:existing,expired:false,alreadyPaid:false};
+    if (existing.service_type==='afa' && existing.commercial_context?.afaCostConfirmed) {
+      if (!existing.user_id) return {order:existing,expired:false,alreadyPaid:false};
+      // The initializer holds the same per-buyer transaction lock while writing its claim.
+      // Either expiry wins while the order is still unsent, or the durable claim preserves it.
+      const closed=await FinanceStore.transaction(existing.user_id,async tx=>{
+        if (await tx.find(AfaStore.paymentInitializationKey(existing.id))) return null;
+        if (tx.client) return (await tx.client.query<OrderRecord>(`UPDATE orders SET status='expired',payment_status='expired',
+          failure_reason=$2,payment_closed_at=clock_timestamp(),updated_at=clock_timestamp()
+          WHERE id=$1 AND user_id=$3 AND service_type='afa' AND status='pending_payment' AND payment_status='pending'
+          AND paid_at IS NULL RETURNING *`,[existing.id,failureReason,tx.userId])).rows[0]??null;
+        const current=await this.findOrder(existing.id);
+        if (current?.status!=='pending_payment' || current.payment_status!=='pending' || current.paid_at) return null;
+        const now=new Date().toISOString();
+        const expired:OrderRecord={...current,status:'expired',payment_status:'expired',failure_reason:failureReason,payment_closed_at:now,updated_at:now};
+        this.restoreResolutionMemory(expired);
+        return expired;
+      });
+      if (closed) await AfaStore.onOrderTerminal(closed);
+      const current=closed??await this.findOrder(ref);
+      return {order:current,expired:!!closed,alreadyPaid:current?.payment_status==='success'};
+    }
 
     const nowIso = new Date().toISOString();
     const updated: OrderRecord = {
@@ -799,6 +820,11 @@ export class OrdersStore {
             if (expired.expired) expiredCount++;
             continue;
           }
+          if (order.service_type==='afa' && order.commercial_context?.afaCostConfirmed &&
+              (await this.expireOrder(order.id,'afa_initialization_never_started')).expired) {
+            expiredCount++;
+            continue;
+          }
           const txRes = await PaystackServerService.verifyTransaction(order.payment_reference);
           await CommercialService.paymentFailed(order,txRes);
 
@@ -823,8 +849,8 @@ export class OrdersStore {
             }
             if ((await this.cancelOrder(order.id,'paystack_abandoned_reconciled')).cancelled) cancelledCount++;
           } else if (txRes.status === 'pending') {
-            if ((await this.expireOrder(order.id,'stale_pending_payment_expired')).expired) expiredCount++;
-            else if (order.commercial_context?.afaCostConfirmed) unresolvedCount++;
+            if (order.commercial_context?.afaCostConfirmed) unresolvedCount++;
+            else if ((await this.expireOrder(order.id,'stale_pending_payment_expired')).expired) expiredCount++;
           } else {
             unresolvedCount++;
           }

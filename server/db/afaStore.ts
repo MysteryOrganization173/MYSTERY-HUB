@@ -17,6 +17,7 @@ const memory = new Map<string, AfaRecord>();
 const locks = new Map<string, Promise<void>>();
 export class AfaDuplicateError extends Error { constructor() { super('This number already has an active or completed AFA registration through Mystery Hub. Contact support if you need help.'); } }
 export class AfaStore {
+  static paymentInitializationKey(orderId:string) { return `afa-init:${orderId}`; }
   static clearTestStore() { if (process.env.NODE_ENV !== 'test') throw new Error('Test only'); memory.clear(); locks.clear(); }
   static async create(order: OrderRecord, payload: AfaPayload, transactionClient?: import('pg').PoolClient): Promise<void> {
     const record: AfaRecord = { id: randomUUID(), order_id: order.id, phone: order.recipient_phone,

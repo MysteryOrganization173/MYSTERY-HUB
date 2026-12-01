@@ -1144,11 +1144,11 @@ export async function handlePaystackWebhook(req: Request, res: Response): Promis
         }
         const order = await OrdersStore.findOrder(paymentRef);
         if (order) {
-          if(order.store_context&&!isValidSignature){res.status(401).json({error:'Invalid signature.'});return;}
+          if((order.store_context || order.commercial_context?.afaCostConfirmed) && !isValidSignature){res.status(401).json({error:'Invalid signature.'});return;}
           // Idempotent update & centralized fulfillment
           const validationError = validateOrderPayment(order, {
             isVerified: data.status === 'success', status: data.status,
-            reference: paymentRef, currency, amountPesewas, metadata:data.metadata,
+            reference: paymentRef, currency, amountPesewas, metadata:data.metadata,isTestMode:data.domain==='test',
           });
           if (!validationError) {
             await FulfilmentService.processPaidOrder(

@@ -257,3 +257,20 @@ test('AFA dedicated checkout blocks stale/missing cost, low float and test mode 
  assert.equal((await C.afaCheckoutQuote()).available,false);
  assert.equal((await pay()).status,503);assert.equal(OrdersStore.adminDevOrders().length,0);
 });
+
+test('pre-claim failure expires only the unsent AFA order and releases the encrypted registration safely',async()=>{
+ process.env.AFA_PAYSTACK_CHECKOUT_ENABLED='true';await activeConfig();
+ const q=await C.afaCheckoutQuote(),body={expectedTotalMinor:q.totalMinor,pricingRevision:q.pricingRevision};
+ const initial=PaystackServerService.initializeAfaTransaction;
+ PaystackServerService.initializeAfaTransaction=async()=>{throw Error('Synthetic pre-claim outage');};
+ try {
+  assert.equal((await pay(body)).status,503);
+  const unstarted=OrdersStore.adminDevOrders()[0];
+  assert.equal(unstarted.status,'expired');
+  assert.equal((await AfaStore.find(unstarted.id))?.encrypted_payload,null);
+ } finally {PaystackServerService.initializeAfaTransaction=initial;}
+ let called=0;
+ globalThis.fetch=async()=>{called++;return new Response('{}',{status:503});};
+ assert.equal((await pay(body)).status,503);
+ assert.equal(called,1,'the same recipient can create a genuinely new attempt');
+});

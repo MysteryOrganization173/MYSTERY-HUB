@@ -87,7 +87,7 @@ export class PaystackServerService {
     if (!original || !pending(original) || !original.supplier_cost_minor) return unavailable;
     if (!(await AfaService.publicConfig()).available || !await AfaService.coversCost(original.supplier_cost_minor,true)) return unavailable;
     const result = await FinanceStore.transaction(buyerId,async tx=>{
-      const key=`afa-init:${original.id}`;
+      const key=AfaStore.paymentInitializationKey(original.id);
       if (await tx.find(key)) return {state:'claimed' as const};
       const price=await CommercialService.afaPrice(tx), cost=await CommercialService.afaCheckoutCost(tx);
       const order=tx.client?(await tx.client.query<typeof original>('SELECT * FROM orders WHERE id=$1 FOR UPDATE',[original.id])).rows[0]:

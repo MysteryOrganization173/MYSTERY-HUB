@@ -297,10 +297,10 @@ test('bulk discount uses half-up pesewa rounding at the threshold',async()=>{
   assert.equal(preview.rows[0].proposedMinor,623);
 });
 
-test('a suspended published owner cannot initiate a managed payment even with enabled seller prices',async t=>{
+test('a disabled published owner cannot initiate a managed payment even with enabled seller prices',async t=>{
  process.env.MANAGED_DATA_STOREFRONT_CHECKOUT_ENABLED='true';
  t.after(()=>{delete process.env.MANAGED_DATA_STOREFRONT_CHECKOUT_ENABLED;});
- await AuthStore.updateUserStatus('owner','suspended');
+ await AuthStore.updateUserStatus('owner','disabled');
  assert.equal((await Business.catalog(site.id)).checkoutAvailable,false);
  await assert.rejects(Business.initialize(site.id,{productId:'mtn-1gb',recipientPhone:'0241111122',
    customerEmail:'receipt@fixture.test',requestId:randomUUID(),expectedMinor:500}));
