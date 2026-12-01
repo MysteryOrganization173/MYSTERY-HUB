@@ -470,7 +470,7 @@ test('every customer surface that could start a purchase reads the shared status
     assert.match(home, /incident\?\.blocksPurchases \? <ServiceInlineNotice control=\{incident\}>/, file);
   }
   const app = code('src/App.tsx');
-  assert.match(app, /<Navbar \/>\}\s*\{!dataOnly && <AnnouncementBar page=\{activePage\} \/>\}/);
+  assert.match(app, /<Navbar \/>\}\s*(?:\{\}\s*)?\{!dataOnly && <AnnouncementBar page=\{activePage\} \/>\}/);
   assert.match(app, /<AnnouncementModal page=\{activePage\} blocked=\{isCheckoutOpen \|\| isStatusModalOpen \|\| isAuthModalOpen\} \/>/, 'the exceptional modal never covers checkout, a receipt or sign-in');
   const receipt = code('src/components/checkout/OrderStatusModal.tsx');
   assert.match(receipt, /const smartBuyAgain = showReorder && delivered && Boolean\(sessionToken && user && activeOrder\.publicReference\) && repeatable && !pausedIncident;/);
