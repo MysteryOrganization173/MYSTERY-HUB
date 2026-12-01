@@ -1,3 +1,4 @@
+import {qualifiedTelcoghMappings} from '../suppliers/telcogh/client.js';
 import { supplierFundingEnabled, SupplierFundingStore } from '../db/supplierFundingStore.js';
 import {createHash} from 'node:crypto';
 import {OrdersStore} from '../db/ordersStore.js';
@@ -16,6 +17,9 @@ export function recoveryBlock(o:OrderRecord):string|null {
     return 'Only an unclaimed, verified paid order is eligible. Claimed, failed or uncertain submissions require supplier reconciliation; missing ID is not proof of nonacceptance.';
   if(o.service_type!=='data'||o.store_context||o.payment_status!=='success'||!o.paid_at||o.currency!=='GHS'||!Number.isSafeInteger(o.amount)||o.amount<=0)
     return 'This recovery action supports direct paid Data orders only. Use the existing service-specific reconciliation for other services.';
+  if(o.supplier_provider==='telcogh' && (!isFundingHold(o) || !qualifiedTelcoghMappings.some(m=>
+      m.hubProductId===o.product_id && m.network===o.network && m.size===o.bundle_size_snapshot && String(m.productId)===o.supplier_offer_ref)))
+    return 'The original TELCOGH route is unavailable for recovery. Keep this payment in review.';
   return null;
 }
 const intentKey='admin-supplier-recovery-once';
@@ -51,8 +55,11 @@ export class AdminOrderRecovery {
       const valid=await FinanceStore.read(initial.user_id,async tx=>{const ops=await tx.operations(),purchase=ops.find(p=>p.kind==='purchase'&&p.state==='completed'&&p.payload.orderId===initial.id&&p.amount_minor===initial.amount);return !!purchase&&!ops.some(p=>p.kind==='refund'&&p.payload.orderId===initial.id)&&(await tx.ledger()).filter(e=>e.operation_id===purchase.id&&e.bucket==='wallet').reduce((s,e)=>s+e.delta_minor,0)===-initial.amount;});
       if(!valid)throw new FinanceError('Original Wallet debit could not be verified.',409);
     }else throw new FinanceError('Unsupported payment provenance.',409);
-    const provider=FulfilmentService.getProviderForOrder(initial);
-    if(!provider.client.isConfigured()||!provider.client.isFulfillmentEnabled()||FulfilmentService.isTestPaymentEnvironment())throw new FinanceError('Live supplier dispatch is disabled. Nothing was sent.',503);
+    if(FulfilmentService.isTestPaymentEnvironment())throw new FinanceError('Live supplier dispatch is disabled. Nothing was sent.',503);
+    if(initial.supplier_provider!=='telcogh') {
+      const provider=FulfilmentService.getProviderForOrder(initial);
+      if(!provider.client.isConfigured()||!provider.client.isFulfillmentEnabled())throw new FinanceError('Live supplier dispatch is disabled. Nothing was sent.',503);
+    }
     const preflight=await FulfilmentService.preflightExistingData(initial);
     if(!preflight.allowed)throw new FinanceError(preflight.customerMessage||'Supplier preflight did not permit recovery.',409);
     const claimed=await OrderResolutionStore.transaction(initial.id,null,async client=>{

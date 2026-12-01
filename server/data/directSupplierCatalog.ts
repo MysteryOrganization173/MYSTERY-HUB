@@ -37,5 +37,10 @@ export function buildDirectSupplierCatalog(approvals=approvedDirectExpansions,ma
 
 export const directCatalogue = buildDirectSupplierCatalog();
 export function getDirectCanonicalProduct(id:string) {
-  return getAuthoritativeProduct(id) ?? directCatalogue.find(p=>p.product.id===id)?.product ?? null;
+  return getAuthoritativeProduct(id) ?? directCatalogue.find(p=>p.requiresFunding && p.product.isActive && p.product.id===id)?.product ?? null;
+}
+
+// Existing Paystack attempts remain verifiable when a previously sold expansion is withdrawn.
+export function isDirectExpansionIdentity(id:string,network:string,size:string) {
+  return candidates.some(candidate=>candidate.id===id && candidate.network===network && candidate.dataAmount===size);
 }

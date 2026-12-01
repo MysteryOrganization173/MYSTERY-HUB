@@ -1,5 +1,5 @@
 import {directCatalogue} from '../data/directSupplierCatalog.js';
-import {telcoghOffer, dispatchTelcogh, refreshTelcogh} from '../suppliers/telcogh/fulfilment.js';
+import {telcoghOffer, dispatchTelcogh, refreshTelcogh, readTelcoghCost} from '../suppliers/telcogh/fulfilment.js';
 import {qualifiedTelcoghMappings} from '../suppliers/telcogh/client.js';
 import type {VerifiedRouteOffer} from '../suppliers/directRouteSelection.js';
 import { instantBundleDispatchCost, toPublicInstantBundle } from '../data/instantBundlePricing.js';
@@ -117,6 +117,22 @@ export class FulfilmentService {
   ): Promise<PreflightResult> {
     try { this.resolveRoute({service:'data',network}); } catch { return {allowed:false,code:'SERVICE_TEMPORARILY_UNAVAILABLE',customerMessage:'Supplier service is temporarily unavailable.'}; }
     return observeSalesPreflight('data',()=>this.preflightData(network,bundleSize,recipientPhone));
+  }
+  static async observeDataCosts(id:string,network:string,size:string) {
+    const entry = directCatalogue.find(e=>e.product.id===id);
+    if (!entry) return [];
+    const costs:{provider:'success_biz_hub'|'telcogh';costMinor:number}[] = [];
+    if (entry.sbh) {
+      const p=(await this.provider.resolvePackage(network,size).catch(()=>null))?.resolved;
+      if (p && p.supplierCostMinor>0 && (entry.sbh===true ||
+          (p.offerSlug||p.offerId)===entry.sbh.offerRef && p.package.id===entry.sbh.packageId &&
+          (p.package.validity??p.offer.validity)===entry.sbh.validity)) costs.push({provider:'success_biz_hub',costMinor:p.supplierCostMinor});
+    }
+    if (supplierFundingEnabled() && entry.telcogh) {
+      const cost=await readTelcoghCost(id,network,size);
+      if (cost!==null) costs.push({provider:'telcogh',costMinor:cost});
+    }
+    return costs;
   }
   static async newDataPreflight(product: {id:string;network:string;dataAmount:string}, recipient:string) {
     const started = Date.now();
