@@ -16,11 +16,16 @@ import { CreativeStudioEntry } from '../creative/CreativeStudioEntry';
 import { useSeason } from '../../seasonal/SeasonProvider';
 import { SeasonalHome } from '../../seasonal/Seasonal';
 
-export const HomePage: React.FC = () => {
+export const HomePage: React.FC<{dataOnly?:boolean}> = ({dataOnly}) => {
   const { user, isAuthChecking } = useApp();
   // Seasonal Experience: while a season is on for a signed-out visitor, the homepage is the season's own
   // composition (lazy-loaded; the ordinary homepage is its fallback). Off, nothing here changes.
   const season = useSeason();
+
+  if (dataOnly) return <div className="home-page">
+    <Hero dataOnly />
+    <HomeFeaturedData />
+  </div>;
 
   if (isAuthChecking) {
     // While a season is on, a returning customer's session check holds the season's quiet placeholder, so the page

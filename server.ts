@@ -1,3 +1,5 @@
+import {enforceOperatingMode} from './server/middleware/operatingMode.js';
+import {operatingStatus} from './server/services/operatingMode.js';
 import {ServiceControlService} from './server/services/serviceControlService.js';
 import {smsAdminRouter,smsPublicRouter} from './server/sms/routes.js';
 import {startSmsWorker} from './server/sms/worker.js';
@@ -45,6 +47,10 @@ app.get('/health', (_req, res) => {
 });
 
 mountDatabaseMode(app, database);
+app.get('/api/operating-mode', async (_req,res) => {
+  res.set('Cache-Control','no-store').json(await operatingStatus());
+});
+app.use(enforceOperatingMode);
 app.use(campaignShortRouter);
 
 // Paystack Webhook endpoint requires raw body for HMAC signature verification

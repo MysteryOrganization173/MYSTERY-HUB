@@ -1,3 +1,4 @@
+import {useOperatingMode} from '../../context/OperatingMode';
 import React from 'react';
 import { ArrowUpRight, MessageCircle, MessageSquareText, Sparkles } from 'lucide-react';
 import { BUSINESS_CONFIG } from '../../config/business';
@@ -8,6 +9,12 @@ import '../home/homepage.css';
 import { Seasonal } from '../../seasonal/Seasonal';
 
 export function HelpPage() {
+  const {mode,newPaystackPayments} = useOperatingMode();
+  const dataOnly = mode === 'DATA_ONLY';
+  const categories = dataOnly ? HELP_CATEGORIES.filter(category=>['data-airtime','payments-orders','wallet-accounts'].includes(category.id)).map(category=>({
+    ...category, title: category.id==='data-airtime' ? 'Mobile Data' : category.id==='wallet-accounts' ? 'Accounts and Privacy' : category.title,
+    questions: category.questions.filter(faq=>!['wallet','payment-safety','service-paused'].includes(faq.id)),
+  })) : HELP_CATEGORIES;
   const { openMysteryAi } = useApp();
   return (
     <div className="help-page home-container">
@@ -25,30 +32,35 @@ export function HelpPage() {
         </div>
       </header>
       <nav aria-label="FAQ categories" className="help-category-nav">
-        {HELP_CATEGORIES.map(category => <a key={category.id} href={'#' + category.id}>{category.title}</a>)}
+        {categories.map(category => <a key={category.id} href={'#' + category.id}>{category.title}</a>)}
       </nav>
       <div className="help-categories">
-        {HELP_CATEGORIES.map(category => (
+        {categories.map(category => (
           <section key={category.id} id={category.id} aria-labelledby={category.id + '-heading'} className="help-category">
             <div><h2 id={category.id + '-heading'}>{category.title}</h2><p>{category.description}</p></div>
             <FaqAccordion questions={category.questions} />
           </section>
         ))}
       </div>
-      <section className="help-support" aria-labelledby="help-support-heading">
+            {dataOnly && <section id="privacy" className="help-category">
+        <h2>Order support and privacy</h2>
+        <p>We use the details you provide to manage accounts, match payments, deliver bundles and investigate orders. Keep your password, Mobile Money PIN and security codes private. Contact support about access to your records, an outstanding balance or a previous purchase.</p>
+        {!newPaystackPayments && <p>New payments are temporarily unavailable. You can still track existing orders.</p>}
+      </section>}
+      <section className="help-support"  aria-labelledby="help-support-heading">
         <div>
           <p className="home-eyebrow">Still have a question?</p>
           <h2 id="help-support-heading">The right help for your next step.</h2>
-          <p>Contact support with your order reference for purchase help. For general guidance, you can also ask Mystery AI.</p>
+          <p>Contact support with your order reference for purchase help. {!dataOnly && ' For general guidance, you can also ask Mystery AI.'}</p>
         </div>
         <div className="help-intro-actions">
           <a className="mh-button-secondary" href={BUSINESS_CONFIG.contact.supportWhatsAppUrl} target="_blank" rel="noopener noreferrer">
             <MessageCircle size={17} aria-hidden="true" />Contact Support
           </a>
           <a className="mh-button-secondary" href={BUSINESS_CONFIG.contact.smsLink}><MessageSquareText size={17} aria-hidden="true" />SMS {BUSINESS_CONFIG.contact.supportSmsDisplay}</a>
-          <button type="button" className="mh-button-secondary" onClick={() => openMysteryAi()}>
+          {!dataOnly && <button type="button" className="mh-button-secondary" onClick={() => openMysteryAi()}>
             <Sparkles size={17} aria-hidden="true" />Ask Mystery AI
-          </button>
+          </button>}
         </div>
       </section>
     </div>

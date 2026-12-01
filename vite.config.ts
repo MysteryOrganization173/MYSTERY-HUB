@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig, loadEnv, type Plugin} from 'vite';
-import {publicPageHead} from './src/utils/socialMetadata';
+import {dataOnlySocialHead} from './src/utils/socialMetadata';
 import {injectSocialHead} from './src/utils/socialHtml';
 import {startupHintsScript, type SeasonPart, type StartupAssets} from './src/utils/startupHints';
 import {SEASONAL_SERIF_HREF} from './src/seasonal/christmas/font';
@@ -62,9 +62,8 @@ function startupHints(apiBase: string): Plugin {
 
 /**
  * WhatsApp and other link previews read the first HTML response and never run JavaScript. The Render static site
- * answers every route with the same index.html, so /app gets its own copy carrying the app's title, description and
- * preview image. render.yaml (and public/_redirects) rewrite /app to it ahead of the SPA catch-all. Express serves the
- * same tags from the same publicPageHead('app') when it answers the request instead.
+ * answers without the runtime operating mode. /app uses a neutral, non-indexed preview; the backend and the running
+ * app can render mode-aware tags. Preserve the existing Render and Netlify rewrites.
  */
 function appSharePage(): Plugin {
   return {
@@ -74,7 +73,7 @@ function appSharePage(): Plugin {
     generateBundle(_options, bundle) {
       const index = bundle['index.html'];
       if (!index || index.type !== 'asset') return;
-      this.emitFile({type: 'asset', fileName: 'app/index.html', source: injectSocialHead(String(index.source), publicPageHead('app'))});
+      this.emitFile({type: 'asset', fileName: 'app/index.html', source: injectSocialHead(String(index.source), {...dataOnlySocialHead('home'),noindex:true})});
     },
   };
 }

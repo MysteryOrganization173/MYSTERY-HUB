@@ -1,3 +1,5 @@
+import {useOperatingMode} from '../../context/OperatingMode';
+import {paymentPausedMessage} from '../../../shared/operatingMode';
 import { checkoutFailurePresentation, readCheckoutFailure } from '../../../shared/checkoutFailure';
 import { restorationLine } from '../../../shared/serviceControls';
 import { purchasePaused, refreshServiceStatus, serviceControl, useServiceStatus } from '../../hooks/useServiceStatus';
@@ -62,6 +64,8 @@ export const CheckoutModal: React.FC = () => {
     updateUserProfile,
     showToast,
   } = useApp();
+  const {mode,newPaystackPayments} = useOperatingMode();
+  const dataOnly = mode === 'DATA_ONLY';
   const serviceStatus = useServiceStatus();
   const { initializeServerPayment, isInitializing, loadingPhase } = usePaystack(`${sessionToken||'guest'}:${isCheckoutOpen}:${checkoutBundle?.id||''}`);
 
@@ -108,6 +112,7 @@ export const CheckoutModal: React.FC = () => {
   }, [flexiKey, flexiRetry]);
   const submissionPending = useRef(false);
   const [paymentMethod,setPaymentMethod]=useState<'paystack'|'wallet'>('paystack');
+  const paymentsPaused = !newPaystackPayments && (dataOnly || paymentMethod === 'paystack');
   const [walletBusy,setWalletBusy]=useState(false);
   const walletRequest=useRef<{fingerprint:string;id:string}|null>(null);
   const [detectedNet, setDetectedNet] = useState<string | null>(null);
@@ -505,7 +510,7 @@ export const CheckoutModal: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submissionPending.current || isInitializing || walletBusy || recoveryLocked.current || preflightIssue) return;
+    if (paymentsPaused || submissionPending.current || isInitializing || walletBusy || recoveryLocked.current || preflightIssue) return;
     if (!isCompleteGhanaPhone(phone)) {
       setPhoneError(ghanaPhoneDigits(phone).length ? 'Enter all 10 digits of the Ghana number, like 024 123 4567.' : 'Enter the recipient’s Ghana phone number before paying.');
       phoneInputRef.current?.focus(); return;
@@ -920,7 +925,7 @@ export const CheckoutModal: React.FC = () => {
             )}
           </div>
 
-          {!isInstantBundle&&<fieldset disabled={walletBusy||isInitializing||recoveryOnly||!!attemptRef}><WalletPaymentChoice amountMinor={Math.round(totalAmount*100)} value={paymentMethod} onChange={setPaymentMethod}/></fieldset>}
+          {!dataOnly&&!isInstantBundle&&<fieldset disabled={walletBusy||isInitializing||recoveryOnly||!!attemptRef}><WalletPaymentChoice amountMinor={Math.round(totalAmount*100)} value={paymentMethod} onChange={setPaymentMethod}/></fieldset>}
 
           {isRegularData&&<div className="text-xs text-slate-400">
             {editingReceipt ? <div>
@@ -985,7 +990,7 @@ export const CheckoutModal: React.FC = () => {
           <button
             type="submit"
             form="checkout-form"
-            disabled={!!preflightIssue || recoveryOnly || walletBusy || isInitializing || quotePending || flexiPending}
+            disabled={paymentsPaused || !!preflightIssue || recoveryOnly || walletBusy || isInitializing || quotePending || flexiPending}
             aria-busy={walletBusy||isInitializing}
             className="w-full min-h-12 px-4 rounded-2xl bg-[#00c365] hover:bg-[#16d577] text-[#03160c] font-bold text-base transition-colors active:translate-y-px flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
           >
@@ -998,7 +1003,7 @@ export const CheckoutModal: React.FC = () => {
               </span>
             ) : (
               <span className="flex items-center gap-2">
-                {flexiPending ? (flexiError ? 'Price not confirmed' : 'Confirming price…') : quotePending ? (quoteError ? 'Price not confirmed' : 'Checking price…') : `Pay GH₵${totalAmount.toFixed(2)}`}
+                {paymentsPaused ? 'Payments temporarily unavailable' : flexiPending ? (flexiError ? 'Price not confirmed' : 'Confirming price…') : quotePending ? (quoteError ? 'Price not confirmed' : 'Checking price…') : `Pay GH₵${totalAmount.toFixed(2)}`}
                 <ArrowRight className="w-4 h-4" />
               </span>
             )}
@@ -1008,7 +1013,7 @@ export const CheckoutModal: React.FC = () => {
           <div className="flex items-center justify-between gap-3 text-[11px] text-slate-500">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-              {paymentMethod==='wallet'?'Pay from your Mystery Wallet.':'Secure checkout powered by Paystack.'}
+              {paymentsPaused ? paymentPausedMessage : paymentMethod==='wallet'?'Pay from your Mystery Wallet.':'Secure checkout powered by Paystack.'}
             </span>
             {/* 7. WhatsApp Help */}
             <a

@@ -1,3 +1,4 @@
+import {useOperatingMode} from '../../context/OperatingMode';
 import { sharedMerchantCheckoutAvailable } from '../../../shared/paymentAvailability';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { defaultReceiptEmail } from '../../utils/receiptEmail';
@@ -84,6 +85,7 @@ export const ResultsCheckersPage: React.FC = () => {
 };
 
 const CheckerSession: React.FC = () => {
+  const dataOnly = useOperatingMode().mode==='DATA_ONLY';
   const { user, sessionToken, openAuth, setActivePage } = useApp();
   const [config, setConfig] = useState<CheckerConfig | null>(null);
   const [configFailed, setConfigFailed] = useState(false);
@@ -100,7 +102,7 @@ const CheckerSession: React.FC = () => {
   const polls = useRef(0), alive = useRef(true), receiptRequest = useRef(0), receiptAbort = useRef<AbortController | null>(null), submitting = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; receiptAbort.current?.abort(); }; }, []);
 
-  useEffect(() => { if (!sharedMerchantCheckoutAvailable('results_checker')) return; let on = true; getCheckerConfig().then(c => { if (on) setConfig(c); }).catch(() => { if (on) setConfigFailed(true); }); return () => { on = false; }; }, []);
+  useEffect(() => { if (dataOnly || !sharedMerchantCheckoutAvailable('results_checker')) return; let on = true; getCheckerConfig().then(c => { if (on) setConfig(c); }).catch(() => { if (on) setConfigFailed(true); }); return () => { on = false; }; }, [dataOnly]);
   useEffect(() => { if (user) { setEmail(e => e || defaultReceiptEmail(user)); setPhone(p => p || user.phone || ''); } }, [user]);
 
   const loadReceipt = useCallback(async (reference: string) => {
@@ -146,7 +148,7 @@ const CheckerSession: React.FC = () => {
 
   const buy = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!product || starting || submitting.current) return;
+    if (dataOnly || !product || starting || submitting.current) return;
     if (!user || !sessionToken) { openAuth('login', 'Sign in to buy a results checker. Your PIN is kept on your account.'); return; }
     const problems: Record<string, string> = {};
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) problems.customerEmail = 'Enter a valid email for your payment receipt.';
@@ -168,17 +170,17 @@ const CheckerSession: React.FC = () => {
     }
   };
 
-  const checkoutAvailable = sharedMerchantCheckoutAvailable('results_checker');
+  const checkoutAvailable = !dataOnly && sharedMerchantCheckoutAvailable('results_checker');
   const open = checkoutAvailable && Boolean(config?.available);
 
   return (
     <div className="rc-page">
       <div className="rc-wrap">
-        <Seasonal slot="page" page="checkers" />
+        {!dataOnly && <Seasonal slot="page" page="checkers" />}
         <header className="rc-hero">
           <span className="rc-mark" aria-hidden="true"><GraduationCap size={26} /></span>
-          <h1>WASSCE and BECE results checkers</h1>
-          <p>{checkoutAvailable ? 'Buy a checker voucher and open your PIN on a private receipt.' : 'New checker purchases are currently unavailable. You can still open receipts for previous purchases from My Orders.'}</p>
+          <h1>{dataOnly ? 'Previous order receipt' : 'WASSCE and BECE results checkers'}</h1>
+          <p>{dataOnly ? 'Sign in with the account that placed the order to view its receipt.' : checkoutAvailable ? 'Buy a checker voucher and open your PIN on a private receipt.' : 'New checker purchases are currently unavailable. You can still open receipts for previous purchases from My Orders.'}</p>
         </header>
 
         {(checking && !receipt) && <p className="rc-loading" role="status"><Loader2 size={18} className="rc-spin" aria-hidden />Checking your order…</p>}

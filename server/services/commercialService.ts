@@ -101,14 +101,14 @@ export class CommercialService {
     const campaign=product.standardPesewas!==undefined?{standardMinor:product.standardPesewas,campaignSavingMinor:product.standardPesewas-product.amountPesewas,campaign:product.campaign}:{};
     return {product,regularMinor:product.amountPesewas,discountMinor,totalMinor:product.amountPesewas-discountMinor,pricingRevision:catalog.version,promotionRevision:offer.version,offer:{enabled,discountMinor:offer.discountMinor,requirement:'unique_phone',state:enabled?identity.state:'disabled'},buyerPhone:identity.phone,...campaign};
   }
-  static async prepare(order:OrderRecord,input:Record<string,unknown>,tx?:FinanceTx,offers: readonly VerifiedRouteOffer[] = []) {
+  static async prepare(order:OrderRecord,input:Record<string,unknown>,tx?:FinanceTx,offers: readonly VerifiedRouteOffer[] = [], referralSuspended = false) {
     const quote=await this.quote(order.product_id,order.user_id||undefined,tx);
     if(input.expectedTotalMinor!==undefined&&input.expectedTotalMinor!==quote.totalMinor||input.expectedRegularMinor!==undefined&&input.expectedRegularMinor!==quote.regularMinor||input.expectedStandardMinor!==undefined&&input.expectedStandardMinor!==(quote.standardMinor??quote.regularMinor)||input.pricingRevision!==undefined&&input.pricingRevision!==quote.pricingRevision||input.promotionRevision!==undefined&&input.promotionRevision!==quote.promotionRevision)
       throw new FinanceError('Price or welcome eligibility changed. Refresh and review the current total before paying.',409);
     if(process.env.NODE_ENV==='production'&&input.expectedTotalMinor===undefined)throw new FinanceError('Refresh checkout and review the current price before paying.',409);
     const prices=await config('direct-pricing',tx),reserveMinor=prices.reserveConfigured?percentMinor(quote.totalMinor,prices.reserveBps)+prices.reserveFixedMinor:null;
     if(!(supplierFundingEnabled() && offers.length && ['mtn','telecel'].includes(order.network))&&order.supplier_cost_minor!==null&&quote.regularMinor<order.supplier_cost_minor)throw new FinanceError('This regular price does not cover the current supplier cost. Contact support.',409);
-    const snapshot={regularMinor:quote.regularMinor,discountMinor:quote.discountMinor,paidMinor:quote.totalMinor,pricingRevision:quote.pricingRevision,promotionId:quote.discountMinor?'welcome-v1' as const:null,promotionRevision:quote.discountMinor?quote.promotionRevision:null,buyerPhone:quote.discountMinor?quote.buyerPhone:null,supplierCostMinor:order.supplier_cost_minor,reserveMinor,normalReserveMinor:prices.reserveConfigured?percentMinor(quote.regularMinor,prices.reserveBps)+prices.reserveFixedMinor:null,contributionMinor:reserveMinor!==null&&order.supplier_cost_minor!==null?quote.totalMinor-order.supplier_cost_minor-reserveMinor:null,
+    const snapshot={regularMinor:quote.regularMinor,discountMinor:quote.discountMinor,paidMinor:quote.totalMinor,pricingRevision:quote.pricingRevision,promotionId:quote.discountMinor?'welcome-v1' as const:null,promotionRevision:quote.discountMinor?quote.promotionRevision:null,buyerPhone:quote.discountMinor?quote.buyerPhone:null,supplierCostMinor:order.supplier_cost_minor,...(referralSuspended ? {referralSuspended:true as const}:{}),reserveMinor,normalReserveMinor:prices.reserveConfigured?percentMinor(quote.regularMinor,prices.reserveBps)+prices.reserveFixedMinor:null,contributionMinor:reserveMinor!==null&&order.supplier_cost_minor!==null?quote.totalMinor-order.supplier_cost_minor-reserveMinor:null,
       // Recorded only for a campaign sale: the pre-campaign price and the campaign that set the selling price.
       ...(quote.standardMinor!==undefined?{standardMinor:quote.standardMinor,priceCampaignId:quote.campaign.id,priceCampaignRevision:quote.campaign.revision}:{})};
     let result: OrderRecord = {...order,amount:quote.totalMinor,commercial_context:snapshot};
@@ -125,16 +125,16 @@ export class CommercialService {
     }
     return result;
   }
-  static async initialize(order:OrderRecord,input:Record<string,unknown>,offers: readonly VerifiedRouteOffer[] = []) {
+  static async initialize(order:OrderRecord,input:Record<string,unknown>,offers: readonly VerifiedRouteOffer[] = [], referralSuspended = false) {
     if (!isDirectDataCheckout(order)) throw new FinanceError(PAYMENT_UNAVAILABLE.error,503);
-    if(input.paymentMethod==='wallet')return FinanceService.payOrder(order,input.requestId,undefined,tx=>this.prepare(order,input,tx,offers));
+    if(input.paymentMethod==='wallet')return FinanceService.payOrder(order,input.requestId,undefined,tx=>this.prepare(order,input,tx,offers,referralSuspended));
     let saved:OrderRecord,operationId:string|undefined;
     if(order.user_id) {
       const key=`direct:${operationKey(input.requestId??(process.env.NODE_ENV==='production'?undefined:randomUUID()))}`;
       const result=await FinanceStore.transaction(order.user_id,async tx=>{
         const old=await tx.find(key);
         if(old){if(old.payload.productId!==order.product_id||old.payload.recipient!==order.recipient_phone)throw requireCheckoutRecovery();return {order:(await OrdersStore.findOrder(old.payload.orderId,tx.client))!,old};}
-        const prepared=await this.prepare(order,input,tx,offers).catch(error=>{if(error instanceof FinanceError)throw rejectPreflight('CHECKOUT_REVIEW_REQUIRED');throw error;});await this.create(prepared,tx);
+        const prepared=await this.prepare(order,input,tx,offers,referralSuspended).catch(error=>{if(error instanceof FinanceError)throw rejectPreflight('CHECKOUT_REVIEW_REQUIRED');throw error;});await this.create(prepared,tx);
         const created=await tx.create('direct_checkout',key,prepared.amount,{orderId:prepared.id,productId:prepared.product_id,recipient:prepared.recipient_phone},'initializing');
         return {order:prepared,created};
       });
@@ -142,7 +142,7 @@ export class CommercialService {
         const checkout=await SupplierFundingStore.canPresentPayment(saved)?result.old.payload.checkout||null:null;
         return {...saved,checkout,initializationUncertain:!checkout};
       }operationId=result.created!.id;
-    } else {saved=await this.prepare(order,input,undefined,offers).catch(async error=>{if(error instanceof FinanceError){await recoverDirectCheckout(undefined,input,order.product_id,order.recipient_phone,order.customer_email||'');throw rejectPreflight('CHECKOUT_REVIEW_REQUIRED');}throw error;});const created=await createGuestCheckoutOnce(saved,input);saved=created.order;if(!created.result.success)throw rejectPreflight('ACTIVE_MTN_ORDER');}
+    } else {saved=await this.prepare(order,input,undefined,offers,referralSuspended).catch(async error=>{if(error instanceof FinanceError){await recoverDirectCheckout(undefined,input,order.product_id,order.recipient_phone,order.customer_email||'');throw rejectPreflight('CHECKOUT_REVIEW_REQUIRED');}throw error;});const created=await createGuestCheckoutOnce(saved,input);saved=created.order;if(!created.result.success)throw rejectPreflight('ACTIVE_MTN_ORDER');}
     try {
     const payment=await PaystackServerService.initializeTransaction({email:saved.customer_email,amountPesewas:saved.amount,reference:saved.payment_reference,metadata:{public_reference:saved.public_reference,network:saved.network,service_type:'data',product_id:saved.product_id,product_name:saved.bundle_size_snapshot}});
     if(saved.user_id&&operationId)await FinanceStore.transaction(saved.user_id,async tx=>{const row=(await tx.operations()).find(o=>o.id===operationId)!;await tx.update(row,payment.success?'pending':'initialization_uncertain',{...row.payload,checkout:payment.success?payment:null});});

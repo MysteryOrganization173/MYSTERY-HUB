@@ -1,3 +1,4 @@
+import {useOperatingMode} from '../../context/OperatingMode';
 import {BUSINESS_CONFIG} from '../../config/business';
 import {SecurityDialog} from './SecurityDialog';
 import {AuthFields} from './AuthFields';
@@ -8,6 +9,7 @@ import {isInstalledApp} from '../../pwa/appEnvironment';
 import {Seasonal} from '../../seasonal/Seasonal';
 
 export const AuthModal:React.FC=()=>{
+  const dataOnly = useOperatingMode().mode === 'DATA_ONLY';
   const {isAuthModalOpen,closeAuth,authMode,switchAuthMode,loginUser,authContextMessage}=useApp();
   const [name,setName]=useState(''),[email,setEmail]=useState(''),[identifier,setIdentifier]=useState(''),[password,setPassword]=useState('');
   // The installed app is someone's own phone: stay signed in between launches unless they untick it.
@@ -30,7 +32,7 @@ export const AuthModal:React.FC=()=>{
   };
   return <SecurityDialog title={recovery?'Account recovery':signup?'Create your account':'Sign in'} onClose={close} variant="auth" decoration={<Seasonal slot="auth" />}>
     {recovery?<div className="space-y-4 text-sm"><p>We can help you restore access to your Mystery Hub account.</p><p className="text-slate-300">Contact support to confirm ownership. Never send your password.</p><a className="mh-button-secondary w-full" href={BUSINESS_CONFIG.getGeneralWhatsAppUrl('Hi Mystery Hub, I need help accessing my account.')} target="_blank" rel="noopener noreferrer">Contact support on WhatsApp</a><a className="block min-h-11 text-emerald-300 underline break-all" href={BUSINESS_CONFIG.contact.emailLink}>{BUSINESS_CONFIG.contact.supportEmail}</a><button className="mh-button-secondary w-full" onClick={()=>setRecovery(false)}>Back to sign in</button></div>:<>
-      <p className="text-sm text-slate-300 mb-4">{signup?'Track your orders, use Wallet and create your business website.':'Your orders, Wallet and websites, all in one place.'}</p>
+      <p className="text-sm text-slate-300 mb-4">{dataOnly ? 'View and track orders linked to your account.' : signup?'Track your orders, use Wallet and create your business website.':'Your orders, Wallet and websites, all in one place.'}</p>
       {authContextMessage&&<p className="text-sm text-emerald-300 mb-4">{authContextMessage}</p>}
       <form onInvalid={()=>setError('Please check the highlighted fields.')} onSubmit={submit} className="space-y-3" aria-busy={busy}>
         <AuthFields signup={signup} busy={busy} error={error}

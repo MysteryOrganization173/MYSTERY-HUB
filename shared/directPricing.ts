@@ -13,6 +13,7 @@ export const DIRECT_RETAIL_MINOR: Record<string, number> = {
   'telecel-10gb':4499,'telecel-15gb':6699,'telecel-20gb':8899,'telecel-25gb':11099,'telecel-30gb':12299,'telecel-40gb':16399,'telecel-50gb':20399,'telecel-100gb':39999,
 };
 export interface CommercialSnapshot {
+  referralSuspended?: true;
   afaCostConfirmed?: true;
   routeDecision?: import('./directRoutePolicy.js').DirectRouteSnapshot;
   regularMinor:number; discountMinor:number; paidMinor:number; pricingRevision:string;

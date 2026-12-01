@@ -5,9 +5,9 @@ import type {CampaignSnapshot} from '../../shared/campaigns.js';
 import type {OrderRecord} from '../types/orders.js';
 const context=new AsyncLocalStorage<CampaignSnapshot|null>();
 /** Resolve optional marketing evidence before any financial transaction acquires a connection. */
-const campaignMiddleware=(store:boolean):RequestHandler=>async(req,_res,next)=>{
+const campaignMiddleware=(store:boolean):RequestHandler=>async(req,res,next)=>{
  let value:CampaignSnapshot|null=null;
- if(req.user?.role!=='admin'&&campaignRequestEligible('GET',req.get('user-agent')||'',req.get('dnt')==='1'||req.get('sec-gpc')==='1'?'1':undefined)){value=await CampaignStore.attribution(req.body,req.user?.id,store?String(req.params.id):null);}
+ if(res.locals.operatingStatus?.mode!=='DATA_ONLY'&&req.user?.role!=='admin'&&campaignRequestEligible('GET',req.get('user-agent')||'',req.get('dnt')==='1'||req.get('sec-gpc')==='1'?'1':undefined)){value=await CampaignStore.attribution(req.body,req.user?.id,store?String(req.params.id):null);}
  context.run(value,()=>next());
 };
 export const campaignOrderContext=campaignMiddleware(false),campaignStoreOrderContext=campaignMiddleware(true);

@@ -1,3 +1,4 @@
+import {useOperatingMode} from '../../context/OperatingMode';
 import React, { useEffect, useRef, useState } from 'react';
 import { ShieldCheck, Smartphone, Receipt, UserRound } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -76,6 +77,8 @@ function JourneyLine({ mode }: { mode: DataStoreMode }) {
 let heroShown = false;
 
 export function DataStoreHero({ mode = 'data', offer = null }: { mode?: DataStoreMode; offer?: React.ReactNode }) {
+  const {mode:operatingMode,newPaystackPayments} = useOperatingMode();
+  const dataOnly = operatingMode === 'DATA_ONLY';
   // Read once on mount (a pure initializer, safe under StrictMode); remembered after the panel has been shown.
   const [seen] = useState(() => heroShown);
   useEffect(() => { heroShown = true; }, []);
@@ -92,7 +95,7 @@ export function DataStoreHero({ mode = 'data', offer = null }: { mode?: DataStor
     <section ref={ref} className="mh-ds-hero" aria-labelledby="data-store-title" data-ds-reveal {...(seen ? { 'data-ds-seen': '' } : {})}>
       <div className="mh-ds-hero-copy">
         <SeasonalDataStore part="line" />
-        <p className="mh-ds-eyebrow">Data &amp; Airtime</p>
+        <p className="mh-ds-eyebrow">{dataOnly?'Mobile Data':'Data & Airtime'}</p>
         <h1 id="data-store-title" className="mh-ds-title">Stay connected.</h1>
       </div>
       {/* 3.7 closeout: one line under the title, always the same height. It holds the Welcome Offer once the server
@@ -100,9 +103,9 @@ export function DataStoreHero({ mode = 'data', offer = null }: { mode?: DataStor
           nobody sees an empty gap. */}
       <div className="mh-ds-offer-slot">{offer || <p className="mh-ds-offer-default"><Receipt aria-hidden="true" />Total shown before you pay</p>}</div>
       <div className="mh-ds-hero-body">
-        <p className="mh-ds-lede">Data, Instant Bundles and airtime for MTN, AirtelTigo and Telecel.</p>
+        <p className="mh-ds-lede">{dataOnly?'Data and Instant Bundles for MTN, AirtelTigo and Telecel.':'Data, Instant Bundles and airtime for MTN, AirtelTigo and Telecel.'}</p>
         <ul className="mh-ds-assure" aria-label="How buying works">
-          <li><Smartphone aria-hidden="true" />Mobile Money via Paystack</li>
+          {newPaystackPayments && <li><Smartphone aria-hidden="true" />Mobile Money via Paystack</li>}
           <li><ShieldCheck aria-hidden="true" />Track every order</li>
         </ul>
       </div>

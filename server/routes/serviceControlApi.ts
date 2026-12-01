@@ -1,3 +1,5 @@
+import {operatingStatus, saveOperatingMode} from '../services/operatingMode.js';
+import {requireAdmin} from '../middleware/authMiddleware.js';
 import { Router } from 'express';
 import { createRateLimiter } from '../middleware/rateLimiter.js';
 import { FinanceError } from '../db/financeStore.js';
@@ -15,8 +17,12 @@ export const serviceStatusRouter = Router();
 // whole site. The answer comes from a 15 s in-process snapshot (at most two small reads per 15 s per instance).
 serviceStatusRouter.get('/', async (_req, res) => {
   try {
-    res.setHeader('Cache-Control', 'public, max-age=30');
-    res.json(await ServiceControlService.publicStatus());
+    const status = await ServiceControlService.publicStatus();
+    if (res.locals.operatingStatus?.mode === 'DATA_ONLY') {
+      res.setHeader('Cache-Control','no-store').json({...status, controls:status.controls.filter(control=>control.service!=='airtime'), announcements:[]});
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=30').json(status);
   } catch {
     res.setHeader('Cache-Control', 'no-store');
     res.status(503).json({ error: 'Service status is temporarily unavailable.' });
@@ -32,3 +38,6 @@ export const adminServiceControlRouter = Router();
 adminServiceControlRouter.get('/', handle(() => ServiceControlService.admin()));
 adminServiceControlRouter.post('/control', createRateLimiter({ windowMs: 60_000, max: 20 }), handle((req) => ServiceControlService.saveControl(req.user.id, req.body)));
 adminServiceControlRouter.post('/announcement', createRateLimiter({ windowMs: 60_000, max: 30 }), handle((req) => ServiceControlService.saveAnnouncement(req.user.id, req.body)));
+
+adminServiceControlRouter.get('/operating-mode', requireAdmin, handle(() => operatingStatus()));
+adminServiceControlRouter.post('/operating-mode', requireAdmin, createRateLimiter({windowMs:60_000,max:10}), handle(req => saveOperatingMode(req.user.id, req.body)));

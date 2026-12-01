@@ -213,3 +213,14 @@ export function applySocialHead(head: SocialHead) {
   // An empty icon stays neutral rather than falling back to Mystery Hub's favicon or /favicon.ico.
   const icon = document.createElement('link'); icon.rel = 'icon'; icon.href = head.icon || 'data:,'; document.head.appendChild(icon);
 }
+
+export function dataOnlySocialHead(page: 'home' | 'data' | 'orders' | 'help' | 'admin'): SocialHead {
+  const head = {...publicPageHead(page),imageAlt:'Mystery Hub'};
+  switch (page) {
+    case 'home': return {...head, title:'Mystery Hub — Mobile Data Bundles in Ghana', description:'Browse MTN, AirtelTigo and Telecel mobile data bundles, track your orders and contact Mystery Hub support.'};
+    case 'data': return {...head, title:'Mobile Data Bundles — Mystery Hub', description:'Browse mobile data bundles for MTN, AirtelTigo and Telecel in Ghana.'};
+    case 'help': return {...head, title:'Data & Order Support — Mystery Hub', description:'Get help with Mystery Hub accounts, mobile data orders and payments.'};
+    case 'admin': return {...head,title:'Staff & Operations Portal — Mystery Hub',description:'Authorized Mystery Hub administration.',url:PUBLIC_ORIGIN+'/admin',noindex:true};
+    case 'orders': return {...head,title:'Track Your Order — Mystery Hub',description:'Track existing Mystery Hub orders and find order support.',url:PUBLIC_ORIGIN+'/orders',noindex:true};
+  }
+}
