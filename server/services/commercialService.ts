@@ -1,4 +1,8 @@
-import { SupplierFundingStore } from '../db/supplierFundingStore.js';
+import { directCatalogue, getDirectCanonicalProduct } from '../data/directSupplierCatalog.js';
+import {directRoutePolicy} from './directRoutePolicy.js';
+import {selectFundedData, referralExposure} from './fundedDataSelection.js';
+import type { VerifiedRouteOffer } from '../suppliers/directRouteSelection.js';
+import { supplierFundingEnabled, SupplierFundingStore } from '../db/supplierFundingStore.js';
 import { PAYMENT_UNAVAILABLE } from '../../shared/paymentAvailability.js';
 import { isDirectDataCheckout } from './paymentScope.js';
 import { getPool } from '../db/connection.js';
@@ -49,7 +53,7 @@ export class CommercialService {
   static now=()=>new Date();
   static async catalog(tx?:FinanceTx) {
     const prices=await config('direct-pricing',tx),campaign=await campaignConfig(tx),now=CommercialService.now(),paused=await ServiceControlService.blockedNetworks('data',tx);
-    const products=Object.values(AUTHORITATIVE_PRODUCTS).map(p=>{
+    const products=directCatalogue.filter(entry=>!entry.requiresFunding || supplierFundingEnabled()).map(({product:p})=>{
       const setting=prices.products[p.id],standardMinor=setting?.retailMinor??p.amountPesewas;
       // A campaign price applies only while the campaign is enabled and today (Accra) is inside its dates; otherwise
       // the product is exactly as before, with no extra fields.
@@ -85,7 +89,7 @@ export class CommercialService {
   static async quote(productId:string,userId?:string,tx?:FinanceTx) : Promise<any> {
     if(userId&&!tx)return FinanceStore.transaction(userId,t=>this.quote(productId,userId,t));
     if(tx)await lock(tx);
-    const base=getAuthoritativeProduct(productId);const catalog=await this.catalog(tx);
+    const base=getDirectCanonicalProduct(productId);const catalog=await this.catalog(tx);
     const product=catalog.products.find(p=>p.id===base?.id);if(!product)throw new FinanceError('Bundle unavailable.',404);
     const offer=await config('welcome-offer',tx),identity=tx?await this.eligibility(tx):{state:'guest',phone:null};
     const enabled=offer.enabled&&offer.services.includes('data');
@@ -98,17 +102,23 @@ export class CommercialService {
     const campaign=product.standardPesewas!==undefined?{standardMinor:product.standardPesewas,campaignSavingMinor:product.standardPesewas-product.amountPesewas,campaign:product.campaign}:{};
     return {product,regularMinor:product.amountPesewas,discountMinor,totalMinor:product.amountPesewas-discountMinor,pricingRevision:catalog.version,promotionRevision:offer.version,offer:{enabled,discountMinor:offer.discountMinor,requirement:'unique_phone',state:enabled?identity.state:'disabled'},buyerPhone:identity.phone,...campaign};
   }
-  static async prepare(order:OrderRecord,input:Record<string,unknown>,tx?:FinanceTx) {
+  static async prepare(order:OrderRecord,input:Record<string,unknown>,tx?:FinanceTx,offers: readonly VerifiedRouteOffer[] = []) {
     const quote=await this.quote(order.product_id,order.user_id||undefined,tx);
     if(input.expectedTotalMinor!==undefined&&input.expectedTotalMinor!==quote.totalMinor||input.expectedRegularMinor!==undefined&&input.expectedRegularMinor!==quote.regularMinor||input.expectedStandardMinor!==undefined&&input.expectedStandardMinor!==(quote.standardMinor??quote.regularMinor)||input.pricingRevision!==undefined&&input.pricingRevision!==quote.pricingRevision||input.promotionRevision!==undefined&&input.promotionRevision!==quote.promotionRevision)
       throw new FinanceError('Price or welcome eligibility changed. Refresh and review the current total before paying.',409);
     if(process.env.NODE_ENV==='production'&&input.expectedTotalMinor===undefined)throw new FinanceError('Refresh checkout and review the current price before paying.',409);
     const prices=await config('direct-pricing',tx),reserveMinor=prices.reserveConfigured?percentMinor(quote.totalMinor,prices.reserveBps)+prices.reserveFixedMinor:null;
-    if(order.supplier_cost_minor!==null&&quote.regularMinor<order.supplier_cost_minor)throw new FinanceError('This regular price does not cover the current supplier cost. Contact support.',409);
+    if(!(supplierFundingEnabled() && offers.length && ['mtn','telecel'].includes(order.network))&&order.supplier_cost_minor!==null&&quote.regularMinor<order.supplier_cost_minor)throw new FinanceError('This regular price does not cover the current supplier cost. Contact support.',409);
     const snapshot={regularMinor:quote.regularMinor,discountMinor:quote.discountMinor,paidMinor:quote.totalMinor,pricingRevision:quote.pricingRevision,promotionId:quote.discountMinor?'welcome-v1' as const:null,promotionRevision:quote.discountMinor?quote.promotionRevision:null,buyerPhone:quote.discountMinor?quote.buyerPhone:null,supplierCostMinor:order.supplier_cost_minor,reserveMinor,normalReserveMinor:prices.reserveConfigured?percentMinor(quote.regularMinor,prices.reserveBps)+prices.reserveFixedMinor:null,contributionMinor:reserveMinor!==null&&order.supplier_cost_minor!==null?quote.totalMinor-order.supplier_cost_minor-reserveMinor:null,
       // Recorded only for a campaign sale: the pre-campaign price and the campaign that set the selling price.
       ...(quote.standardMinor!==undefined?{standardMinor:quote.standardMinor,priceCampaignId:quote.campaign.id,priceCampaignRevision:quote.campaign.revision}:{})};
-    const result={...order,amount:quote.totalMinor,commercial_context:snapshot};
+    let result: OrderRecord = {...order,amount:quote.totalMinor,commercial_context:snapshot};
+    if (supplierFundingEnabled() && ['mtn','telecel'].includes(order.network) && isDirectDataCheckout(order)) {
+      const decision = await selectFundedData(order,snapshot,input.paymentMethod === 'wallet' ? 'wallet' : 'paystack',offers,tx);
+      result = {...result,supplier_provider:decision.supplier,supplier_offer_ref:decision.offer,supplier_cost_minor:decision.costMinor,
+        commercial_context:{...snapshot,supplierCostMinor:decision.costMinor,routeDecision:decision,
+          contributionMinor:snapshot.reserveMinor === null ? null : quote.totalMinor-decision.costMinor-snapshot.reserveMinor}};
+    }
     if(quote.discountMinor) {
       if(!tx)throw new FinanceError('Promotion transaction unavailable.',503);
       await tx.create('welcome',`welcome:${order.id}`,quote.discountMinor,{orderId:order.id,phone:quote.buyerPhone,configRevision:quote.promotionRevision},'reserved');
@@ -116,16 +126,16 @@ export class CommercialService {
     }
     return result;
   }
-  static async initialize(order:OrderRecord,input:Record<string,unknown>) {
+  static async initialize(order:OrderRecord,input:Record<string,unknown>,offers: readonly VerifiedRouteOffer[] = []) {
     if (!isDirectDataCheckout(order)) throw new FinanceError(PAYMENT_UNAVAILABLE.error,503);
-    if(input.paymentMethod==='wallet')return FinanceService.payOrder(order,input.requestId,undefined,tx=>this.prepare(order,input,tx));
+    if(input.paymentMethod==='wallet')return FinanceService.payOrder(order,input.requestId,undefined,tx=>this.prepare(order,input,tx,offers));
     let saved:OrderRecord,operationId:string|undefined;
     if(order.user_id) {
       const key=`direct:${operationKey(input.requestId??(process.env.NODE_ENV==='production'?undefined:randomUUID()))}`;
       const result=await FinanceStore.transaction(order.user_id,async tx=>{
         const old=await tx.find(key);
         if(old){if(old.payload.productId!==order.product_id||old.payload.recipient!==order.recipient_phone)throw requireCheckoutRecovery();return {order:(await OrdersStore.findOrder(old.payload.orderId,tx.client))!,old};}
-        const prepared=await this.prepare(order,input,tx).catch(error=>{if(error instanceof FinanceError)throw rejectPreflight('CHECKOUT_REVIEW_REQUIRED');throw error;});await this.create(prepared,tx);
+        const prepared=await this.prepare(order,input,tx,offers).catch(error=>{if(error instanceof FinanceError)throw rejectPreflight('CHECKOUT_REVIEW_REQUIRED');throw error;});await this.create(prepared,tx);
         const created=await tx.create('direct_checkout',key,prepared.amount,{orderId:prepared.id,productId:prepared.product_id,recipient:prepared.recipient_phone},'initializing');
         return {order:prepared,created};
       });
@@ -133,7 +143,7 @@ export class CommercialService {
         const checkout=await SupplierFundingStore.canPresentPayment(saved)?result.old.payload.checkout||null:null;
         return {...saved,checkout,initializationUncertain:!checkout};
       }operationId=result.created!.id;
-    } else {saved=await this.prepare(order,input).catch(async error=>{if(error instanceof FinanceError){await recoverDirectCheckout(undefined,input,order.product_id,order.recipient_phone,order.customer_email||'');throw rejectPreflight('CHECKOUT_REVIEW_REQUIRED');}throw error;});const created=await createGuestCheckoutOnce(saved,input);saved=created.order;if(!created.result.success)throw rejectPreflight('ACTIVE_MTN_ORDER');}
+    } else {saved=await this.prepare(order,input,undefined,offers).catch(async error=>{if(error instanceof FinanceError){await recoverDirectCheckout(undefined,input,order.product_id,order.recipient_phone,order.customer_email||'');throw rejectPreflight('CHECKOUT_REVIEW_REQUIRED');}throw error;});const created=await createGuestCheckoutOnce(saved,input);saved=created.order;if(!created.result.success)throw rejectPreflight('ACTIVE_MTN_ORDER');}
     try {
     const payment=await PaystackServerService.initializeTransaction({email:saved.customer_email,amountPesewas:saved.amount,reference:saved.payment_reference,metadata:{public_reference:saved.public_reference,network:saved.network,service_type:'data',product_id:saved.product_id,product_name:saved.bundle_size_snapshot}});
     if(saved.user_id&&operationId)await FinanceStore.transaction(saved.user_id,async tx=>{const row=(await tx.operations()).find(o=>o.id===operationId)!;await tx.update(row,payment.success?'pending':'initialization_uncertain',{...row.payload,checkout:payment.success?payment:null});});
@@ -273,11 +283,40 @@ export class CommercialService {
       await tx.audit(adminId,input.kind==='afa-cost'?'commercial_afa_cost_confirmed':'commercial_afa_campaign_changed','afa-pricing',{previous,next:effective});return effective;
     });
   }
+  static async routeEconomics(productId:string) {
+    const p = getDirectCanonicalProduct(productId);
+    if (!p || p.id !== productId || !['mtn','telecel'].includes(p.network)) throw new FinanceError('Choose an existing MTN or Telecel standard Data product.',404);
+    const prices = await config('direct-pricing'), campaign = await campaignConfig(), welcome = await config('welcome-offer');
+    const policy = await directRoutePolicy();
+    const regular = prices.products[p.id]?.retailMinor ?? p.amountPesewas;
+    const current = campaignPriceFor(campaign,p.id,regular,this.now()) ?? regular;
+    const discounted = welcome.enabled && welcome.services.includes('data') && (current===regular || campaign.stacksWithWelcome);
+    const sbh = FulfilmentService.getProvider();
+    const observed = sbh.client.isConfigured() ? await sbh.resolvePackage(p.network,p.dataAmount,await sbh.getRawCatalog(true)).catch(()=>null) : null;
+    const supplierCostMinor = observed?.resolved?.supplierCostMinor ?? null;
+    const cost = policy.costs.paystack;
+    const exposure = await referralExposure(p.network,p.id,true);
+    const reserve = (v:number) => prices.reserveConfigured ? percentMinor(v,prices.reserveBps)+prices.reserveFixedMinor : null;
+    const scenarios = [0,...(discounted && welcome.discountMinor>0 ? [welcome.discountMinor] : [])].map(discountMinor=>{
+      const paidMinor = current-discountMinor;
+      if (paidMinor<=0) throw new FinanceError('Current discounts need review.',409);
+      const reserveMinor = reserve(paidMinor), variableMinor = cost && reserveMinor!==null ? Math.max(reserveMinor,percentMinor(paidMinor,cost.bps)+cost.fixedMinor) : null;
+      const snapshot = {regularMinor:current,paidMinor,discountMinor,pricingRevision:prices.version,promotionId:discountMinor?'welcome-v1' as const:null,
+        promotionRevision:discountMinor?welcome.version:null,buyerPhone:discountMinor?'scenario':null,supplierCostMinor,reserveMinor,
+        normalReserveMinor:reserve(current),contributionMinor:null};
+      const referralMinor = supplierCostMinor===null ? null : exposure({user_id:'scenario',service_type:'data',amount:paidMinor,supplier_cost_minor:supplierCostMinor,commercial_context:snapshot});
+      const netMinor = supplierCostMinor!==null && variableMinor!==null && referralMinor!==null ? paidMinor-supplierCostMinor-variableMinor-referralMinor : null;
+      return {paidMinor,discountMinor,variableMinor,referralMinor,netMinor,reason:supplierCostMinor===null?'Supplier cost unavailable':variableMinor===null?
+        'Processing or other variable costs unconfirmed':netMinor===null || netMinor<0?'Referred purchase exceeds its margin':'Covered at the observed cost'};
+    });
+    return {productId:p.id,provider:'success_biz_hub',supplierCostMinor,observedAt:this.now().toISOString(),scenarios};
+  }
   static async admin() {
     const [prices,offer,store,economy,campaign,savedCampaign]=await Promise.all([config('direct-pricing'),config('welcome-offer'),WebsiteConfig(),economicsPolicy('data'),campaignConfig(),FinanceStore.readConfig('direct-campaign')]);
     const now=CommercialService.now();
-    const products=await Promise.all(Object.values(AUTHORITATIVE_PRODUCTS).filter(p=>p.isActive).map(async p=>{
-      const resolved=await FulfilmentService.getProvider().resolvePackage(p.network,p.dataAmount).catch(()=>null),supplierCostMinor=resolved?.resolved?.supplierCostMinor??null;
+    const products=await Promise.all(directCatalogue.filter(({product,requiresFunding})=>product.isActive && (!requiresFunding || supplierFundingEnabled())).map(async ({product:p})=>{
+      const supplierQuotes=await FulfilmentService.observeDataCosts(p.id,p.network,p.dataAmount);
+      const supplierCostMinor=supplierQuotes[0]?.costMinor??null;
       const setting=prices.products[p.id],retailMinor=setting?.retailMinor??p.amountPesewas,reserveMinor=prices.reserveConfigured?percentMinor(retailMinor,prices.reserveBps)+prices.reserveFixedMinor:null,discountedMinor=retailMinor-offer.discountMinor;
       const firstRule=await ReferralStore.findMatchingRule('data',p.network,p.id,'acquisition');
       const requestedFirstReward=firstRule?.reward_type==='fixed_minor'?firstRule.reward_minor??0:firstRule?.reward_percent_bps!=null?percentMinor(Math.max(0,discountedMinor),firstRule.reward_percent_bps):0;
@@ -300,7 +339,7 @@ export class CommercialService {
         campaignFirstReferralRewardMinor=dynamic?(firstRule?computeEconomicReward(campaignEstimate,firstRule,0,economy,'acquisition').amount:0):requested<=paid?requested:0;
         campaignAcquisitionContributionMinor=row.campaignWelcomeContributionMinor==null?null:row.campaignWelcomeContributionMinor-campaignFirstReferralRewardMinor;
       }
-      return {...p,...row,campaignSupplier:routed,campaignFirstReferralRewardMinor,campaignAcquisitionContributionMinor,retailMinor,enabled:setting?.enabled??true,recommendedMinor:setting?.recommendedMinor??null,supplierCostMinor,reserveMinor,spreadMinor:supplierCostMinor===null?null:retailMinor-supplierCostMinor,contributionMinor:supplierCostMinor===null||reserveMinor===null?null:retailMinor-supplierCostMinor-reserveMinor,discountedMinor,promoContributionMinor,recurringReferralRewardMinor,normalContributionMinor:supplierCostMinor===null||reserveMinor===null?null:retailMinor-supplierCostMinor-reserveMinor,recurringContributionMinor:supplierCostMinor===null||reserveMinor===null||recurringReferralRewardMinor===null?null:retailMinor-supplierCostMinor-reserveMinor-recurringReferralRewardMinor,firstReferralRewardMinor,acquisitionContributionMinor:promoContributionMinor===null?null:promoContributionMinor-firstReferralRewardMinor,firstReferralRule:firstRule?{type:firstRule.reward_type,minor:firstRule.reward_minor,bps:firstRule.reward_percent_bps}:null,wholesaleMinor:wholesale?.wholesaleMinor??null,safeResellerFloor:wholesale?minimumFloor(wholesale.wholesaleMinor,store.policy):null,pricePerGb:retailMinor/100/parseFloat(p.dataAmount)};
+      return {...p,...row,campaignSupplier:routed,campaignFirstReferralRewardMinor,campaignAcquisitionContributionMinor,retailMinor,enabled:setting?.enabled??true,recommendedMinor:setting?.recommendedMinor??null,supplierQuotes,supplierCostMinor,reserveMinor,spreadMinor:supplierCostMinor===null?null:retailMinor-supplierCostMinor,contributionMinor:supplierCostMinor===null||reserveMinor===null?null:retailMinor-supplierCostMinor-reserveMinor,discountedMinor,promoContributionMinor,recurringReferralRewardMinor,normalContributionMinor:supplierCostMinor===null||reserveMinor===null?null:retailMinor-supplierCostMinor-reserveMinor,recurringContributionMinor:supplierCostMinor===null||reserveMinor===null||recurringReferralRewardMinor===null?null:retailMinor-supplierCostMinor-reserveMinor-recurringReferralRewardMinor,firstReferralRewardMinor,acquisitionContributionMinor:promoContributionMinor===null?null:promoContributionMinor-firstReferralRewardMinor,firstReferralRule:firstRule?{type:firstRule.reward_type,minor:firstRule.reward_minor,bps:firstRule.reward_percent_bps}:null,wholesaleMinor:wholesale?.wholesaleMinor??null,safeResellerFloor:wholesale?minimumFloor(wholesale.wholesaleMinor,store.policy):null,pricePerGb:retailMinor/100/parseFloat(p.dataAmount)};
     }));
     const ladder=products.filter(p=>p.network==='mtn').map(p=>({id:p.id,label:`${p.networkName.replace(/ Ghana$/,'')} ${p.dataAmount}`,gb:parseFloat(p.dataAmount),minor:p.campaignMinor??p.retailMinor}));
     return {prices,offer,campaign:{...campaign,state:campaignState(campaign,now),today:accraDate(now),endsAt:campaignEndsAt(campaign),
@@ -316,9 +355,9 @@ export class CommercialService {
     let next:any;
     if(id==='direct-campaign')next=await campaignInput(input);
     else if(id==='direct-pricing') {
-      if(!Number.isInteger(input.reserveBps)||input.reserveBps<0||input.reserveBps>=10000||!Array.isArray(input.products)||input.products.length>Object.keys(AUTHORITATIVE_PRODUCTS).length)throw new FinanceError('Invalid pricing configuration.');
-      const products:any={};for(const item of input.products){const p=getAuthoritativeProduct(item.productId);if(!p||products[p.id]||typeof item.enabled!=='boolean')throw new FinanceError('Invalid/duplicate product.');const retailMinor=moneyMinor(item.retailMinor),recommendedMinor=item.recommendedMinor===null?null:moneyMinor(item.recommendedMinor);const cost=(await FulfilmentService.getProvider().resolvePackage(p.network,p.dataAmount).catch(()=>null))?.resolved?.supplierCostMinor;
-        if(item.enabled&&(cost===undefined||cost===null||retailMinor<cost))throw new FinanceError('Enabled retail must cover a known authoritative supplier cost.');products[p.id]={retailMinor,recommendedMinor,enabled:item.enabled};}
+      if(!Number.isInteger(input.reserveBps)||input.reserveBps<0||input.reserveBps>=10000||!Array.isArray(input.products)||input.products.length>directCatalogue.length)throw new FinanceError('Invalid pricing configuration.');
+      const products:any={};for(const item of input.products){const p=getDirectCanonicalProduct(item.productId);if(!p||products[p.id]||typeof item.enabled!=='boolean')throw new FinanceError('Invalid/duplicate product.');const retailMinor=moneyMinor(item.retailMinor),recommendedMinor=item.recommendedMinor===null?null:moneyMinor(item.recommendedMinor);const costs=await FulfilmentService.observeDataCosts(p.id,p.network,p.dataAmount);
+        if(item.enabled&&!costs.some(c=>c.costMinor<=retailMinor))throw new FinanceError('Enabled retail must cover a known authoritative supplier cost.');products[p.id]={retailMinor,recommendedMinor,enabled:item.enabled};}
       if(input.configureReserve!==undefined&&typeof input.configureReserve!=='boolean')throw new FinanceError('Invalid reserve confirmation.');
       next={products,reserveBps:input.reserveBps,reserveFixedMinor:moneyMinor(input.reserveFixedMinor,true)};
     } else {
@@ -332,7 +371,7 @@ export class CommercialService {
       const stored=await tx.config(id);
       const result={...next,...(id==='direct-pricing'?{products:{...previous.products,...next.products},reserveBps:input.configureReserve===true?next.reserveBps:stored?.reserveBps??0,reserveFixedMinor:input.configureReserve===true?next.reserveFixedMinor:stored?.reserveFixedMinor??0,reserveConfigured:input.configureReserve===true||Boolean(stored?.reserveConfigured)}:{}),version:randomUUID(),updatedAt:new Date().toISOString(),actorId:adminId};
       const prices=id==='direct-pricing'?result:await config('direct-pricing',tx),offer=id==='welcome-offer'?result:await config('welcome-offer',tx),campaign=id==='direct-campaign'?normalizeCampaign(result):await campaignConfig(tx);
-      if(offer.enabled&&offer.services.includes('data')&&Object.values(AUTHORITATIVE_PRODUCTS).some(p=>{
+      if(offer.enabled&&offer.services.includes('data')&&directCatalogue.some(({product:p})=>{
         if(!p.isActive||prices.products[p.id]?.enabled===false)return false;
         // A configured campaign price is checked as well (whatever its dates), so the welcome benefit can never empty a payment.
         const standard=prices.products[p.id]?.retailMinor??p.amountPesewas,dated=campaign.stacksWithWelcome?campaign.products[p.id]?.campaignMinor:undefined;

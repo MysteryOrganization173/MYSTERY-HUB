@@ -1,4 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import {directCatalogue} from '../data/directSupplierCatalog.js';
+import {qualifiedRestorationReader, coversMtnRestoration, type RestorationReader} from './mtnRestoration.js';
+import {supplierFundingEnabled, SupplierFundingStore} from '../db/supplierFundingStore.js';
+import {directRoutePolicy} from './directRoutePolicy.js';
+import {createHash, randomUUID} from 'node:crypto';
 import { FinanceStore, FinanceError, type FinanceTx } from '../db/financeStore.js';
 import { AdminAuditStore } from '../db/adminAuditStore.js';
 import { AUTHORITATIVE_PRODUCTS } from '../data/productCatalog.js';
@@ -40,6 +44,69 @@ const lock = async (tx: FinanceTx) => { if (tx.client) await tx.client.query("SE
 
 export class ServiceControlService {
   static now = () => new Date();
+
+  static restorationReader(): RestorationReader | null { return qualifiedRestorationReader; }
+  static async restorationRevision(tx:FinanceTx) {
+    const keys = ['direct-pricing','economics:data','direct-campaign','welcome-offer'];
+    const values = [];
+    for (const key of keys) values.push(await tx.config(key));
+    return createHash('sha256').update(JSON.stringify(values)).digest('hex');
+  }
+
+  /** Runs on the existing three-minute reconciliation tick. No DB or provider calls without a qualified reader. */
+  static async tryMtnRestoration() {
+    const reader = this.restorationReader();
+    if (!reader || !supplierFundingEnabled() || !sharedMerchantCheckoutAvailable('data')) return false;
+    const current = readControls(await FinanceStore.readConfig(CONTROLS_KEY));
+    const arm = controlFor(current,'data','mtn');
+    if (!arm?.autoRestore || !arm.actorId || arm.state !== 'maintenance') return false;
+    const actor = arm.actorId;
+    const leaseKey = 'mtn-service-restoration-lease';
+    const readArm = async (tx:FinanceTx) => {
+      await lock(tx);
+      const doc = readControls(await tx.config(CONTROLS_KEY));
+      const latest = controlFor(doc,'data','mtn');
+      if (!latest?.autoRestore || latest.actorId !== actor || latest.state !== 'maintenance' || latest.revision !== arm.revision) return null;
+      if (tx.client && !(await tx.client.query("SELECT 1 FROM users WHERE id=$1 AND role='admin' AND status='active'",[actor])).rowCount) return null;
+      return doc;
+    };
+    const nonce = randomUUID();
+    const leased = await FinanceStore.transaction(actor,async tx=>{
+      if (!await readArm(tx)) return false;
+      const previous = await tx.config(leaseKey);
+      const now = this.now().getTime();
+      if (previous?.revision === arm.revision && previous.nextAt > now) return false;
+      const attempts = previous?.revision === arm.revision ? Math.min(previous.attempts+1,4) : 1;
+      await tx.saveConfig(leaseKey,{nonce,revision:arm.revision,attempts,nextAt:now+180_000*2**(attempts-1)});
+      return true;
+    });
+    if (!leased) return false;
+    const evidence = await reader();
+    if (!evidence) return false;
+    const saved = await FinanceStore.transaction(actor,async tx=>{
+      const doc = await readArm(tx);
+      if (!doc || (await tx.config(leaseKey))?.nonce !== nonce || !supplierFundingEnabled()) return null;
+      const policy = await directRoutePolicy(tx.client,true);
+      if (policy.revision !== evidence.policyRevision || policy.networks.mtn.paused.includes(evidence.provider) ||
+          !policy.costs.paystack || !policy.costs.wallet) return null;
+      if (tx.client) await tx.client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('commercial-policy',0))");
+      if (await this.restorationRevision(tx) !== evidence.commercialRevision) return null;
+      const prices = await tx.config('direct-pricing');
+      const ids = directCatalogue.map(entry=>entry.product).filter(p=>p.isActive && p.network==='mtn' && (prices?.products?.[p.id]?.enabled ?? true)).map(p=>p.id);
+      const funding = await SupplierFundingStore.snapshot(tx.client);
+      const available = funding.wallets.find(w=>w.provider===evidence.provider)?.availableMinor;
+      if (available == null || !coversMtnRestoration(evidence,ids,BigInt(available),this.now().getTime())) return null;
+      const next: ServiceControl = {...arm,autoRestore:undefined,state:'delayed',revision:arm.revision+1,
+        expectedRestoration:null,title:'MTN Data is open with delays',message:'You can place an MTN Data order. Delivery may take longer while network service recovers.',
+        updatedAt:this.now().toISOString()};
+      const result = {version:randomUUID(),controls:[...doc.controls.filter(c=>c.scope!==arm.scope),next]};
+      await tx.saveConfig(CONTROLS_KEY,result);
+      await tx.audit(actor,'service_control_automatic_restoration',arm.scope,{authorizedRevision:arm.revision,state:'delayed',supplier:evidence.provider,observedAt:evidence.observedAt});
+      return result;
+    });
+    if (saved) this.remember({controls:normalizeControls(saved)});
+    return Boolean(saved);
+  }
 
   /** Tests only: use the shipped defaults (the Release A record) when nothing is saved, and drop the cache. */
   static useShippedDefaultsForTests(on: boolean) {
@@ -103,7 +170,7 @@ export class ServiceControlService {
       // Route configuration only (no supplier request): whether a qualified route accepts new orders here.
       let route: 'configured' | 'unavailable' = 'configured';
       try { FulfilmentService.resolveRoute({ service: scope.service, network: scope.network }); } catch { route = 'unavailable'; }
-      return { ...scope, control, blocksPurchases: blocksPurchases(control.state), products: dataProducts ? { enabled, total: dataProducts.length } : null, paymentPermitted: sharedMerchantCheckoutAvailable(scope.service), route };
+      return { ...scope, control, ...(scope.id==='data:mtn'?{restorationAvailable:Boolean(this.restorationReader()) && supplierFundingEnabled()}:{}), blocksPurchases: blocksPurchases(control.state), products: dataProducts ? { enabled, total: dataProducts.length } : null, paymentPermitted: sharedMerchantCheckoutAvailable(scope.service), route };
     });
     const audit = (await AdminAuditStore.findRecent(300)).filter((a) => a.action.startsWith('service_control_') || a.action.startsWith('service_announcement_')).slice(0, 30);
     return { serverDate: accraDate(this.now()), controls: { version: controls.version, source: controls.source, unreadable: Boolean(controls.unreadable) }, announcements: { version: announcements.version, source: announcements.source, items: announcements.items }, scopes, audit };
@@ -126,17 +193,19 @@ export class ServiceControlService {
     const expectedRestoration = state === 'operational' || input.expectedRestoration === null || input.expectedRestoration === '' || input.expectedRestoration === undefined ? null : input.expectedRestoration;
     if (expectedRestoration !== null && !isAccraDate(expectedRestoration)) throw new FinanceError('The expected restoration date is not valid.');
     if (typeof input.expectedVersion !== 'string') throw new FinanceError('Refresh before saving.', 409);
+    if (input.autoRestore === true && (scope.id !== 'data:mtn' || state !== 'maintenance' ||
+        !this.restorationReader() || !supplierFundingEnabled())) throw new FinanceError('Automatic restoration requires a qualified MTN recovery signal and funded checkout.',409);
     const result = await FinanceStore.transaction(adminId, async (tx) => {
       await lock(tx);
       const current = readControls(await tx.config(CONTROLS_KEY));
       if (current.version !== input.expectedVersion) throw new FinanceError('Someone else changed the service controls. Refresh, review, then save again.', 409);
       const previous = controlFor(current, scope.service, scope.network)!;
-      const next: ServiceControl = { scope: scope.id, state, title, message, existingOrders, expectedRestoration, revision: previous.revision + 1, updatedAt: this.now().toISOString(), actorId: adminId };
+      const next: ServiceControl = { ...(input.autoRestore === true ? {autoRestore:true as const} : {}), scope: scope.id, state, title, message, existingOrders, expectedRestoration, revision: previous.revision + 1, updatedAt: this.now().toISOString(), actorId: adminId };
       const doc = { version: randomUUID(), controls: [...current.controls.filter((c) => c.scope !== scope.id), next], updatedAt: next.updatedAt, actorId: adminId };
       await tx.saveConfig(CONTROLS_KEY, doc);
       await tx.audit(adminId, 'service_control_changed', scope.id, {
         previous: { state: previous.state, title: previous.title, expectedRestoration: previous.expectedRestoration },
-        next: { state, title, expectedRestoration },
+        next: { state, title, expectedRestoration, autoRestore:next.autoRestore === true },
         effect: blocksPurchases(state) ? 'new_purchases_refused' : blocksPurchases(previous.state) ? 'manual_pause_lifted' : 'no_purchase_change',
       });
       return doc;

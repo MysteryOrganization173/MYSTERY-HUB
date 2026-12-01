@@ -1,4 +1,5 @@
 import type { SupplierFundingOverview } from '../../shared/supplierRouting.js';
+import { directRoutePolicy } from '../services/directRoutePolicy.js';
 import type { PoolClient } from 'pg';
 import { getPool } from './connection.js';
 import { FinanceError } from './financeStore.js';
@@ -7,7 +8,7 @@ import type { OrderRecord } from '../types/orders.js';
 const wallets = 'mysteryhub_operations.supplier_funding_wallets';
 const commitments = 'mysteryhub_operations.supplier_funding_commitments';
 const freshnessSeconds = 30;
-const reserves = { success_biz_hub: 0 } as const;
+const reserves = { success_biz_hub: 0, telcogh: 1000 } as const;
 type Provider = keyof typeof reserves;
 type Wallet = { observed_minor: string | null; observed_at: string | null; reserve_minor: string; opening_exposure_minor: string | null; fresh: boolean };
 type Commitment = { provider: string; currency: string; cost_minor: string; offer_ref: string; attempted_at: Date | null; released_at: Date | null; reacquired_at: Date | null };
@@ -113,6 +114,15 @@ export class SupplierFundingStore {
     try {
       const { provider, cost, offer } = terms(order);
       await client.query("SET LOCAL lock_timeout = '3s'");
+      const routed = order.service_type === 'data' && ['mtn','telecel'].includes(order.network) && !order.store_context &&
+        ['paystack','wallet'].includes(order.payment_provider);
+      if (routed) {
+        const decision = order.commercial_context?.routeDecision;
+        const policy = await directRoutePolicy(client,true);
+        if (!decision || decision.revision !== policy.revision || decision.supplier !== provider ||
+            decision.costMinor !== cost || decision.offer !== offer || decision.contributionMinor < 0 ||
+            decision.observedAt > Date.now() || Date.now()-decision.observedAt >= 30_000) throw new SupplierFundingUnavailable();
+      }
       const wallet = await lockWallet(client, provider);
       const existing = (await client.query<Commitment>(`SELECT * FROM ${commitments} WHERE order_id=$1`, [order.id])).rows[0];
       if (existing) {
@@ -228,8 +238,9 @@ export class SupplierFundingStore {
         AND supplier_order_id IS NULL AND submitted_at IS NULL AND status='queued' AND resolution_json IS NULL
         AND NOT COALESCE(manual_review,false) AND supplier_offer_ref=$3
         AND CASE WHEN service_type='airtime' THEN face_value_minor ELSE supplier_cost_minor END=$4
+        AND product_id=$5 AND network=$6 AND recipient_phone=$7 AND payment_reference=$8
         AND ((payment_status='success' AND paid_at IS NOT NULL) OR (payment_provider='complimentary' AND payment_status='not_required')
-          OR (payment_provider='admin_external' AND payment_status='recorded')) FOR UPDATE`, [order.id, provider, offer, cost]);
+          OR (payment_provider='admin_external' AND payment_status='recorded')) FOR UPDATE`, [order.id, provider, offer, cost, order.product_id, order.network, order.recipient_phone, order.payment_reference]);
       if (!current.rowCount) return false;
       const released = !!commitment.released_at && !commitment.reacquired_at;
       if (await available(client, provider, wallet) < BigInt(released ? cost : 0)) throw new SupplierFundingUnavailable();
@@ -294,10 +305,10 @@ export class SupplierFundingStore {
     return result.rows;
   }
 
-  static async snapshot(): Promise<SupplierFundingOverview> {
+  static async snapshot(client?: PoolClient): Promise<SupplierFundingOverview> {
     if (!supplierFundingEnabled()) return { state: 'disabled', wallets: [] } as const;
     try {
-      const result = await db().query(`SELECT w.provider,w.currency,w.reserve_minor::text,w.opening_exposure_minor::text,w.observed_minor::text,w.observed_at,
+      const result = await (client || db()).query(`SELECT w.provider,w.currency,w.reserve_minor::text,w.opening_exposure_minor::text,w.observed_minor::text,w.observed_at,
         COALESCE(w.observed_at > clock_timestamp()-$1 * interval '1 second',false) AS fresh,
         count(c.order_id)::text AS open_count,COALESCE(sum(c.cost_minor),0)::text AS committed_minor,
         count(*) FILTER (WHERE c.attempted_at IS NOT NULL AND c.deduction_confirmed_at IS NULL)::text AS deduction_unconfirmed_count

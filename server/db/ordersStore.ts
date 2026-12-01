@@ -183,11 +183,11 @@ export class OrdersStore {
             payment_reference, payment_status, supplier_provider, supplier_order_id,
             supplier_response, supplier_cost_minor, supplier_offer_ref,
             supplier_last_checked_at, failure_reason, created_at, updated_at,
-            paid_at, submitted_at, delivered_at, referrer_user_id, referral_attribution_id, referral_code, campaign_context
+            paid_at, submitted_at, delivered_at, referrer_user_id, referral_attribution_id, referral_code, campaign_context, commercial_context
           ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
             $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26,
-            $27, $28, $29, $30, $31, $32, $33, $34, $35, $36
+            $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37
           ) RETURNING *;
         `;
         const values = [
@@ -227,6 +227,7 @@ export class OrdersStore {
           order.referral_attribution_id ?? null,
           order.referral_code ?? null,
           order.campaign_context?JSON.stringify(order.campaign_context):null,
+          order.commercial_context ? JSON.stringify(order.commercial_context) : null,
         ];
         await client.query(insertQuery, values);
         await SupplierFundingStore.reserve(client, order);

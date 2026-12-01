@@ -1,3 +1,4 @@
+import {ServiceControlService} from './server/services/serviceControlService.js';
 import {smsAdminRouter,smsPublicRouter} from './server/sms/routes.js';
 import {startSmsWorker} from './server/sms/worker.js';
 import {experienceRouter,adminExperienceRouter} from './server/routes/experienceApi.js';
@@ -169,6 +170,7 @@ async function startServer() {
   setInterval(async () => {
     try {
       const supplierStats = await FulfilmentService.reconcileActiveSupplierOrders();
+      await ServiceControlService.tryMtnRestoration();
       if (supplierStats.scanned > 0) {
         console.info(`[Supplier Reconciler] Scheduled run scanned ${supplierStats.scanned} active orders, updated=${supplierStats.updatedCount}`);
       }

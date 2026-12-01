@@ -23,7 +23,8 @@ export async function saveEconomicsPolicy(adminId:string,input:Record<string,unk
   await FinanceStore.transaction(adminId,async tx=>{await tx.saveConfig(`economics:${policy.service}`,policy);await tx.audit(adminId,'reward_economics_changed',policy.service,{...policy});});
   return policy;
 }
-export function computeEconomicReward(order:OrderRecord,rule:ReferralRewardRuleRecord|null,requested:number,policy?:EconomicsPolicy,purchaseStage='any') {
+export type RewardEconomicsOrder = Pick<OrderRecord,'amount'|'service_type'|'store_context'|'user_id'|'supplier_cost_minor'|'commercial_context'>;
+export function computeEconomicReward(order:RewardEconomicsOrder,rule:ReferralRewardRuleRecord|null,requested:number,policy?:EconomicsPolicy,purchaseStage='any') {
   const rawCost=order.supplier_cost_minor??(order.service_type==='afa'?policy?.supplierCostMinor:null)??null;
   const cost=Number.isSafeInteger(rawCost)&&rawCost!>=0?rawCost:null;
   if(policy?.enabled&&policy.mode==='stage_margin_percent'&&(order.service_type||'data')==='data'&&!order.store_context) {
