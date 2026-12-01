@@ -27,6 +27,10 @@ beforeEach(()=>{
   if(sql.startsWith('UPDATE finance_operations')){Object.assign(state.operations.find((o:any)=>o.id===values[3]),{state:values[0],payload:JSON.parse(values[1]),updated_at:values[2]});return {rows:[]};}
   if(sql.startsWith('INSERT INTO orders')){const keys=sql.match(/INSERT INTO orders \((.*?)\) VALUES/)![1].split(',').map(s=>s.trim());assert.equal(keys.length,50);assert.equal(values.length,50);const row=Object.fromEntries(keys.map((k,i)=>[k,k==='commercial_context'?JSON.parse(values[i]):values[i]]));state.orders.push(row);return {rows:[row]};}
   if(sql.startsWith('SELECT * FROM orders'))return {rows:structuredClone(sql.includes('user_id=')?state.orders.filter((o:any)=>o.user_id===values[0]&&o.payment_status==='success'&&(o.status!=='refunded'||o.manual_review)):state.orders.filter((o:any)=>o.id===values[0]))};
+  if(sql.startsWith('SELECT 1 FROM orders')&&sql.includes("payment_provider='admin_external'")) {
+    const rows=state.orders.filter((o:any)=>o.product_id===values[0]&&values[1].includes(o.recipient_phone)&&o.payment_provider==='admin_external');
+    return {rows,rowCount:rows.length};
+  }
   if(sql.startsWith('SELECT id FROM orders'))return {rows:[]};
   if(sql.startsWith('INSERT INTO admin_audit_log')){state.audits.push(values);return {rows:[]};}
   throw Error('Unexpected SQL: '+sql);

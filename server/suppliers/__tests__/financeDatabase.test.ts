@@ -34,13 +34,17 @@ beforeEach(()=>{
   if(sql.startsWith('INSERT INTO finance_config')){state.config[args[0]]=JSON.parse(args[1]);return {rows:[]};}
   if(sql.startsWith('INSERT INTO admin_audit_log')){state.audit.push(args);return {rows:[{id:args[0]}]};}
   if(sql.startsWith('INSERT INTO orders')){const columns=sql.match(/INSERT INTO orders \((.*?)\) VALUES/)![1].split(',').map(x=>x.trim());const row=Object.fromEntries(columns.map((key,index)=>[key,args[index]]));state.orders.push(row);return {rows:[row]};}
+  if(sql.startsWith('SELECT 1 FROM orders')&&sql.includes("payment_provider='admin_external'")) {
+    const rows=state.orders.filter((o:any)=>o.product_id===args[0]&&args[1].includes(o.recipient_phone)&&o.payment_provider==='admin_external');
+    return {rows,rowCount:rows.length};
+  }
   if(sql.startsWith('SELECT * FROM orders'))return {rows:structuredClone(state.orders.filter((x:any)=>[x.id,x.payment_reference,x.public_reference].includes(args[0])))};
   if(['BEGIN','BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY','COMMIT','ROLLBACK'].includes(sql))return {rows:[]};
   throw Error(`Unexpected mocked SQL: ${sql}`);
  };
  pg.Pool.prototype.query=query as any;
- pg.Pool.prototype.connect=(async()=>{let release!:()=>void,snapshot:any;return {async query(sql:string,args:any[]=[]) {
-  if(sql.includes('pg_advisory_xact_lock')){const previous=tail;tail=new Promise<void>(r=>{release=r;});await previous;snapshot=structuredClone(state);statements.push({sql,args});return {rows:[]};}
+ pg.Pool.prototype.connect=(async()=>{let release:(()=>void)|undefined,snapshot:any;return {async query(sql:string,args:any[]=[]) {
+  if(sql.includes('pg_advisory_xact_lock')){if(!release){const previous=tail;tail=new Promise<void>(r=>{release=r;});await previous;snapshot=structuredClone(state);}statements.push({sql,args});return {rows:[]};}
   if(sql==='ROLLBACK'&&snapshot)state=snapshot;return query(sql,args);
  },release(){release?.();}};}) as any;
 });

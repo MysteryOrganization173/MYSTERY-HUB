@@ -1,3 +1,4 @@
+import {checkAutomaticAssistedConflict,isAutomaticDirectData} from './assistedOrderConcurrency.js';
 import { fundingTransaction, isFundedTelecom, supplierFundingEnabled, SupplierFundingStore, SupplierFundingUnavailable } from './supplierFundingStore.js';
 import {legacySuccessBizHubIdentity} from '../suppliers/supplierRouting.js';
 import {ADMIN_PAYMENT_VIEW_SQL,matchesAdminPaymentView,type AdminPaymentView} from '../../shared/adminPaymentView.js';
@@ -174,6 +175,7 @@ export class OrdersStore {
           return { success: false, existingOrder: checkRes.rows[0] as OrderRecord };
         }
 
+        if(isAutomaticDirectData(order))await checkAutomaticAssistedConflict(client,order);
         // Insert new order
         const insertQuery = `
           INSERT INTO orders (
@@ -379,6 +381,10 @@ export class OrdersStore {
     }
     const pool = client || getPool();
     if (pool) {
+      if(isAutomaticDirectData(order)){
+        if(!client)return fundingTransaction(tx=>this.createOrder(order,tx));
+        await checkAutomaticAssistedConflict(client,order);
+      }
       const query = `
         INSERT INTO orders (
           id, user_id, service_type, face_value_minor, service_fee_minor,

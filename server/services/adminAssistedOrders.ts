@@ -1,3 +1,6 @@
+import {assistedSmsStart} from '../sms/assistedEvidence.js';
+import {lockAssistedRecipient} from '../db/assistedOrderConcurrency.js';
+import {assistanceForOrder,ensureNoConflictingPayment,resolveAssistance} from './checkoutAssistance.js';
 import { supplierFundingEnabled } from '../db/supplierFundingStore.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {AdminAssistedStore} from '../db/adminAssistedStore.js';
@@ -26,8 +29,21 @@ export class AdminAssistedOrders {
      return [{id:p.id,name:`${p.networkName} ${p.dataAmount}`,network:p.network,size:p.dataAmount,retailMinor:p.amountPesewas,supplierCostMinor:resolved.supplierCostMinor,offerRef:resolved.offerSlug||resolved.offerId||'',pricingRevision:catalogue.version}];
    });
  }
+ static async checkExternalOrder(input:Record<string,unknown>){
+   if(!input||Object.keys(input).some(k=>!['productId','recipient','customerId','assistanceReference'].includes(k)))
+     throw new FinanceError('Choose a bundle and recipient.');
+   const recipient=normalizeGhanaPhoneIdentifier(input.recipient);
+   if(!recipient)throw new FinanceError('Enter a valid Ghana recipient number.');
+   const product=(await this.catalogue()).find(p=>p.id===input.productId);
+   if(!product||product.retailMinor<product.supplierCostMinor)throw new FinanceError('A supplier-backed price could not be confirmed.',409);
+   if(typeof input.assistanceReference==='string')
+     await assistanceForOrder(input.assistanceReference,product.id,recipient,typeof input.customerId==='string'?input.customerId:null);
+   await ensureNoConflictingPayment(product.id,recipient);
+   await this.preflight(product,recipient);
+   return {product};
+ }
  static async quote(actor:string,input:Record<string,unknown>){
-   if(Object.keys(input).some(k=>!['productId','source','customerId','customerName','customerPhone','recipient','reason','externalReference'].includes(k)))throw new FinanceError('Unexpected quote field. Prices are set by the server.');
+   if(Object.keys(input).some(k=>!['productId','source','customerId','customerName','customerPhone','recipient','reason','externalReference','assistanceReference','transactionalSms','externalReceivedMinor'].includes(k)))throw new FinanceError('Unexpected quote field. Prices are set by the server.');
    const source=input.source as AssistedSource;if(!['complimentary','admin_external'].includes(source))throw new FinanceError('Choose a complimentary giveaway or an externally collected payment.');
    const recipient=normalizeGhanaPhoneIdentifier(input.recipient);if(!recipient)throw new FinanceError('Enter a valid Ghana recipient number.');
    const customerId=input.customerId?text(input.customerId,'an existing customer ID',1,64):null;
@@ -38,11 +54,22 @@ export class AdminAssistedOrders {
    const reason=text(input.reason,'the order source and operational reason',10),externalReference=source==='admin_external'?text(input.externalReference,'external payment evidence/reference',3,160):null;
    const product=(await this.catalogue()).find(p=>p.id===input.productId);if(!product)throw new FinanceError('Select an available supplier-backed Data bundle.',409);
    if(source==='admin_external'&&product.retailMinor<product.supplierCostMinor)throw new FinanceError('The current retail price is below supplier cost. Review Commercial Pricing first.',409);
+   const received=input.externalReceivedMinor;
+   if(source==='admin_external'&&received!==product.retailMinor)
+     throw new FinanceError('Enter the independently verified amount received. It must equal the current assisted price before authorization.',409);
+   const assistanceReference=input.assistanceReference===undefined?undefined:text(input.assistanceReference,'the assistance reference',8,40);
+   if(assistanceReference) {
+     if(source!=='admin_external')throw new FinanceError('Use verified external payment for a customer assistance order.');
+     await assistanceForOrder(assistanceReference,product.id,recipient,customerId);
+   }
+   if(source==='admin_external')await ensureNoConflictingPayment(product.id,recipient);
    await this.preflight(product,recipient);
-   const now=new Date(),q:AssistedQuote={id:'aq_'+randomUUID(),actorId:actor,product,source,customerId,customerName:name,customerPhone:phone,customerEmail:user?.email||'',recipient,reason,externalReference,createdAt:now.toISOString(),expiresAt:new Date(+now+120000).toISOString()};
+   const now=new Date(),q:AssistedQuote={id:'aq_'+randomUUID(),actorId:actor,product,source,customerId,customerName:name,customerPhone:phone,customerEmail:user?.email||'',recipient,reason,externalReference,...(source==='admin_external'?{externalReceivedMinor:received as number}:{}),...(assistanceReference?{assistanceReference}:{}),...(source==='admin_external'&&input.transactionalSms===true&&Boolean(assistedSmsStart())?{transactionalSms:true as const}:{}),createdAt:now.toISOString(),expiresAt:new Date(+now+120000).toISOString()};
    return AdminAssistedStore.addQuote(q);
  }
  private static async preflight(p:AssistedProduct,recipient:string){
+   if(FulfilmentService.resolveRoute({service:'data',network:p.network,productId:p.id}).providerId!=='success_biz_hub')
+     throw new FinanceError('This bundle is not eligible for the existing assisted supplier route.',409);
    const provider=FulfilmentService.getProvider();if(!provider.client.isConfigured()||!provider.client.isFulfillmentEnabled())throw new FinanceError('Supplier dispatch is disabled. No order was sent.',503);
    const result=await FulfilmentService.preflightCheck(p.network,p.size,recipient);
    if(!result.allowed||result.supplierCostMinor!==p.supplierCostMinor)throw new FinanceError(result.customerMessage||'Supplier cost or eligibility changed. Review a fresh quote.',409);
@@ -70,13 +97,25 @@ export class AdminAssistedOrders {
      if(retail.version!==locked.product.pricingRevision||!product||product.amountPesewas!==locked.product.retailMinor)throw new FinanceError('Retail terms changed. Review a new quote.',409);
      if(locked.customerId){const user=client?(await client.query('SELECT role,status FROM users WHERE id=$1 FOR SHARE',[locked.customerId])).rows[0]:await AuthStore.findUserById(locked.customerId);if(!user||user.role!=='customer'||user.status!=='active')throw new FinanceError('Customer account changed. Review before ordering.',409);}
      if(client&&locked.product.network==='mtn')await client.query("SELECT pg_advisory_xact_lock(hashtext('mtn_' || $1))",[locked.recipient]);
+     if(locked.source==='admin_external'){
+       if(locked.externalReceivedMinor!==product.amountPesewas)throw new FinanceError('The confirmed receipt does not match the current assisted price. Review external payment before retrying.',409);
+       if(client)await lockAssistedRecipient(client,product.id,locked.recipient);
+       if(locked.assistanceReference)await assistanceForOrder(locked.assistanceReference,product.id,locked.recipient,locked.customerId,client);
+       await ensureNoConflictingPayment(product.id,locked.recipient,client);
+       if(!locked.externalReference || await AdminAssistedStore.externalReferenceUsed(locked.externalReference,client))
+         throw new FinanceError('This external payment reference already authorized an order. Find and review the original.',409);
+     }
      const variants=getGhanaPhoneLookupVariants(locked.recipient);
      const blocking=client?(await client.query("SELECT id FROM orders WHERE network=$1 AND recipient_phone=ANY($2::text[]) AND (status IN ('paid','queued','submitted','processing','refund_pending') OR (product_id=$3 AND created_at>NOW()-interval '5 minutes')) LIMIT 1",[locked.product.network,variants,locked.product.id])).rows.length>0:OrdersStore.adminDevOrders().some(o=>o.network===locked.product.network&&variants.some(p=>normalizeGhanaPhoneIdentifier(p)===normalizeGhanaPhoneIdentifier(o.recipient_phone))&&(['paid','queued','submitted','processing','refund_pending'].includes(o.status)||o.product_id===locked.product.id&&Date.parse(o.created_at)>Date.now()-300000));
      if(blocking)throw new FinanceError('An active or recently placed matching recipient order already exists. Inspect it before ordering again.',409);
      const id='ao_'+randomUUID(),now=new Date().toISOString(),order:OrderRecord={id,user_id:locked.customerId,public_reference:'MH-ADMIN-'+randomUUID().slice(0,8).toUpperCase(),customer_name:locked.customerName,customer_email:locked.customerEmail,customer_phone:locked.customerPhone,recipient_phone:locked.recipient,network:locked.product.network,service_type:'data',product_id:locked.product.id,product_name_snapshot:locked.product.name,bundle_size_snapshot:locked.product.size,amount:locked.source==='complimentary'?0:locked.product.retailMinor,currency:'GHS',status:'queued',payment_provider:locked.source,payment_reference:'MH_ADMIN_'+randomUUID(),payment_status:locked.source==='complimentary'?'not_required':'recorded',paid_at:null,supplier_provider:supplierRoute.providerId,supplier_order_id:null,supplier_response:null,supplier_cost_minor:supplierFundingEnabled()?locked.product.supplierCostMinor:null,supplier_offer_ref:locked.product.offerRef,supplier_last_checked_at:null,failure_reason:null,created_at:now,updated_at:now,submitted_at:null,delivered_at:null};
      await OrdersStore.createOrder(order,client);
      const decision:AssistedDecision={order_id:id,quote_id:quoteId,actor_id:actor,source:locked.source,request_id:requestId,input_hash:hash,snapshot:locked,created_at:now};await AdminAssistedStore.append(decision,client);
-     await AdminAuditStore.record({adminUserId:actor,action:'admin_assisted_order_authorized',entityType:'order',entityId:id,metadata:{source:locked.source,quote_id:quoteId,retail_minor:locked.product.retailMinor,quoted_cost_minor:locked.product.supplierCostMinor,reason:locked.reason}},client);
+     if(locked.assistanceReference){
+       if(!client)throw new FinanceError('Assistance record storage unavailable.',503);
+       await resolveAssistance(locked.assistanceReference,id,client);
+     }
+     await AdminAuditStore.record({adminUserId:actor,action:'admin_assisted_order_authorized',entityType:'order',entityId:id,metadata:{source:locked.source,quote_id:quoteId,retail_minor:locked.product.retailMinor,quoted_cost_minor:locked.product.supplierCostMinor,assistanceReference:locked.assistanceReference??null,reason:locked.reason}},client);
      return {id,dispatch:true};
    });
    if(created.dispatch){const order=(await OrdersStore.findOrder(created.id))!;try{await FulfilmentService.dispatchClaimedOrder(order,true,quote.product.supplierCostMinor,quote.product.offerRef);}catch{await OrdersStore.saveSupplierUncertainSubmission(order.id,'Assisted submission interrupted. Reconcile original acceptance; never resend blindly.');}}

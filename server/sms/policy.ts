@@ -1,3 +1,4 @@
+import {assistedBuyer,assistedSmsStart} from './assistedEvidence.js';
 import {buyingPatterns} from './buyingPatterns.js';
 import {SMS_BUYING_GROUPS} from '../../shared/smsStudio.js';
 import {studioTemplates} from './studio.js';
@@ -36,21 +37,26 @@ export async function suppressedNumbers(c:PoolClient,targets:{phone:string;userI
 }
 export async function orderRecipients(c:PoolClient,orderId:string,templateId:string,allowRecipient=false,automatic=false):Promise<{body:string;recipients:Recipient[]}>{
  const o=(await c.query(`SELECT o.* FROM orders o WHERE (o.id=$1 OR o.public_reference=$1) AND ${DIRECT_CONTACT_SQL} AND NOT EXISTS(SELECT 1 FROM order_test_fixtures f WHERE f.order_id=o.id)`,[orderId])).rows[0];
+ const evidence=o?.payment_provider==='admin_external'&&assistedSmsStart()
+   ? (await c.query('SELECT source,snapshot,created_at FROM public.admin_assisted_orders WHERE order_id=$1',[o.id])).rows[0] : null;
+ const assisted=o&&assistedBuyer(o,evidence,templateId);
  const validTime=(v:unknown)=>typeof v==='string'||v instanceof Date?Number.isFinite(+new Date(v))&&+new Date(v)<=Date.now():false;
- if(!o||!Number.isSafeInteger(o.amount)||o.amount<=0||o.currency!=='GHS'||o.payment_status!=='success'||!['paystack','wallet'].includes(o.payment_provider)||!o.paid_at||!Number.isFinite(+new Date(o.paid_at))||+new Date(o.paid_at)>Date.now())throw new FinanceError('Authoritative direct payment evidence is unavailable.',409);
+ if(!o||!Number.isSafeInteger(o.amount)||o.amount<=0||o.currency!=='GHS'||(!assisted&&(o.payment_status!=='success'||!['paystack','wallet'].includes(o.payment_provider)||!validTime(o.paid_at))))throw new FinanceError('Authoritative direct payment evidence is unavailable.',409);
  orderId=o.id;let id=templateId;
  if(templateId==='refund_update'){id=o.resolution_json?.stage==='resolved'&&o.resolution_json?.verifiedAt?'refund_completed':'refund_initiated';}
  const t=SMS_PRESETS.find(t=>t.id===id&&t.locked);if(!t)throw new FinanceError('Choose an approved order template.');
- if(id==='order_processing'&&!processingEvidence(o))throw new FinanceError('Supplier acceptance is not established.',409);
- if(id==='order_delivered'&&!deliveredEvidence(o))throw new FinanceError('Delivery evidence is unavailable.',409);
+ const facts=assisted?{...o,paid_at:assisted.authorizedAt}:o;
+ if(id==='order_processing'&&!processingEvidence(facts))throw new FinanceError('Supplier acceptance is not established.',409);
+ if(id==='order_delivered'&&!deliveredEvidence(facts))throw new FinanceError('Delivery evidence is unavailable.',409);
  if(id==='delivery_attention'&&!attentionEvidence(o))throw new FinanceError('Order attention evidence is unavailable.',409);
  if(id.startsWith('refund_')&&(!['paystack_refund','wallet_refund'].includes(o.resolution_json?.outcome)||id==='refund_completed'&&(o.resolution_json?.stage!=='resolved'||!validTime(o.resolution_json?.verifiedAt))||id==='refund_initiated'&&o.resolution_json?.stage!=='refund_pending'))throw new FinanceError('The requested refund state is not verified.',409);
  const recipients:Recipient[]=[];
- if(o.user_id){const u=(await c.query("SELECT id,phone FROM users WHERE id=$1 AND role='customer' AND status='active' AND NOT must_change_password",[o.user_id])).rows[0],phone=canonicalGhanaPhone(u?.phone);if(phone)recipients.push({phone,userId:u.id,orderId,role:'buyer',templateId:id});}
+ if(o.user_id){const u=(await c.query("SELECT id,phone FROM users WHERE id=$1 AND role='customer' AND status='active' AND NOT must_change_password",[o.user_id])).rows[0],phone=canonicalGhanaPhone(u?.phone);if(phone&&(!assisted||phone===assisted.phone))recipients.push({phone,userId:u.id,orderId,role:'buyer',templateId:id});}
+ else if(assisted)recipients.push({phone:assisted.phone,userId:null,orderId,role:'buyer',templateId:id});
  else if(['order_processing','order_delivered','delivery_attention'].includes(id)){const phone=canonicalGhanaPhone(o.recipient_phone);if(phone)recipients.push({phone,userId:null,orderId,role:'recipient',templateId:id});}
  // Routine registered notifications are buyer-only. Guest status copy is neutral.
  const allowed=[];for(const r of recipients){if((!arkeselConfig().enabled||!arkeselConfig().testOnly||arkeselConfig().testNumbers.includes(r.phone))&&!await suppressed(c,r.phone,r.userId,'transactional'))allowed.push(r);}
- const body=['order_processing','order_delivered','delivery_attention'].includes(id)?await transactionalMessage(c,o,id as any,!o.user_id):renderSms(t.body,{reference:o.public_reference,network:o.network,bundle:o.bundle_size_snapshot,site:'https://mysterybundlehub.com'});
+ const body=['order_processing','order_delivered','delivery_attention'].includes(id)?await transactionalMessage(c,o,id as any,!o.user_id&&!assisted):renderSms(t.body,{reference:o.public_reference,network:o.network,bundle:o.bundle_size_snapshot,site:'https://mysterybundlehub.com'});
  return {body,recipients:allowed};
 }
 export async function resolveAudience(c:PoolClient,input:any){

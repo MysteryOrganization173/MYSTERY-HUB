@@ -1,3 +1,5 @@
+import {assistedSmsStart} from '../sms/assistedEvidence.js';
+import {assistanceStatus,listAssistance,saveAssistanceStatus,updateAssistance} from '../services/checkoutAssistance.js';
 import {Router} from 'express';
 import {adminPeriod,financialReport,matchesReport,REPORT_METRICS,reportingOrders,reportingFinancialOrders} from '../services/adminReporting.js';
 import {FinanceError} from '../db/financeStore.js';
@@ -10,7 +12,16 @@ import {AdminAssistedOrders} from '../services/adminAssistedOrders.js';
 export const adminOperationsRouter=Router();
 const writes=createRateLimiter({windowMs:60_000,max:20,key:req=>req.user!.id});
 const operation=(fn:(req:any)=>Promise<any>)=>async(req:any,res:any)=>{try{res.json({success:true,...await fn(req)});}catch(e){res.status(e instanceof FinanceError?e.status:500).json({error:e instanceof FinanceError?e.message:'Operational request failed. Review its history before retrying.'});}};
-adminOperationsRouter.get('/assisted/catalogue',operation(async()=>({products:await AdminAssistedOrders.catalogue()})));
+adminOperationsRouter.use('/assistance',(_req,res,next)=>{res.set('Cache-Control','no-store');next();});
+adminOperationsRouter.get('/assistance/status',operation(()=>assistanceStatus()));
+adminOperationsRouter.post('/assistance/status',writes,operation(req=>saveAssistanceStatus(req.user.id,req.body)));
+adminOperationsRouter.get('/assistance',operation(async req=>{
+ const page=Number(req.query.page??1);if(!Number.isInteger(page)||page<1||page>100)throw new FinanceError('Invalid page.');
+ return {requests:await listAssistance((page-1)*25)};
+}));
+adminOperationsRouter.post('/assistance/:reference',writes,operation(req=>updateAssistance(req.user.id,req.params.reference,req.body?.state)));
+adminOperationsRouter.get('/assisted/catalogue',operation(async()=>({products:await AdminAssistedOrders.catalogue(),transactionalSmsAllowed:Boolean(assistedSmsStart())})));
+adminOperationsRouter.post('/assisted/check',writes,operation(req=>AdminAssistedOrders.checkExternalOrder(req.body)));
 adminOperationsRouter.post('/assisted/quotes',writes,operation(async req=>({quote:await AdminAssistedOrders.quote(req.user.id,req.body)})));
 adminOperationsRouter.post('/assisted/orders',writes,operation(req=>AdminAssistedOrders.confirm(req.user.id,req.body)));
 adminOperationsRouter.get('/assisted/orders/:id',operation(req=>AdminAssistedOrders.inspect(req.params.id)));
