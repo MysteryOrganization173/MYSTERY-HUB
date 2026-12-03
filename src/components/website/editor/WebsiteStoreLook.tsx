@@ -11,6 +11,10 @@ export function sketchVars(colors?: StyleSketchColors): React.CSSProperties | un
   return {'--sk-bg': t.background, '--sk-surface': t.surface, '--sk-line': t.hairline || t.border, '--sk-ink': t.text, '--sk-muted': mixWebsiteColor(t.background, t.text, .35), '--sk-accent': t.accent, '--sk-on-accent': websiteActionText(t.accent), '--sk-img': mixWebsiteColor(t.background, t.accent, .45)} as React.CSSProperties;
 }
 
+const LOOK_WORDS: Record<string, [string, string]> = {
+  church: ['Website style', 'Same service times, ministries, photos and visit details in every style. Your live website changes only when you publish.'],
+};
+
 /**
  * V7.1 store style picker. Each card is a small drawing of the layout (not a screenshot and not a fake store),
  * so the owner sees what changes before tapping. Picking a style changes only the draft: the published store
@@ -23,8 +27,8 @@ export function WebsiteStoreLook({layout, value, onChange, colors, variant = 'gr
   const current = styles.some(s => s.id === value) ? value! : WEBSITE_ORIGINAL_STYLE[layout];
   return <section className="store-look" data-variant={variant} aria-labelledby="store-look-title" data-store-look>
     <div className={heading ? 'store-look-head' : 'store-look-head sr-only'}>
-      <h3 id="store-look-title">Store style</h3>
-      <p>Same bundles, prices and checkout in every style. Your live store changes only when you publish.</p>
+      <h3 id="store-look-title">{LOOK_WORDS[layout]?.[0] || 'Store style'}</h3>
+      <p>{LOOK_WORDS[layout]?.[1] || 'Same bundles, prices and checkout in every style. Your live store changes only when you publish.'}</p>
     </div>
     <div className="store-look-grid" role="radiogroup" aria-labelledby="store-look-title" style={sketchVars(colors)}>
       {styles.map(style => {
@@ -86,6 +90,27 @@ function StyleSketch({id}: {id: string}) {
       <rect x="14" y="35" width="10" height="10" rx="3" className="s-on-accent"/>
       <rect x="14" y="48" width="48" height="5" rx="1.5" className="s-on-accent"/><rect x="14" y="55" width="22" height="3" rx="1.5" className="s-on-accent" opacity=".6"/>
       {[0, 1].map(i => <g key={i}><rect x="8" y={67 + i * 12} width="84" height="10" rx="2" className="s-row"/><circle cx="8" cy={72 + i * 12} r="2" className="s-bg"/><circle cx="92" cy={72 + i * 12} r="2" className="s-bg"/><rect x="70" y={68 + i * 12} width=".6" height="8" className="s-muted"/></g>)}
+    </>}
+    {id === 'welcome' && <>
+      <rect width="100" height="50" className="s-img"/><rect y="30" width="100" height="20" className="s-fade"/>
+      <rect x="8" y="26" width="50" height="7" rx="2" className="s-ink"/><rect x="8" y="37" width="20" height="5" rx="2.5" className="s-accent"/>
+      <rect x="8" y="46" width="84" height="16" rx="4" className="s-row"/>
+      {[0, 1, 2].map(i => <rect key={i} x={30 + i * 21} y="47" width=".6" height="14" className="s-muted"/>)}
+      {[0, 1, 2, 3].map(i => <rect key={i} x={11 + i * 21} y="50" width="12" height="4" rx="1" className="s-ink"/>)}
+      <rect x="8" y="70" width="30" height="5" rx="1" className="s-ink"/><rect x="52" y="70" width="40" height="3" rx="1" className="s-muted"/><rect x="52" y="76" width="32" height="3" rx="1" className="s-muted"/>
+    </>}
+    {id === 'gathering' && <>
+      <rect x="8" y="10" width="20" height="2" rx="1" className="s-accent"/>
+      <rect x="8" y="16" width="40" height="9" rx="2" className="s-ink"/><rect x="8" y="27" width="34" height="9" rx="2" className="s-ink"/><rect x="8" y="38" width="26" height="9" rx="2" className="s-ink"/>
+      <rect x="8" y="52" width="18" height="6" rx="3" className="s-accent"/>
+      <rect x="8" y="64" width="40" height="18" rx="3" className="s-row"/><rect x="28" y="65" width=".6" height="16" className="s-muted"/>
+      <rect x="56" y="10" width="36" height="72" rx="6" className="s-img"/>
+    </>}
+    {id === 'heritage' && <>
+      <rect x="46" y="6" width="8" height=".8" className="s-accent"/>
+      <rect x="22" y="11" width="56" height="7" rx="1" className="s-ink"/><rect x="30" y="21" width="40" height="3" rx="1.5" className="s-muted"/>
+      <rect x="38" y="28" width="24" height="5" rx="2.5" className="s-accent"/>
+      <path d="M14 82 V54 a36 18 0 0 1 72 0 V82 Z" className="s-img"/>
     </>}
     {id === 'classic' && <>
       <rect x="8" y="6" width="84" height="30" rx="4" className="s-img"/>

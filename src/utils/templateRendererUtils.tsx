@@ -24,6 +24,7 @@ import { DataResellerTemplateView, type ResellerStoreSummary } from '../componen
 import { NightKitchenTemplateView } from '../components/website/templates/NightKitchenTemplateView.js';
 import { BoutiqueTemplateView } from '../components/website/templates/BoutiqueTemplateView.js';
 import { PersonalityTemplateView, personalityPreset } from '../components/website/templates/PersonalityTemplateView';
+import { SanctuaryTemplateView } from '../components/website/templates/SanctuaryTemplateView';
 import { WEBSITE_TEMPLATES, LEGACY_DEMO_BUSINESS_NAMES, LEGACY_DEMO_CONTENT } from '../data/templates.js';
 import { resolveDataResellerHeroImage } from './dataResellerArtwork.js';
 
@@ -138,6 +139,8 @@ function renderLegacyLayout(template: WebsiteTemplate, options?: { onCtaClick?: 
     case 'ecommerce':
     case 'retail':
       return <EcommerceTemplateView template={template} onCtaClick={onCtaClick} />;
+    case 'church':
+      return <SanctuaryTemplateView template={template} onCtaClick={onCtaClick} />;
     default: {
       // Unknown layouts get the neutral services presentation rather than the old demo renderer.
       return <PersonalityTemplateView template={template} onCtaClick={onCtaClick} preset={personalityPreset(layout) || personalityPreset('services')!} />;

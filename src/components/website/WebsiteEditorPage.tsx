@@ -119,6 +119,7 @@ export const WebsiteEditorPage: React.FC = () => {
   return <WebsiteEditor
     key={`${site.id}:${site.template_id}`} site={site} sessionToken={sessionToken}
     openPublish={Boolean(editorLaunch?.publish && editorLaunch.siteId === site.id)}
+    openSection={editorLaunch?.siteId === site.id ? editorLaunch.section : undefined}
     onClose={() => leave()} onOpenBusiness={() => leave(BUSINESS)}
     onSiteUpdated={updated => { rememberOwnerWebsite(sessionToken, updated); }}
     showToast={showToast}

@@ -1,5 +1,6 @@
 import {useVisualEditMarkers} from './editor/VisualEditMarkers';
 import React from 'react';
+import { websiteSocialUrl } from '../../utils/websiteSocial';
 import type { SiteContent, WebsiteTemplate } from '../../types';
 import { resolveSectionCtaTarget } from './SectionSiteRenderer';
 import { whatsappDigits } from '../../utils/websiteOrderList.js';
@@ -11,17 +12,7 @@ export function websiteContactTarget(content?: Partial<SiteContent>): string {
   const fallback=whatsapp ? `https://wa.me/${whatsapp}` : phone ? `tel:${phone}` : content?.email ? `mailto:${content.email}` : '#website-contact-details';
   return resolveSectionCtaTarget(content?.ctaTarget,fallback);
 }
-export function websiteSocialUrl(network: 'instagram'|'facebook'|'tiktok', value?: string): string {
-  if(!value) return '';
-  const raw=value.trim();
-  const domains={instagram:'instagram.com',facebook:'facebook.com',tiktok:'tiktok.com'};
-  if(/^https?:\/\//.test(raw)) {
-    try{const url=new URL(raw);if(!url.username && !url.password && [domains[network],`www.${domains[network]}`].includes(url.hostname))return url.href;}catch{}
-    return '';
-  }
-  if(!/^@?[a-zA-Z0-9_.-]+$/.test(raw))return '';
-  return `https://www.${domains[network]}/${network==='tiktok'?'@':''}${raw.replace(/^@/,'')}`;
-}
+export { websiteSocialUrl };
 type FooterContactPart='phone'|'whatsapp'|'email'|'social';
 const whatsappHref=(value:string)=>`https://wa.me/${whatsappDigits(value) || value.replace(/\D/g,'')}`;
 /**

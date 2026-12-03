@@ -1,7 +1,7 @@
 import React, {createContext, useContext} from 'react';
 import type {VisualTarget} from '../../../utils/websiteVisualEditing';
 import type {WebsiteTemplate} from '../../../types';
-import {templateCopyLayout, templateCopyText} from '../../../config/websiteTemplateCopy';
+import {templateCopyLayout, templateCopyOptional, templateCopyText} from '../../../config/websiteTemplateCopy';
 
 export const VisualEditContext = createContext<readonly VisualTarget[]>([]);
 /** No annotations, tab stops or editor labels are emitted on public/demo pages. */
@@ -22,5 +22,5 @@ export function useIsVisualEditing() {
 /** A designed template's headings and labels: the wording to show and, in the editor, its tap target. */
 export function useTemplateCopy(template: WebsiteTemplate) {
   const edit = useVisualEditMarkers(), layout = templateCopyLayout(template);
-  return {text: (slot: string) => templateCopyText(template, slot), edit: (slot: string) => edit(`copy:${layout}.${slot}`)};
+  return {text: (slot: string) => templateCopyText(template, slot), optional: (slot: string) => templateCopyOptional(template, slot), edit: (slot: string) => edit(`copy:${layout}.${slot}`)};
 }

@@ -111,3 +111,13 @@ export function matchesVisualMessage(event: Pick<MessageEvent, 'origin' | 'sourc
   const d = event.data;
   return !!source && event.origin === origin && event.source === source && !!d && d.type === type && d.channel === identity.channel && d.siteId === identity.siteId && d.templateId === identity.templateId;
 }
+
+/**
+ * V3.8: a design can mark a region that is edited in one place of All Settings (`data-visual-area`). Tapping it
+ * names that place instead of the generic notice. The list is closed so a frame message can never open anything else.
+ */
+export const VISUAL_AREAS = ['items', 'media', 'watch', 'visit'] as const;
+export type VisualArea = typeof VISUAL_AREAS[number];
+export type VisualSelectHint = 'settings' | 'pricing' | `area:${VisualArea}`;
+export const isVisualSelectHint = (value: unknown): value is VisualSelectHint =>
+  value === 'settings' || value === 'pricing' || (typeof value === 'string' && value.startsWith('area:') && (VISUAL_AREAS as readonly string[]).includes(value.slice(5)));

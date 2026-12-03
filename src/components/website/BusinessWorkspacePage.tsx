@@ -3,7 +3,7 @@ import './businessWorkspace.css';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChartColumn, ChevronLeft, ChevronRight, Compass, Copy, Eye, Globe, House, LayoutDashboard, Megaphone, Menu, PenLine, PiggyBank, ReceiptText, RefreshCw, Share2, Tags, UserRound, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import type { WebsiteSiteRecord } from '../../types';
+import type { WebsiteEditorSection, WebsiteSiteRecord } from '../../types';
 import { useOwnerWebsites } from '../../hooks/useOwnerWebsites';
 import { WebsiteBusinessDashboard, type BusinessDashboardSummary } from './WebsiteBusinessDashboard';
 import { WEBSITE_LIVE_LABELS, websiteLiveState } from '../../utils/websiteReadiness';
@@ -84,7 +84,7 @@ export const BusinessWorkspacePage: React.FC = () => {
   const leaveBusiness = (path = '/') => { if (!confirmPricingLeave()) return; setPricingDirty(false); leaveTo(path); };
   // Builder V6: Edit website opens the editor's own page; Back or its arrow returns here, to the same area, and
   // the website is re-read from the server when the workspace opens again.
-  const editSite = (target: WebsiteSiteRecord, publish = false) => { if (!confirmPricingLeave()) return; setPricingDirty(false); setMenuOpen(false); openWebsiteEditor(target, { publish }); };
+  const editSite = (target: WebsiteSiteRecord, publish = false, section?: WebsiteEditorSection) => { if (!confirmPricingLeave()) return; setPricingDirty(false); setMenuOpen(false); openWebsiteEditor(target, { publish, section }); };
   const updateSite = (updated: WebsiteSiteRecord) => setSites(prev => prev.map(item => item.id === updated.id ? updated : item));
 
   const [unpublishing, setUnpublishing] = useState(false);
@@ -232,7 +232,7 @@ export const BusinessWorkspacePage: React.FC = () => {
         </div>
       </header>
       {section === 'overview' && siteCard}
-      <WebsiteBusinessDashboard site={site} token={sessionToken!} tab={info.tab} onTabChange={tab => go(sectionForTab(tab))} onEdit={() => editSite(site)} onPricingDirty={setPricingDirty}
+      <WebsiteBusinessDashboard site={site} token={sessionToken!} tab={info.tab} onTabChange={tab => go(sectionForTab(tab))} onEdit={() => editSite(site)} onEditArea={area => editSite(site, false, area)} onPricingDirty={setPricingDirty}
         onPublish={() => editSite(site, true)} onShare={published ? () => void share() : undefined} onCopyLink={published ? copyLink : undefined}
         onSummary={setSummary} refreshRef={refreshRef} overviewNext={nextSteps} settings={websiteArea}
         promote={reseller && <PromotionKit site={site} name={name} url={publicUrl} published={published} onPublish={() => editSite(site, true)} />} />

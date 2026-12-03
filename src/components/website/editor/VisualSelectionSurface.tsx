@@ -1,10 +1,10 @@
 import React, {useEffect, useRef, useState} from 'react';
-import type {VisualTarget} from '../../../utils/websiteVisualEditing';
+import {isVisualSelectHint, type VisualSelectHint, type VisualTarget} from '../../../utils/websiteVisualEditing';
 import {VisualEditContext} from './VisualEditMarkers';
 
 /** Visible site content that has no tap-to-edit field yet. Empty layout space is not included. */
 const CONTENT_SELECTOR = 'img,picture,svg,video,h1,h2,h3,h4,h5,h6,p,a,button,li,label,span,strong,em,small,blockquote,figure,input,select,textarea';
-export type VisualSelectHint = 'settings' | 'pricing';
+export type {VisualSelectHint};
 
 /**
  * Owner-only selection layer inside the draft frame. `reserveBottom` is the fraction of the frame
@@ -62,6 +62,13 @@ export function VisualSelectionSurface({targets, selected, onSelect, onOrder, fo
     const id = element?.dataset.visualTarget;
     if (id && targets.some(t => t.id === id)) return onSelect(id);
     // Visible content without a tap target gets an explanation instead of silently doing nothing.
+    const region = origin?.closest<HTMLElement>('[data-visual-area]');
+    const areaHint = region && root.current?.contains(region) ? `area:${region.dataset.visualArea}` : '';
+    if (isVisualSelectHint(areaHint)) {
+      region!.setAttribute('data-visual-locked', '');
+      setTimeout(() => region!.removeAttribute('data-visual-locked'), 1400);
+      return onSelect(null, areaHint);
+    }
     const content = origin?.closest<HTMLElement>(CONTENT_SELECTOR);
     if (content && root.current?.contains(content)) {
       content.setAttribute('data-visual-locked', '');

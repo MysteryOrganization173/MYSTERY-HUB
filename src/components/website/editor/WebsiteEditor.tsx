@@ -1,6 +1,6 @@
 import {VisualContextPanel} from './VisualContextPanel';
 import {WebsiteEditorToolbar} from './WebsiteEditorToolbar';
-import {visualTargets, applyVisualValue} from '../../../utils/websiteVisualEditing';
+import {visualTargets, applyVisualValue, type VisualArea, type VisualSelectHint} from '../../../utils/websiteVisualEditing';
 import { WebsitePreviewFrame } from '../WebsitePreviewFrame';
 import { WebsiteImageLibrary, WebsiteImageField } from './WebsiteImageField';
 import { trackWebsiteEvent } from '../../../utils/websiteAnalytics';
@@ -29,10 +29,11 @@ import { publishWebsiteB1, reviewWebsiteExamples, setWebsiteLayout, restoreWebsi
 import { websiteItemVocabulary, websiteStarterWording } from '../../../config/websiteStarters';
 import { websiteTemplateItemFields } from '../../../config/websiteBuilder';
 import { websiteLayoutMode, type WebsiteLayoutMode } from '../../../utils/websiteLayout';
-import type { TemplateItem } from '../../../types';
+import type { TemplateItem, WebsiteEditorSection } from '../../../types';
 import { resellerCatalogueSummary, type ResellerCatalogueSummary } from '../../../utils/websiteOwnerAttention';
 import { WebsiteStoreSetup } from './WebsiteStoreSetup';
 import { WebsiteStoreLook, WebsiteCopyIdeas } from './WebsiteStoreLook';
+import { WebsiteExpectControl } from './WebsiteChurchControls';
 import { WebsiteDesignPanel } from './WebsiteDesignPanel';
 import { DATA_STORE_COPY_IDEAS } from '../../../config/websiteStyleVariants';
 import { heroAfterColourChange, isAutomaticDataStoreArtwork, matchedDataStoreArtwork, resolveDataResellerHeroImage, showsLegacyDataResellerArtwork } from '../../../utils/dataResellerArtwork';
@@ -70,6 +71,8 @@ interface WebsiteEditorProps {
   onSiteUpdated: (updatedSite: WebsiteSiteRecord) => void;
   /** Open the publish checklist straight away (the dashboard's Publish button). */
   openPublish?: boolean;
+  /** V3.8: open this All Settings area on arrival (Business Workspace shortcuts). */
+  openSection?: WebsiteEditorSection;
   showToast: (message: string, type?: 'success' | 'info' | 'warning') => void;
   /** Where the editor's back arrow returns to, read by screen readers. */
   backLabel?: string;
@@ -83,6 +86,7 @@ export const WebsiteEditor: React.FC<WebsiteEditorProps> = ({
   onClose,
   onSiteUpdated,
   openPublish = false,
+  openSection,
   showToast,
   backLabel = 'Back to Dashboard',
   onOpenBusiness,
@@ -133,20 +137,20 @@ export const WebsiteEditor: React.FC<WebsiteEditorProps> = ({
 
   // View Mode: 'edit' or 'preview' (on mobile)
   const [activeTab, setActiveTab] = useState<'edit' | 'preview'>('edit');
-  const [allSettings, setAllSettings] = useState(false);
+  const [allSettings, setAllSettings] = useState(!!openSection);
   // V7.2 Design mode on phones: a working height that leaves the live draft visible, or more room to browse.
   const [designExpanded, setDesignExpanded] = useState(false);
   const [visualSelection, setVisualSelection] = useState<string|null>(null);
   const [focusRequest, setFocusRequest] = useState(0);
   // A tap on content that has no tap-to-edit field explains where to change it.
-  const [settingsNotice, setSettingsNotice] = useState<false|'settings'>(false);
+  const [settingsNotice, setSettingsNotice] = useState<false|'settings'|VisualArea>(false);
   // Rendered targets in reading order, reported by the draft frame, for Previous/Next.
   const [targetOrder, setTargetOrder] = useState<string[]>([]);
   const [canvasHintSeen, setCanvasHintSeen] = useState(false);
   const [previewHintSeen, setPreviewHintSeen] = useState(false);
   const clearSelection = () => {setVisualSelection(null);setSettingsNotice(false);setFocusRequest(n=>n+1);};
   // V5.1: tapping the bundles opens the bundle workspace itself, not an explanation that points elsewhere.
-  const selectTarget = (id:string|null, hint?:'settings'|'pricing') => {setAllSettings(false);setVisualSelection(id);if(!id && hint==='pricing' && isDataReseller){setSettingsNotice(false);setBundleSheet(true);}else setSettingsNotice(!id && hint ? 'settings' : false);if(id || hint)setCanvasHintSeen(true);};
+  const selectTarget = (id:string|null, hint?:VisualSelectHint) => {setAllSettings(false);setVisualSelection(id);if(!id && hint==='pricing' && isDataReseller){setSettingsNotice(false);setBundleSheet(true);}else setSettingsNotice(!id && hint ? (hint.startsWith('area:') ? hint.slice(5) as VisualArea : 'settings') : false);if(id || hint)setCanvasHintSeen(true);};
   const changeMode = (mode:'edit'|'preview') => {setActiveTab(mode);setVisualSelection(null);setSettingsNotice(false);setAllSettings(false);};
 
   // Device View in Preview: responsive default based on viewport width
@@ -184,9 +188,7 @@ export const WebsiteEditor: React.FC<WebsiteEditorProps> = ({
   const isDataReseller = currentSite.template_id === 'tmpl-data-reseller';
 
   // Active editor section
-  const [activeSection, setActiveSection] = useState<
-    'business' | 'contact' | 'items' | 'hours' | 'branding' | 'media' | 'sections' | 'bundles' | 'cta' | 'social' | 'history'
-  >('business');
+  const [activeSection, setActiveSection] = useState<WebsiteEditorSection>(openSection || 'business');
   const [publishOpen, setPublishOpen] = useState(openPublish);
   // Data stores: the bundle workspace sheet and the server's count of bundles customers can buy.
   const [bundleSheet, setBundleSheet] = useState(false);
@@ -539,12 +541,23 @@ export const WebsiteEditor: React.FC<WebsiteEditorProps> = ({
     const hero=(isDataReseller?heroAfterColourChange(draftRef.current.content.heroImage,next):draftRef.current.content.heroImage) ?? draftRef.current.content.heroImage;
     if(hero!==draftRef.current.content.heroImage){const nextContent={...draftRef.current.content,heroImage:hero};draftRef.current={...draftRef.current,content:nextContent};setContent(nextContent as typeof content);}
     draftRef.current={...draftRef.current,settings:next};setSettings(next);markDirty();};
-  const storeLook = isDataReseller && layoutMode==='template' ? <WebsiteStoreLook layout="reseller" value={content.styleVariant} onChange={style=>changeContent({styleVariant:style})} colors={{background:settings.backgroundColor,accent:settings.accentColor}}/> : null;
+  // Designs with their own style choices: the Data Store and, from V3.8, Sanctuary.
+  const styleLayout = layoutMode!=='template' ? undefined : isDataReseller ? 'reseller' : baseTemplate.layoutType==='church' ? 'church' : undefined;
+  const storeLook = styleLayout ? <WebsiteStoreLook layout={styleLayout} value={content.styleVariant} onChange={style=>changeContent({styleVariant:style})} colors={{background:settings.backgroundColor,accent:settings.accentColor}}/> : null;
   const ideaField = isDataReseller && layoutMode==='template' && selected?.source.kind==='content' && ['tagline','aboutText','ctaLabel'].includes(selected.source.field as string) ? selected.source.field as 'tagline'|'aboutText'|'ctaLabel' : null;
   const designOpen = activeTab==='edit' && visualSelection==='branding';
   const panelExtra = ideaField ? <WebsiteCopyIdeas ideas={DATA_STORE_COPY_IDEAS[ideaField]} value={String(content[ideaField] ?? '')} onPick={text=>editVisualValue(`content:${ideaField}`,text)}/> : null;
   type Area = [typeof activeSection, string, typeof Building];
-  const settingsAreas: Area[] = [['business','Business',Building],['contact','Contact',Phone],...(isDataReseller||currentSite.template_id==='tmpl-start-blank'?[]:[['items',word.plural,UtensilsCrossed] as Area,['hours','Hours & policies',Clock] as Area]),['branding','Colors',Palette],['media','Images',ImageIcon],...(isDataReseller?[['bundles','Bundles & pricing',Layers] as Area]:[]),['sections','Layout',Layers],['cta','Main button',MousePointerClick],['social','Social links',Share2],['history','History',History]];
+  const isChurch = baseTemplate.layoutType==='church' && layoutMode==='template';
+  const settingsAreas: Area[] = [['business','Business',Building],['contact','Contact',Phone],...(isDataReseller||currentSite.template_id==='tmpl-start-blank'?[]:[['items',word.plural,UtensilsCrossed] as Area,['hours',isChurch?'Plan your visit':'Hours & policies',Clock] as Area]),['branding','Colors',Palette],['media','Images',ImageIcon],...(isDataReseller?[['bundles','Bundles & pricing',Layers] as Area]:[]),['sections','Layout',Layers],['cta','Main button',MousePointerClick],['social','Social links',Share2],['history','History',History]];
+  // V3.8: a tapped region that is edited in one place names that place and opens it directly.
+  const AREA_NOTICES: Record<VisualArea, {section: typeof activeSection; title: string; text: string; action: string}> = {
+    items: {section:'items', title:word.plural, text:`Tap a single ${word.singular.toLowerCase()} on the page to change it, or open the full list to add, reorder or remove them.`, action:`Open ${word.plural}`},
+    media: {section:'media', title:'Photos & flyers', text:'Add, replace or reorder up to six photos and programme flyers. Flyers keep their full shape.', action:'Open Images'},
+    watch: {section:'social', title:'Watch online', text:'These links come from your Facebook, TikTok and Instagram accounts, and from your main button when it points to YouTube, Facebook, Mixlr or a podcast. Nothing plays on your page until a visitor taps.', action:'Open Social links'},
+    visit: {section:'hours', title:'Plan your visit', text:'What to expect and church office hours are edited together. Your address, WhatsApp and phone come from Contact.', action:'Open Plan your visit'},
+  };
+  const areaNotice = settingsNotice && settingsNotice!=='settings' ? AREA_NOTICES[settingsNotice] : null;
   const openSettings=(section?: typeof activeSection)=>{setAllSettings(true);setVisualSelection(null);setSettingsNotice(false);if(section)setActiveSection(section);};
   const locked = isPublishing || serverBusy;
   // Previous/Next walk the page in reading order; fall back to the schema order before the frame reports.
@@ -760,7 +773,12 @@ export const WebsiteEditor: React.FC<WebsiteEditorProps> = ({
               </div>
             )}
 
-            {activeSection === 'hours' && <div className="space-y-8">
+            {activeSection === 'hours' && isChurch && <div className="space-y-8">
+              <p className="text-xs text-slate-400">Everything a first-time visitor needs, shown in your Plan your visit section. Your address, WhatsApp and phone come from Contact; service times come from {word.plural}.</p>
+              <WebsiteExpectControl notes={content.features} onChange={features=>changeContent({features})}/>
+              <WebsiteHoursControl title="Church office hours" intro="Optional: when the office is open for visitors who want to call or drop by. Shown as “Church office”, never as service times." hours={content.hours} onChange={hours=>changeContent({hours:hours||undefined})}/>
+            </div>}
+            {activeSection === 'hours' && !isChurch && <div className="space-y-8">
               <p className="text-xs text-slate-400">These describe your business, not the design, so they stay when you switch designs. {['nightkitchen'].includes(baseTemplate.layoutType || '') ? 'Your design shows your hours and an “Open now” badge.' : ['boutique'].includes(baseTemplate.layoutType || '') ? 'Your design shows your delivery, payment and returns notes.' : 'The Night Kitchen and Boutique designs show them; this design keeps them safely for later.'}</p>
               <WebsiteHoursControl hours={content.hours} onChange={hours=>changeContent({hours:hours||undefined})}/>
               <WebsitePoliciesControl policies={content.policies} onChange={policies=>changeContent({policies})}/>
@@ -1111,9 +1129,10 @@ export const WebsiteEditor: React.FC<WebsiteEditorProps> = ({
         </div>
         {activeTab==='edit' && selectedItemIndex>=0 && <WebsiteItemPanel item={items[selectedItemIndex]} index={selectedItemIndex} total={items.length} word={word} fields={itemFields} layout={baseTemplate.layoutType || ''} pinnedCount={items.filter(i=>i.pinned).length} groups={[...new Set(items.map(i=>(i.category||'').trim()).filter(Boolean))]} siteId={currentSite.id} token={sessionToken} busy={locked} cardButton={cardButton && {value:cardButton.value,max:cardButton.maxLength,onChange:value=>editVisualValue(cardButton.id,value)}}
           onChange={patch=>updateItem(items[selectedItemIndex].id!,patch)} onKeep={()=>void reviewItems([items[selectedItemIndex].id!],'confirm')} onRemove={()=>removeItem(items[selectedItemIndex].id!)} onAdd={addItem} onPrevious={()=>stepItem(-1)} onNext={()=>stepItem(1)} onDone={clearSelection}/>}
-        {designOpen && <div className="contents" inert={locked}><WebsiteDesignPanel layout={isDataReseller && layoutMode==='template' ? 'reseller' : undefined} styleValue={content.styleVariant} onStyle={style=>changeContent({styleVariant:style})} settings={settings} onPalette={applyPalette} targets={contextualTargets} siteId={currentSite.id} token={sessionToken} onChange={editVisualValue} onDone={clearSelection} onAllSettings={()=>openSettings('branding')} expanded={designExpanded} onExpanded={setDesignExpanded}/></div>}
+        {designOpen && <div className="contents" inert={locked}><WebsiteDesignPanel layout={styleLayout} styleValue={content.styleVariant} onStyle={style=>changeContent({styleVariant:style})} settings={settings} onPalette={applyPalette} targets={contextualTargets} siteId={currentSite.id} token={sessionToken} onChange={editVisualValue} onDone={clearSelection} onAllSettings={()=>openSettings('branding')} expanded={designExpanded} onExpanded={setDesignExpanded}/></div>}
         {activeTab==='edit' && contextualTargets.length>0 && !selectedItemId && !designOpen && <div className="contents" inert={locked}><VisualContextPanel title={selected!.label} extra={panelExtra} targets={contextualTargets} siteId={currentSite.id} token={sessionToken} onChange={editVisualValue} onDone={clearSelection} onAllSettings={()=>openSettings()} position={stepIndex>=0?{index:stepIndex,total:stepIds.length}:undefined} onPrevious={()=>step(-1)} onNext={()=>step(1)} suggested={!!selected && suggestedFields.includes(selected.id)}/></div>}
         {activeTab==='edit' && settingsNotice==="settings" && !contextualTargets.length && <VisualContextPanel notice title="Change this in All Settings" targets={[]} siteId={currentSite.id} token={sessionToken} onChange={editVisualValue} onDone={clearSelection} onAllSettings={()=>openSettings()}/>}
+        {activeTab==='edit' && areaNotice && !contextualTargets.length && <VisualContextPanel notice title={areaNotice.title} noticeText={areaNotice.text} noticeAction={areaNotice.action} targets={[]} siteId={currentSite.id} token={sessionToken} onChange={editVisualValue} onDone={clearSelection} onAllSettings={()=>openSettings(areaNotice.section)}/>}
         {bundleSheet && isDataReseller && <WebsiteBundleSetupSheet siteId={currentSite.id} token={sessionToken} published={currentSite.status==='published'} onClose={()=>setBundleSheet(false)} onSaved={count=>{setSellableBundles(count);setCatalogRevision(n=>n+1);setFrameGeneration(n=>n+1);}}/>}
       </div>
 

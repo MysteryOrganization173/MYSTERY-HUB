@@ -7,7 +7,7 @@ import type {WebsiteTemplate} from '../types/index.js';
  * Owners override any slot through `content.copy`, keyed `${layout}.${slot}`; empty means the design's
  * wording. Platform notices (stock, payment and booking confirmations) are deliberately not slots.
  */
-export interface TemplateCopySlot {label: string; demo?: string; owner?: string; max: number}
+export interface TemplateCopySlot {label: string; demo?: string; owner?: string; max: number; legacy?: boolean}
 type Slots = Record<string, TemplateCopySlot>;
 const s = (label: string, demo: string | undefined, owner?: string, max = 80): TemplateCopySlot => ({label, demo, owner, max});
 const intro = (label: string, demo: string, owner?: string) => s(label, demo, owner, 200);
@@ -144,7 +144,29 @@ export const TEMPLATE_COPY: Record<string, Slots> = {
     helpIntro: intro('Help introduction', 'Message or call us and have your order reference ready, so we can check it quickly.'),
   },
   education: dynamic('Learning & training', 'Explore our courses', 'Learn with us', 'Courses & classes', 'Ask about this course'),
-  church: dynamic('Faith & community', 'Explore our gatherings', 'Gather with us', 'Services & activities', 'Find out more'),
+  // V3.8 Sanctuary. Every slot is owner wording for a heading or label. `optional` slots (a theme scripture) stay
+  // hidden on an owner's website until the owner writes them; the gallery shows the demo wording.
+  church: {
+    eyebrow: s('Badge above the heading', 'Faith & community', 'Welcome', 50),
+    primary: s('Main page button', 'Plan your visit', undefined, 40),
+    welcomeEyebrow: s('About label', 'Who we are', undefined, 50),
+    welcomeHeading: s('About heading', 'A church family in the heart of the city', 'Welcome to our church family'),
+    verse: s('Scripture or theme for the year (optional)', '“For where two or three gather in my name, there am I with them.”', undefined, 200),
+    verseRef: s('Scripture reference (optional)', 'Matthew 18:20', undefined, 50),
+    itemsEyebrow: s('Service times label', 'Join us', undefined, 50),
+    itemsHeading: s('Service times heading', 'Service times'),
+    itemsIntro: intro('Service times introduction', 'Everyone is welcome at every service. Come as you are.'),
+    ministriesHeading: s('Ministries heading', 'Ministries & groups'),
+    watchHeading: s('Watch online heading', 'Worship with us online'),
+    watchIntro: intro('Watch online introduction', 'Join a service live or catch up on recent messages on our channels.'),
+    galleryHeading: s('Photos heading', 'Programmes & moments'),
+    visitHeading: s('Visit heading', 'Plan your visit'),
+    visitIntro: intro('Visit introduction', 'First time with us? Here is what to know before you come. We would love to welcome you.'),
+    expectHeading: s('What to expect heading', 'What to expect', undefined, 50),
+    // Older Sanctuary pages could rename the card button. The redesign has no card buttons; the slot is kept only so
+    // websites that saved it can still be saved and published.
+    itemButton: {...s('Card button', 'Find out more', undefined, 40), legacy: true},
+  },
   fashion: dynamic('Fashion & tailoring', 'Explore the collection', 'Featured pieces', 'Explore the collection', 'Ask about this piece', 'Luxury Fashion'),
   services: dynamic('Professional services', 'Explore our services', 'How we help', 'Our services', 'Ask about this service'),
 };
@@ -154,7 +176,7 @@ export const templateCopyLayout = (t: Pick<WebsiteTemplate, 'layoutType' | 'cate
 export function templateCopySlots(t: WebsiteTemplate): [string, TemplateCopySlot][] {
   if (t.composition) return [];
   const layout = templateCopyLayout(t);
-  return Object.entries(TEMPLATE_COPY[layout] || {}).map(([slot, def]) => [`${layout}.${slot}`, def]);
+  return Object.entries(TEMPLATE_COPY[layout] || {}).filter(([, def]) => !def.legacy).map(([slot, def]) => [`${layout}.${slot}`, def]);
 }
 /** The wording shown for one slot: the owner's own words, else the design's wording for owners, else the demo. */
 export function templateCopyText(t: WebsiteTemplate, slot: string): string {
@@ -163,4 +185,10 @@ export function templateCopyText(t: WebsiteTemplate, slot: string): string {
   const fallback = def.demo ?? t.categoryLabel;
   if (!t.siteContent) return fallback;
   return t.siteContent.copy?.[`${layout}.${slot}`] || def.owner || fallback;
+}
+/** An optional slot: the owner's own words on their website (empty until they write some), the demo in the gallery. */
+export function templateCopyOptional(t: WebsiteTemplate, slot: string): string {
+  const layout = templateCopyLayout(t), def = TEMPLATE_COPY[layout]?.[slot];
+  if (!def) return '';
+  return t.siteContent ? (t.siteContent.copy?.[`${layout}.${slot}`] || '').trim() : def.demo ?? '';
 }

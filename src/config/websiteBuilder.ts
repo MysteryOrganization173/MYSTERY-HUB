@@ -49,6 +49,8 @@ export function websiteTemplateItemFields(templateId: string): ('name'|'price'|'
   if (templateId === 'tmpl-vortex-tech') return ['name','category','desc'];
   if (templateId === 'tmpl-lens-creative') return ['name','category','desc','image'];
   if (templateId === 'tmpl-akwaaba-hotel') return ['name','price','desc','image'];
+  // Sanctuary: a gathering has a day or group and a time, never a price (V3.8).
+  if (templateId === 'tmpl-grace-ministry') return ['name','category','tag','desc','image'];
   if (['tmpl-accra-build','tmpl-glow-salon','tmpl-goldcoast-realty'].includes(templateId)) return ['name','price','category','desc','image'];
   return ['name','price','category','tag','desc','image'];
 }
