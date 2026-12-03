@@ -104,7 +104,23 @@ Proposed set for Cloudinary `da6oeat7m` under `website/sanctuary/` (nothing uplo
 Delivery: `f_auto,q_auto`, widths 480–1920 through the existing `getCloudinarySrcSet`. Each image needs a model
 release where people are identifiable.
 
-## 6. Verification
+## 6. Verification (local, 2026-12-03)
 
-See the release report in the pull request for the final figures. Local review harness:
-`node scripts/reviewSanctuary.cjs [outDir]` against a local development server.
+| Gate | Result |
+|---|---|
+| Full suite (`npm test`) | 3,878 tests: 3,814 pass, 0 fail, 64 skipped (baseline 3,864 / 3,800 / 0 / 64; +14 new) |
+| New focused tests | `server/suppliers/__tests__/sanctuary38.test.ts`, 14 tests |
+| Updated tests | `builderV6`, `businessWorkspaceV721` (new `section` launch option in the same source checks), `websiteVisualEditor` (stub for the new editor module, area hints in the frame filter, `data-visual-area` treated like the other editor-only attributes) |
+| Typecheck, build, `git diff --check` | pass |
+| Browser review (`scripts/reviewSanctuary.cjs`, Chromium emulation) | 89/89 at 320, 390 and 1440; 148/148 at 360, 430, 768, 1024 and 1280; no horizontal overflow at any width |
+| DATA_ONLY (local server, `PLATFORM_OPERATING_MODE=DATA_ONLY`) | `/website-builder`, the gallery preview of Sanctuary, `/my-business`, the editor, `/sites/…` and `POST /api/websites` all return 503 / `SERVICE_SUSPENDED`; the homepage has no Builder link or church wording |
+| Bundles (vs `12245bd`) | entry `index` and `App` unchanged; shared template renderer chunk +7.7 kB gzip (the new design); editor +2.3 kB; Business Workspace +0.2 kB |
+| Independent review | 4 medium findings fixed (older-browser CSS, no implied livestream from a social account, correct channel guidance, scripture field no longer pre-filled with the demo verse) and the minor ones (spacing, one-time shortcut area, notes saved as typed, viewer alt text and focus, list wording) |
+
+Not done: physical-device testing (all phone checks were browser emulation) and an automated axe audit.
+Known limits: times are free text until the Codex schedule field exists; adding church office hours starts from the
+shared Mon–Sat default, which the owner sees and edits before publishing; the old, now unused `sanctuary` preset in
+`PersonalityTemplateView` is left for a cleanup PR to keep this change focused.
+
+Local review harness: `node scripts/reviewSanctuary.cjs [outDir]` against a development server (default
+`http://localhost:3111`), synthetic churches only.
