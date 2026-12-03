@@ -148,6 +148,9 @@ async function publishChurch(token, key) {
       const text = await page.locator('.sc').innerText();
       ok(`${key} @${width}: no example labels or demo wording on the published site`, !/Example (photos|links)|Each church adds/.test(text));
       ok(`${key} @${width}: no price-style text`, !/GH₵|Price on request/.test(text));
+      if (key === 'gathering') {
+        ok(`gathering @${width}: empty Photos and scripture stay hidden from visitors`, !(await page.locator('#photos').isVisible()) && !(await page.locator('.sc-verse').isVisible()));
+      }
       const external = await page.$$eval('a[target=_blank]', as => as.every(a => /noopener/.test(a.rel)));
       ok(`${key} @${width}: external links open safely`, external);
     });
@@ -198,6 +201,20 @@ async function publishChurch(token, key) {
       ok(`editor @${width}: church settings show office hours, not shop policies`, (await page.getByText('Church office hours').count()) > 0 && (await page.getByText(/returns/i).count()) === 0);
       await page.screenshot({ path: path.join(OUT, `editor-${width}-visit.jpg`), type: 'jpeg', quality: 72 });
     }
+    await ctx.close();
+  }
+  // The same empty parts appear on the owner's editing canvas, ready to tap.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript(t => { try { localStorage.setItem('mystery_hub_session_token', t); } catch {} }, owners.gathering);
+    const page = await ctx.newPage();
+    await page.goto(`${BASE}/website-builder/edit/${published.gathering.id}`, { waitUntil: 'networkidle' }).catch(() => {});
+    const frame = page.frameLocator('iframe').first();
+    await frame.locator('.sc').waitFor({ timeout: 25000 }).catch(() => {});
+    await sleep(800);
+    ok('editor: empty Photos and scripture are shown on the canvas to fill in', await frame.locator('#photos').isVisible() && await frame.locator('.sc-verse').isVisible());
+    await frame.locator('#photos').scrollIntoViewIfNeeded().catch(() => {});
+    await page.screenshot({ path: path.join(OUT, 'editor-1280-empty-parts.jpg'), type: 'jpeg', quality: 72 });
     await ctx.close();
   }
   // Business Workspace: the church shortcuts open the editor on the matching area (same draft and publish steps).
