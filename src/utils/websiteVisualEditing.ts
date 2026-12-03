@@ -3,7 +3,7 @@ import type { SiteContent, SiteSettings, WebsiteTemplate } from '../types';
 import { SECTION_REGISTRY, type SectionData } from '../config/websiteBuilder';
 import { sanitizeUrl } from '../../server/types/website';
 import { websiteItemVocabulary } from '../config/websiteStarters';
-import { templateCopySlots, templateCopyText } from '../config/websiteTemplateCopy';
+import { templateCopyOptional, templateCopySlots, templateCopyText } from '../config/websiteTemplateCopy';
 import {safeWebsiteText, safeWebsiteUrl, validateWebsiteContentPatch} from '../../server/services/websiteValidation';
 
 export type VisualControl = 'text' | 'body' | 'image' | 'email' | 'phone' | 'url' | 'color' | 'item';
@@ -14,6 +14,8 @@ export interface VisualTarget {
   maxLength: number;
   source: { kind: 'content'; field: keyof SiteContent } | { kind: 'section'; sectionId: string; field: keyof SectionData } | { kind: 'settings'; field: keyof SiteSettings } | { kind: 'item'; itemId: string } | { kind: 'copy'; key: string };
   value: string;
+  /** A design wording that is shown only when the owner writes it. */
+  optional?: boolean;
   inherited?: boolean;
   destinationId?: string;
 }
@@ -44,7 +46,7 @@ export function visualTargets(t: WebsiteTemplate): VisualTarget[] {
       for (const item of c.items || []) if (item.id) targets.push({ id: `item:${item.id}`, label: `${word} · ${item.name}`, control: 'item', maxLength: 0, source: { kind: 'item', itemId: item.id }, value: item.name });
     }
     // The design's own headings and labels. Leaving one empty brings back the design's wording.
-    for (const [key, slot] of templateCopySlots(t)) targets.push({ id: `copy:${key}`, label: slot.label, control: slot.max > 100 ? 'body' : 'text', maxLength: slot.max, source: { kind: 'copy', key }, value: templateCopyText(t, key.slice(key.indexOf('.') + 1)) });
+    for (const [key, slot] of templateCopySlots(t)) targets.push({ id: `copy:${key}`, label: slot.label, control: slot.max > 100 ? 'body' : 'text', maxLength: slot.max, source: { kind: 'copy', key }, ...(slot.optional ? { optional: true } : {}), value: (slot.optional ? templateCopyOptional : templateCopyText)(t, key.slice(key.indexOf('.') + 1)) });
   } else for (const s of t.composition.sections.filter(s => s.enabled)) {
     const add = (name: keyof SectionData, label: string, control: VisualControl, fallback = '') => targets.push({
       id: sectionTargetId(s.id, name), label: `${SECTION_REGISTRY[s.type].label} · ${label}`, control,
@@ -111,3 +113,13 @@ export function matchesVisualMessage(event: Pick<MessageEvent, 'origin' | 'sourc
   const d = event.data;
   return !!source && event.origin === origin && event.source === source && !!d && d.type === type && d.channel === identity.channel && d.siteId === identity.siteId && d.templateId === identity.templateId;
 }
+
+/**
+ * V3.8: a design can mark a region that is edited in one place of All Settings (`data-visual-area`). Tapping it
+ * names that place instead of the generic notice. The list is closed so a frame message can never open anything else.
+ */
+export const VISUAL_AREAS = ['items', 'media', 'watch', 'visit'] as const;
+export type VisualArea = typeof VISUAL_AREAS[number];
+export type VisualSelectHint = 'settings' | 'pricing' | `area:${VisualArea}`;
+export const isVisualSelectHint = (value: unknown): value is VisualSelectHint =>
+  value === 'settings' || value === 'pricing' || (typeof value === 'string' && value.startsWith('area:') && (VISUAL_AREAS as readonly string[]).includes(value.slice(5)));

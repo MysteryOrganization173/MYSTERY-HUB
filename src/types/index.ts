@@ -369,3 +369,6 @@ export interface SafeEditorAiContext {
 }
 
 
+
+/** The All Settings areas of the website editor. */
+export type WebsiteEditorSection = 'business' | 'contact' | 'items' | 'hours' | 'branding' | 'media' | 'sections' | 'bundles' | 'cta' | 'social' | 'history';

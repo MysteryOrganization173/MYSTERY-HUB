@@ -11,6 +11,7 @@ import {
   NetworkId,
   WebsiteSiteRecord,
   SafeEditorAiContext,
+  WebsiteEditorSection,
 } from '../types';
 import { DATA_BUNDLES } from '../data/bundles';
 import { purchasePaused } from '../hooks/useServiceStatus';
@@ -35,6 +36,8 @@ export interface WebsiteEditorLaunch {
   /** The session the website record was loaded with; another session never reuses it. */
   token: string | null;
   publish: boolean;
+  /** V3.8: open this All Settings area straight away (a Business Workspace shortcut). */
+  section?: WebsiteEditorSection;
 }
 
 interface ToastMessage {
@@ -119,7 +122,7 @@ interface AppContextType {
   editorLaunch: WebsiteEditorLaunch | null;
   /** Builder V6: go to the website's editor address (/website-builder/edit/:siteId). */
   /** created: a website made just now; leaving its editor opens My Business (V7.2.1). */
-  openWebsiteEditor: (site: WebsiteSiteRecord, options?: { publish?: boolean; created?: boolean }) => void;
+  openWebsiteEditor: (site: WebsiteSiteRecord, options?: { publish?: boolean; created?: boolean; section?: WebsiteEditorSection }) => void;
   /** Forget the editor's website (the editor page calls this when it closes). Never navigates. */
   closeWebsiteEditor: () => void;
   /** The editor page records the website it loaded from the server. */
@@ -417,9 +420,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Builder V6: the editor is a page with its own address, so refresh, Back and a reopened tab find it again.
   // The record passed here only paints the editor at once; the editor page reloads it from the server whenever
   // it was not loaded with the current session.
-  const openWebsiteEditor = (site: WebsiteSiteRecord, options: { publish?: boolean; created?: boolean } = {}) => {
+  const openWebsiteEditor = (site: WebsiteSiteRecord, options: { publish?: boolean; created?: boolean; section?: WebsiteEditorSection } = {}) => {
     setActiveEditorSite(site);
-    setEditorLaunch({ siteId: site.id, token: tokenRef.current, publish: Boolean(options.publish) });
+    setEditorLaunch({ siteId: site.id, token: tokenRef.current, publish: Boolean(options.publish), ...(options.section && !options.publish ? { section: options.section } : {}) });
     setSelectedTemplatePreview(null);
     const path = websiteEditorPath(site.id);
     if (typeof window !== 'undefined' && window.history?.pushState) {

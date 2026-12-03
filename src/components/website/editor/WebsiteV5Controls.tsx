@@ -46,10 +46,10 @@ export function WebsitePageSectionsControl({ layout, value, onChange }: { layout
 
 /* ------------------------------------------------------------------ Hours */
 
-export function WebsiteHoursControl({ hours, onChange }: { hours?: WebsiteHours; onChange: (next: WebsiteHours | null) => void }) {
+export function WebsiteHoursControl({ hours, onChange, title = 'Opening hours', intro }: { hours?: WebsiteHours; onChange: (next: WebsiteHours | null) => void; title?: string; intro?: string }) {
   if (!hours) return <section className="space-y-3" aria-labelledby="hours-title">
-    <div><h3 id="hours-title" className="font-bold text-sm text-white">Opening hours</h3><p className="text-xs text-slate-400 mt-1">Add your hours and designs that show them display an “Open now” badge worked out in Ghana time.</p></div>
-    <button type="button" className="visual-secondary-button" onClick={() => onChange(defaultWebsiteHours())}><Plus size={16} />Add opening hours</button>
+    <div><h3 id="hours-title" className="font-bold text-sm text-white">{title}</h3><p className="text-xs text-slate-400 mt-1">{intro || 'Add your hours and designs that show them display an “Open now” badge worked out in Ghana time.'}</p></div>
+    <button type="button" className="visual-secondary-button" onClick={() => onChange(defaultWebsiteHours())}><Plus size={16} />Add {title.toLowerCase()}</button>
   </section>;
   const setDay = (i: number, patch: Partial<WebsiteHours['days'][number]>) => {
     const days = hours.days.map((d, n) => n === i ? { ...d, ...patch } : d);
@@ -58,7 +58,7 @@ export function WebsiteHoursControl({ hours, onChange }: { hours?: WebsiteHours;
   const copyToAll = (i: number) => onChange({ ...hours, days: hours.days.map(() => ({ ...hours.days[i] })) });
   const preview = websiteHoursRows(hours);
   return <section className="space-y-3" aria-labelledby="hours-title" data-hours-editor>
-    <div><h3 id="hours-title" className="font-bold text-sm text-white">Opening hours</h3><p className="text-xs text-slate-400 mt-1">Times are Ghana time. A closing time earlier than the opening time runs past midnight.</p></div>
+    <div><h3 id="hours-title" className="font-bold text-sm text-white">{title}</h3><p className="text-xs text-slate-400 mt-1">{intro ? `${intro} ` : ''}Times are Ghana time. A closing time earlier than the opening time runs past midnight.</p></div>
     <div className="space-y-2">{hours.days.map((d, i) => <fieldset key={WEBSITE_DAYS[i]} className="rounded-xl border border-slate-800 p-3 space-y-2">
       <legend className="sr-only">{WEBSITE_DAYS[i]}</legend>
       <div className="flex items-center justify-between gap-2">

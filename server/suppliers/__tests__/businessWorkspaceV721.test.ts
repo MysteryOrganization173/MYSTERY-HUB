@@ -89,7 +89,7 @@ test('More: phone Back closes it, choices replace its entry, leaving never bypas
   assert.match(workspace,/if \(menuEntry\(\)\) \{ replacePath\(path\); return; \}/);
   assert.match(workspace,/const leaveBusiness = \(path = '\/'\) => \{ if \(!confirmPricingLeave\(\)\) return;/);
   for(const exit of ["onHome={() => leaveBusiness('/')}","leaveBusiness(WEBSITE_DESIGNS_PATH)","leaveBusiness('/'); }}><House"])assert.ok(workspace.includes(exit),exit);
-  assert.match(workspace,/const editSite = \(target: WebsiteSiteRecord, publish = false\) => \{ if \(!confirmPricingLeave\(\)\) return;/);
+  assert.match(workspace,/const editSite = \(target: WebsiteSiteRecord, publish = false, section\?: WebsiteEditorSection\) => \{ if \(!confirmPricingLeave\(\)\) return;/);
   // Native modal dialog: focus moves in, Escape closes, page scroll is locked, focus returns to More.
   assert.match(workspace,/element\.showModal\(\);/);
   assert.match(workspace,/onCancel=\{event => \{ event\.preventDefault\(\); onClose\(\); \}\}/);

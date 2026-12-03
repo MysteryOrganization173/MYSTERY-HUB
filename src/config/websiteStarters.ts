@@ -15,7 +15,7 @@ const vocabulary:Record<string,[string,string,string]>={
   agency:['Service','Describe the service your business actually provides.','Services'],
   hotel:['Room outline','Replace this example with an accurate room description and photo.','Rooms'],
   education:['Offering','Describe an actual course or learning activity.','Offerings'],
-  church:['Activity','Describe an activity and confirm its details before publishing.','Activities'],
+  church:['Gathering','Describe this service or ministry and add its day and time before publishing.','Sunday'],
   fashion:['Collection item','Describe an item your business actually offers.','Collection'],
   services:['Service','Describe a service your business actually provides.','Services'],
   ecommerce:['Product','Describe an actual product and confirm availability before publishing.','Products'],
@@ -84,10 +84,12 @@ const examples:Record<string,StarterExample[]>={
     {name:'Wireless headphones',desc:'Comfortable over-ear headphones for music and calls.',category:'Audio',image:1},
     {name:'Fast phone charger',desc:'A wall charger and cable for phones and tablets.',category:'Accessories',image:2},
   ],
+  // V3.8: two weekly services and one ministry, so a new church sees both lists. No times are invented: the owner
+  // adds their own, and the editor asks for them.
   'tmpl-grace-ministry':[
-    {name:'Sunday service',desc:'Worship, prayer and the Word together as a church family.',category:'Sundays'},
-    {name:'Midweek Bible study',desc:'A midweek gathering to study the Bible and pray together.',category:'Weekdays'},
-    {name:'Youth fellowship',desc:'Fellowship, music and teaching for young people.',category:'Youth'},
+    {name:'Sunday service',desc:'Worship, prayer and the Word together as a church family.',category:'Sunday'},
+    {name:'Midweek Bible study',desc:'A midweek gathering to study the Bible and pray together.',category:'Wednesday'},
+    {name:'Youth ministry',desc:'Fellowship, music and teaching for young people.',category:'Youth'},
   ],
   'tmpl-afrochic-threads':[
     {name:'Kente outfit',desc:'Made-to-measure kente outfits for weddings and special occasions.',category:'Traditional',image:0},
@@ -118,7 +120,7 @@ const wording:Record<string,{tagline:string;aboutText:string}>={
   'tmpl-akwaaba-hotel':{tagline:'A warm welcome and a restful stay',aboutText:'Explore our rooms and message us to ask about availability for your dates.'},
   'tmpl-horizon-edu':{tagline:'Learn new skills with confidence',aboutText:'Explore our courses and classes, then contact us to ask about joining.'},
   'tmpl-makola-mart':{tagline:'Discover our products and collections',aboutText:'Explore the catalogue and contact us to confirm stock, delivery, payment and warranty terms.'},
-  'tmpl-grace-ministry':{tagline:'A place to belong, worship and grow',aboutText:'Join us for worship and fellowship. Message us to find out more about our gatherings.'},
+  'tmpl-grace-ministry':{tagline:'A place to belong, worship and grow',aboutText:'We are a church family that gathers to worship God, learn from the Bible and care for one another. Whoever you are, you are welcome here.'},
   'tmpl-afrochic-threads':{tagline:'African fashion, tailored for you',aboutText:'Explore our pieces and message us to talk about fabric, fit and your measurements.'},
   'tmpl-legon-consult':{tagline:'Clear advice for growing businesses',aboutText:'Tell us what you need help with and we will explain how we can support you.'},
 };
@@ -127,7 +129,7 @@ export const websiteStarterWording=(templateId:string)=>wording[templateId];
 const itemWords:Record<string,[string,string,string]>={
   restaurant:['Dish','Menu','dishes'],nightkitchen:['Dish','Menu','dishes'],boutique:['Product','Products','products'],salon:['Service','Services','services'],construction:['Project','Projects','projects'],realestate:['Property','Properties','properties'],
   portfolio:['Work','Portfolio','works'],agency:['Service','Services','services'],hotel:['Room','Rooms','rooms'],education:['Course','Courses','courses'],
-  church:['Activity','Activities','activities'],fashion:['Item','Collection','items'],services:['Service','Services','services'],ecommerce:['Product','Products','products'],retail:['Product','Products','products'],
+  church:['Gathering','Services & ministries','gatherings'],fashion:['Item','Collection','items'],services:['Service','Services','services'],ecommerce:['Product','Products','products'],retail:['Product','Products','products'],
 };
 /** Owner-facing words for a template's items: one ("Dish"), the area ("Menu") and a count ("dishes"). */
 export function websiteItemVocabulary(templateId:string) {

@@ -12,6 +12,9 @@ import { BUSINESS_CONFIG } from '../../config/business';
 import { websiteDeletionSupportUrl } from '../../utils/websiteSupport';
 import { formatGhs, parseGhs, percentMinor } from '../../../shared/money';
 import { workspaceRangeLabel } from '../../utils/businessWorkspace';
+import { ChurchRoutineShortcuts } from './ChurchRoutineShortcuts';
+import type { ChurchRoutineArea } from '../../config/sanctuary';
+import { websiteLayoutMode } from '../../utils/websiteLayout';
 
 const button='min-h-11 px-4 py-2 rounded-lg border border-slate-700 text-sm disabled:opacity-50';
 const field='w-full min-h-11 rounded-lg p-3 bg-slate-900 border border-slate-700';
@@ -23,7 +26,7 @@ export interface BusinessDashboardSummary {tabs:string[];loaded:boolean;error:st
  * Business Workspace V1: the workspace owns navigation (sidebar, phone menu, addresses); this component owns the
  * business records for the area it is given and reports a small summary back. One /business request serves every area.
  */
-export function WebsiteBusinessDashboard({site,token,onEdit,settings,tab:requestedTab,onTabChange,onPricingDirty,onPublish,onShare,onCopyLink,onSummary,refreshRef,overviewNext,promote}:{site:WebsiteSiteRecord;token:string;onEdit:()=>void;/** Site-level management (design, deletion), shown directly in the Settings tab. */settings:(policy:{withdrawalMinimumMinor?:number})=>React.ReactNode;tab:string;onTabChange:(tab:string)=>void;onPricingDirty?:(dirty:boolean)=>void;onPublish?:()=>void;onShare?:()=>void;onCopyLink?:()=>void;onSummary?:(summary:BusinessDashboardSummary)=>void;refreshRef?:React.MutableRefObject<(()=>void)|null>;/** Contextual next steps (e.g. the share kit for a store with no sales yet), placed after the business picture. */overviewNext?:(summary:BusinessDashboardSummary)=>React.ReactNode;/** V7.3 Promotion Kit, shown in the Promote tab. */promote?:React.ReactNode}) {
+export function WebsiteBusinessDashboard({site,token,onEdit,onEditArea,settings,tab:requestedTab,onTabChange,onPricingDirty,onPublish,onShare,onCopyLink,onSummary,refreshRef,overviewNext,promote}:{site:WebsiteSiteRecord;token:string;onEdit:()=>void;/** V3.8: open the editor on one All Settings area. */onEditArea?:(area:ChurchRoutineArea)=>void;/** Site-level management (design, deletion), shown directly in the Settings tab. */settings:(policy:{withdrawalMinimumMinor?:number})=>React.ReactNode;tab:string;onTabChange:(tab:string)=>void;onPricingDirty?:(dirty:boolean)=>void;onPublish?:()=>void;onShare?:()=>void;onCopyLink?:()=>void;onSummary?:(summary:BusinessDashboardSummary)=>void;refreshRef?:React.MutableRefObject<(()=>void)|null>;/** Contextual next steps (e.g. the share kit for a store with no sales yet), placed after the business picture. */overviewNext?:(summary:BusinessDashboardSummary)=>React.ReactNode;/** V7.3 Promotion Kit, shown in the Promote tab. */promote?:React.ReactNode}) {
   const reseller=site.template_id==='tmpl-data-reseller';
   const tab=dashboardTabFor(requestedTab)||'Overview';
   const [range,setRange]=useState('30'),[offset,setOffset]=useState(0),[data,setData]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
@@ -88,6 +91,7 @@ export function WebsiteBusinessDashboard({site,token,onEdit,settings,tab:request
           :status.action&&(status.action.action!=='share'||onShare)&&<div className="website-store-status-actions"><button type="button" onClick={()=>act(status.action!.action)}>{status.action.label}</button>{status.state==='open'&&onCopyLink&&<button type="button" data-quiet onClick={onCopyLink}>Copy link</button>}</div>}
         </div>}
         {tab==='Overview'&&attentionShown.length>0&&<div className="website-attention" aria-labelledby="website-attention-title"><h3 id="website-attention-title" className="font-semibold">Needs your attention</h3><ul>{attentionShown.filter(item=>item.action!=='share'||onShare).map(item=><li key={item.id} data-tone={item.tone}><span aria-hidden="true"/><div className="min-w-0"><strong>{item.title}</strong><p>{item.detail}</p></div><button type="button" onClick={()=>act(item.action)}>{item.label}</button></li>)}</ul></div>}
+        {tab==='Overview'&&onEditArea&&site.template_id==='tmpl-grace-ministry'&&websiteLayoutMode(site.template_id,site.content_json as any)==='template'&&<ChurchRoutineShortcuts content={site.content_json as any} onOpen={onEditArea}/>}
         {tab==='Overview'&&<section className="bw-glance" aria-labelledby="bw-glance-title" data-overview-metrics>
           <div className="bw-glance-head"><h2 id="bw-glance-title">How your business is doing</h2>{period}</div>
           <div className="bw-glance-group"><h3>{workspaceRangeLabel(range).replace(/^./,c=>c.toUpperCase())}</h3>{glance(periodGlance)}</div>

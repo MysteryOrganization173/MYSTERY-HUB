@@ -70,6 +70,9 @@ export const WebsiteEditorPage: React.FC = () => {
   // The rest of the app (assistant, install prompts) knows an editor is open; it is forgotten when the page closes.
   const site = state.kind === 'ready' ? state.site : null;
   useEffect(() => { if (site) setEditorSite(site); }, [site?.id]);
+  // V3.8: a Business Workspace shortcut's area is used once, when the editor first opens; a later remount starts normally.
+  const [arrivalSection, setArrivalSection] = useState(() => editorLaunch?.siteId === siteId ? editorLaunch.section : undefined);
+  useEffect(() => { if (site && arrivalSection) setArrivalSection(undefined); }, [site?.id]);
   useEffect(() => () => closeWebsiteEditor(), []);
 
   // Leaving: back to where the editor was opened from by stepping back through history, so Back afterwards never
@@ -119,6 +122,7 @@ export const WebsiteEditorPage: React.FC = () => {
   return <WebsiteEditor
     key={`${site.id}:${site.template_id}`} site={site} sessionToken={sessionToken}
     openPublish={Boolean(editorLaunch?.publish && editorLaunch.siteId === site.id)}
+    openSection={arrivalSection}
     onClose={() => leave()} onOpenBusiness={() => leave(BUSINESS)}
     onSiteUpdated={updated => { rememberOwnerWebsite(sessionToken, updated); }}
     showToast={showToast}

@@ -19,13 +19,20 @@ export const WEBSITE_STYLE_VARIANTS: Readonly<Record<string, readonly WebsiteSty
     { id: 'signature', name: 'Signature', summary: 'Your colour and logo lead, with an arched photo.', detail: 'Brand-first: a bold block in your main colour, bundles shown as tickets.', image: 'arch' },
     { id: 'classic', name: 'Classic', summary: 'The original Data Store layout.', detail: 'Banner card beside your headline. Existing stores keep this until they choose another style.', image: 'card' },
   ]),
+  // V3.8 Sanctuary: three church compositions. Same services, ministries, photos and visitor details in each;
+  // colours still come from the owner's palette, so a church can be bright, deep or traditional in any of them.
+  church: Object.freeze<WebsiteStyleVariant[]>([
+    { id: 'welcome', name: 'Welcome', summary: 'Your photo fills the top, service times sit right below.', detail: 'Warm and editorial. Visitors see when to come before they scroll. Works with light or dark colours.', image: 'cover' },
+    { id: 'gathering', name: 'Gathering', summary: 'Big, confident type beside your photo.', detail: 'Contemporary and bold. Lovely for youth-led and contemporary worship churches, especially with dark colours.', image: 'card' },
+    { id: 'heritage', name: 'Heritage', summary: 'Centred serif type and an arched photo.', detail: 'Traditional and calm. Suits established denominations and liturgical churches. Best with light, warm colours.', image: 'arch' },
+  ]),
 });
 /** The style a brand-new website of this layout starts with. */
 // V7.4: Market leads. It is the clearest first impression (headline beside a framed photo, then readable bundle cards
 // with full-width Buy buttons) and what the gallery shows is what a new store starts with. Existing stores keep their saved style.
-export const WEBSITE_DEFAULT_STYLE: Readonly<Record<string, string>> = Object.freeze({ reseller: 'market' });
+export const WEBSITE_DEFAULT_STYLE: Readonly<Record<string, string>> = Object.freeze({ reseller: 'market', church: 'welcome' });
 /** The style an existing website without a saved choice has always rendered. */
-export const WEBSITE_ORIGINAL_STYLE: Readonly<Record<string, string>> = Object.freeze({ reseller: 'classic' });
+export const WEBSITE_ORIGINAL_STYLE: Readonly<Record<string, string>> = Object.freeze({ reseller: 'classic', church: 'welcome' });
 
 /** Every id any layout accepts. The server validates against this list; renderers check their own layout. */
 export const WEBSITE_STYLE_VARIANT_IDS: readonly string[] = Object.freeze([...new Set(Object.values(WEBSITE_STYLE_VARIANTS).flatMap(list => list.map(v => v.id)))]);
