@@ -110,8 +110,11 @@ test('an owner’s published church shows their own words, never demo wording, e
   const html = render({gallery: [], features: [], ctaTarget: '', social: {}, items: [...gatherings, {id: 'x', name: 'Example gathering', category: 'Sunday', isExample: true}]});
   const words = text(html);
   assert.ok(!/Example (photos|links)|This is an example website|Each church adds/.test(words), 'demo labels stay in the gallery');
-  assert.ok(!/id="watch"/.test(html), 'no Watch section without links');
-  assert.ok(!/id="photos"/.test(html), 'no Photos section without photos');
+  // Empty sections stay in the markup (the editor canvas must equal the public page) but are hidden from visitors.
+  assert.match(html, /id="watch" class="sc-sec" data-editor-only=""/, 'no visible Watch section without links');
+  assert.match(html, /id="photos" class="sc-sec" data-editor-only=""/, 'no visible Photos section without photos');
+  assert.match(source('src/components/website/templates/SanctuaryTemplateView.tsx'), /\.sc \[data-editor-only\]:not\(\.visual-selection-surface \*\)\{display:none!important\}/);
+  assert.ok(!/href="#watch"|href="#photos"/.test(html.slice(0, html.indexOf('<main'))), 'and they are left out of the navigation');
   assert.ok(!/Spintex|Grace City/.test(words), 'the sample address and name never fill an owner’s empty fields');
   assert.match(words, /10 pm – 4 am/);
   assert.match(words, /Saturdays 4 pm/, 'a ministry shows the time its owner wrote');

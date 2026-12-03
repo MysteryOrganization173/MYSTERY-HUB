@@ -110,7 +110,7 @@ test('returning owners land in My Business; the gallery strip leads back there',
   assert.match(banner, /href="\/my-business"/);
   assert.ok(!banner.includes('Continue editing'), 'no competing editor entry on the gallery');
   assert.match(builder, /builderVisitOpensBusiness\(window\.location\.pathname, window\.location\.search\)/);
-  assert.match(workspace, /openWebsiteEditor\(target, \{ publish \}\)/);
+  assert.match(workspace, /openWebsiteEditor\(target, \{ publish, section \}\)/);
   assert.match(source('src/components/website/editor/WebsiteEditorToolbar.tsx'), /Open My Business/);
   assert.match(source('src/components/website/editor/WebsitePublishSheet.tsx'), /managed \? 'Manage orders & earnings' : 'Open My Business'/);
 });

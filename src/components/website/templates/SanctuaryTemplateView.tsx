@@ -32,6 +32,7 @@ const DEMO_WATCH: ChurchWatchLink[] = [{ platform: 'youtube', label: 'YouTube', 
 const CSS = `
 .sc{min-height:100%;-webkit-font-smoothing:antialiased;font-family:'Plus Jakarta Sans',system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
 .sc *{box-sizing:border-box}
+.sc [data-editor-only]:not(.visual-selection-surface *){display:none!important}
 .sc-wrap{width:100%;max-width:1160px;margin:0 auto;padding:0 20px}
 @media(min-width:768px){.sc-wrap{padding:0 40px}}
 .sc a{color:inherit}
@@ -221,6 +222,10 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
   const hero = template.heroImage;
   const heroSrcSet = hero ? getCloudinarySrcSet(hero, [480, 768, 1024, 1440, 1920], { format: 'auto', quality: 'auto' }) : undefined;
   const area = (id: string) => editing ? { 'data-visual-area': id } : {};
+  // Canvas first: the editor shows exactly the visitor's markup. Parts with nothing saved yet carry `data-editor-only`
+  // and are hidden everywhere except the editing canvas, where they give the owner something to tap.
+  const editorOnly = (empty: boolean) => empty ? { 'data-editor-only': '' } : {};
+  const filled: Record<string, boolean> = { welcome: true, services: services.length > 0 || !owner, ministries: ministries.length > 0, watch: watch.length > 0, gallery: gallery.length > 0, visit: true };
   const solid = { backgroundColor: accent, color: onAccent };
 
   // The second hero button is the owner's main button: their own link (a livestream, say) or their WhatsApp/phone.
@@ -245,10 +250,10 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
   const times = highlights.length > 0 ? <div className="sc-times" {...area('items')} style={{ color: theme.surfaceText }} aria-label="Service times">
     {highlights.map((h, i) => <a key={`${h.id || i}`} href="#services" className="sc-time" {...(h.id ? edit(`item:${h.id}`) : {})}>
       <span className="sc-time-day" style={{ color: theme.surfaceAccentText }}>{h.day}</span>
-      <span className="sc-time-at site-display">{h.time || (editing ? 'Add a time' : 'See times')}</span>
+      <span className="sc-time-at site-display">{h.time || 'See times'}</span>
       <span className="sc-time-name" style={{ color: theme.surfaceMutedText }}>{h.name}</span>
     </a>)}
-  </div> : editing ? <div className="sc-times" {...area('items')} style={{ color: theme.surfaceText }}><span className="sc-time"><span className="sc-time-day">Service times</span><span className="sc-time-at">Add your first service</span><span className="sc-time-name">Give it a day such as Sunday and a time.</span></span></div> : null;
+  </div> : owner ? <div className="sc-times" {...area('items')} {...editorOnly(true)} style={{ color: theme.surfaceText }}><span className="sc-time"><span className="sc-time-day">Service times</span><span className="sc-time-at">Add your first service</span><span className="sc-time-name">Give it a day such as Sunday and a time.</span></span></div> : null;
 
   const sectionHead = (eyebrowSlot: string | null, headingSlot: string, introSlot?: string, id?: string) => <div className="sc-sec-head">
     {eyebrowSlot && <span className="sc-eyebrow" style={{ color: accentText }} {...copy.edit(eyebrowSlot)}>{copy.text(eyebrowSlot)}</span>}
@@ -258,7 +263,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
 
   const row = (item: TemplateItem) => <div key={item.id || item.name} className={`sc-row${item.image ? ' has-photo' : ''}`} {...edit(`item:${item.id}`)}>
     <ExampleTag item={item} corner="right" />
-    <span className="sc-row-at" style={{ color: accentText }}>{item.tag || (editing ? 'Add time' : '')}</span>
+    <span className="sc-row-at" style={{ color: accentText }}>{item.tag || ''}</span>
     <div style={{ minWidth: 0 }}><h4>{item.name}</h4>{item.desc && <p style={{ color: muted }}>{item.desc}</p>}</div>
     {item.image && <SafeImage src={item.image} alt={item.alt || ''} sizes="84px" className="sc-row-img" style={{ objectPosition: focalPosition(item.focal) }} />}
   </div>;
@@ -268,15 +273,15 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
       <div className="sc-wrap sc-about">
         <div>{sectionHead('welcomeEyebrow', 'welcomeHeading', undefined, 'sc-about')}</div>
         <div>
-          {(about || editing) && <div className="sc-body" style={{ color: theme.text }}><p {...edit('content:aboutText')}>{about}</p></div>}
-          {(verse || editing) && <blockquote className="sc-verse">
+          <div className="sc-body" style={{ color: theme.text }} {...editorOnly(!about)}><p {...edit('content:aboutText')}>{about}</p></div>
+          <blockquote className="sc-verse" {...editorOnly(!verse && !verseRef)}>
             <p className="site-display" {...copy.edit('verse')} style={{ color: theme.text }}>{verse}</p>
-            {(verseRef || editing) && <cite style={{ color: accentText }} {...copy.edit('verseRef')}>{verseRef}</cite>}
-          </blockquote>}
+            <cite style={{ color: accentText }} {...copy.edit('verseRef')} {...editorOnly(!verseRef)}>{verseRef}</cite>
+          </blockquote>
         </div>
       </div>
     </section>,
-    services: (services.length > 0 || editing || !owner) && <section key="services" id="services" className="sc-sec" style={{ backgroundColor: band }} aria-labelledby="sc-services">
+    services: <section key="services" id="services" className="sc-sec" {...editorOnly(!filled.services)} style={{ backgroundColor: band }} aria-labelledby="sc-services">
       <div className="sc-wrap">
         {sectionHead('itemsEyebrow', 'itemsHeading', 'itemsIntro', 'sc-services')}
         {services.length > 0 ? <div className="sc-days">{services.map(group => <div key={group.day} className="sc-day">
@@ -285,7 +290,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
         </div>)}</div> : <div className="sc-empty" {...area('items')} style={{ color: muted }}>Add a service and give it a day such as <strong>Sunday</strong> or <strong>Wednesday</strong>. It appears here and at the top of your page.</div>}
       </div>
     </section>,
-    ministries: (ministries.length > 0 || (editing && !services.length)) && <section key="ministries" id="ministries" className="sc-sec" aria-labelledby="sc-ministries">
+    ministries: <section key="ministries" id="ministries" className="sc-sec" {...editorOnly(!filled.ministries)} aria-labelledby="sc-ministries">
       <div className="sc-wrap">
         {sectionHead(null, 'ministriesHeading', undefined, 'sc-ministries')}
         <div className="sc-min">{ministries.map(item => <article key={item.id || item.name} className="sc-min-card" {...edit(`item:${item.id}`)}>
@@ -300,7 +305,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
         </article>)}</div>
       </div>
     </section>,
-    watch: (watch.length > 0 || editing) && <section key="watch" id="watch" className="sc-sec" style={{ paddingTop: 0 }} aria-labelledby="sc-watch">
+    watch: <section key="watch" id="watch" className="sc-sec" {...editorOnly(!filled.watch)} style={{ paddingTop: 0 }} aria-labelledby="sc-watch">
       <div className="sc-wrap"><div className="sc-watch" style={{ backgroundColor: deep, color: websiteActionText(deep) }} {...area('watch')}>
         <div>
           <h2 id="sc-watch" className="sc-h2 site-display" style={{ marginTop: 0 }} {...copy.edit('watchHeading')}>{copy.text('watchHeading')}</h2>
@@ -314,7 +319,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
         </div>
       </div></div>
     </section>,
-    gallery: (gallery.length > 0 || editing) && <section key="gallery" id="photos" className="sc-sec" style={{ backgroundColor: band }} aria-labelledby="sc-photos-h">
+    gallery: <section key="gallery" id="photos" className="sc-sec" {...editorOnly(!filled.gallery)} style={{ backgroundColor: band }} aria-labelledby="sc-photos-h">
       <div className="sc-wrap">
         {sectionHead(null, 'galleryHeading', undefined, 'sc-photos-h')}
         {!owner && <p className="sc-intro" style={{ color: muted, fontSize: 14 }}>Example photos. Churches add their own photos and programme flyers.</p>}
@@ -327,22 +332,21 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
       <div className="sc-wrap sc-visit">
         <div>
           {sectionHead(null, 'visitHeading', 'visitIntro', 'sc-visit')}
-          {(expect.length > 0 || editing) && <div {...area('visit')}>
+          <div {...area('visit')} {...editorOnly(!expect.length)}>
             <h3 className="sc-eyebrow" style={{ color: accentText, marginTop: 32 }} {...copy.edit('expectHeading')}>{copy.text('expectHeading')}</h3>
             {expect.length ? <ul className="sc-expect">{expect.map((line, i) => <li key={i}>{line}</li>)}</ul> : <p className="sc-empty" style={{ color: muted }}>Tell first-time visitors what a service is like: how long it lasts, where to park, what is on for children.</p>}
-          </div>}
+          </div>
         </div>
         <div className="sc-card" style={{ color: theme.surfaceText }}>
           <h3 style={{ color: theme.surfaceAccentText }}>Find us</h3>
-          {location ? <p className="sc-place" {...edit('content:location')}><MapPin size={20} aria-hidden="true" style={{ flex: 'none', marginTop: 3 }} />{location}</p>
-            : editing ? <p className="sc-place" {...edit('content:location')}></p> : null}
+          <p className="sc-place" {...edit('content:location')} {...editorOnly(!location)}><MapPin size={20} aria-hidden="true" style={{ flex: 'none', marginTop: 3 }} />{location}</p>
           <div className="sc-card-actions">
             {directions && <a className="sc-btn" href={directions} target="_blank" rel="noopener noreferrer" style={solid}><Navigation size={18} aria-hidden="true" />Get directions</a>}
             {whatsapp && <a className="sc-btn" href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer" data-website-event="whatsapp_click" style={{ borderColor: line, color: theme.surfaceText }} {...edit('content:whatsapp')}><MessageCircle size={18} aria-hidden="true" />Message us on WhatsApp</a>}
             {phone && <a className="sc-btn" href={`tel:${phone}`} style={{ borderColor: line, color: theme.surfaceText }} {...edit('content:phone')}><Phone size={18} aria-hidden="true" />Call {content?.phone}</a>}
             {email && <a className="sc-btn sc-btn-sm" href={`mailto:${email}`} style={{ color: theme.surfaceText }} {...edit('content:email')}><Mail size={16} aria-hidden="true" />{email}</a>}
             {!owner && <p style={{ color: theme.surfaceMutedText, fontSize: 13, margin: 0 }}>Each church adds its own WhatsApp number, phone and email.</p>}
-            {owner && !whatsapp && !phone && !email && <p id="website-contact-details" style={{ color: theme.surfaceMutedText, fontSize: 14, margin: 0 }} {...edit('content:whatsapp')}>Contact details coming soon.</p>}
+            {owner && !whatsapp && !phone && !email && <p {...editorOnly(true)} className="sc-place" style={{ color: theme.surfaceMutedText, fontSize: 14 }} {...edit('content:whatsapp')}>Add your WhatsApp number or phone so visitors can ask before they come.</p>}
           </div>
           {officeHours.length > 0 && <><div className="sc-divider" /><h3 style={{ color: theme.surfaceAccentText, display: 'flex', gap: 8, alignItems: 'center' }}><Clock size={16} aria-hidden="true" />Church office</h3>
             <dl className="sc-hours">{officeHours.map(r => <React.Fragment key={r.days}><dt>{r.days}</dt><dd style={{ color: theme.surfaceMutedText }}>{r.time}</dd></React.Fragment>)}</dl></>}
@@ -353,7 +357,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
 
   const sections = resolveWebsiteSections('church', content?.sections);
   const anchors: Record<string, string> = { welcome: '#about', services: '#services', ministries: '#ministries', watch: '#watch', gallery: '#photos', visit: '#visit' };
-  const nav = sections.filter(s => s.visible && s.nav && anchors[s.id] && blocks[s.id] && s.id !== 'visit');
+  const nav = sections.filter(s => s.visible && s.nav && anchors[s.id] && filled[s.id] && s.id !== 'visit');
   const navLinks = nav.map(s => <a key={s.id} href={anchors[s.id]}>{s.nav}</a>);
   const timesVisible = sections.find(s => s.id === 'services')?.visible !== false;
 
@@ -402,6 +406,9 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
         <div>
           <p className="sc-h2 site-display" style={{ fontSize: 28, margin: 0 }}>{name}</p>
           {location && <p style={{ margin: '8px 0 0', opacity: .85 }}>{location}</p>}
+          {/* The shared contact destination: the main button lands here when no WhatsApp, phone or email is saved. */}
+          {!owner ? template.hoursOrContact && <p style={{ margin: '8px 0 0', opacity: .7 }}>{template.hoursOrContact}</p>
+            : !whatsapp && !phone && !email && <p id="website-contact-details" style={{ margin: '8px 0 0', opacity: .8 }} {...edit('content:whatsapp')}>Contact details coming soon.</p>}
         </div>
         <div style={{ display: 'grid', gap: 6, justifyItems: 'start' }}>
           {(owner ? watch : []).map(l => <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600 }}>{l.label}</a>)}
