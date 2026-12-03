@@ -33,6 +33,6 @@ export function VisualField({target, onChange, siteId, token}: {target: VisualTa
     </>}
     {error && <p id={errorId} role="alert" className="visual-field-error">{error} Your draft keeps the last valid value.</p>}
     {target.inherited && <p className="visual-field-hint">Uses your site’s default. Editing changes only this section.</p>}
-    {target.source.kind === 'copy' && !error && <p className="visual-field-hint">Part of the design. Leave it empty to use the design’s wording.</p>}
+    {target.source.kind === 'copy' && !error && <p className="visual-field-hint">{target.optional ? 'Optional. Leave it empty and it is not shown.' : 'Part of the design. Leave it empty to use the design’s wording.'}</p>}
   </div>;
 }

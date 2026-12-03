@@ -7,7 +7,8 @@ import type {WebsiteTemplate} from '../types/index.js';
  * Owners override any slot through `content.copy`, keyed `${layout}.${slot}`; empty means the design's
  * wording. Platform notices (stock, payment and booking confirmations) are deliberately not slots.
  */
-export interface TemplateCopySlot {label: string; demo?: string; owner?: string; max: number; legacy?: boolean}
+export interface TemplateCopySlot {label: string; demo?: string; owner?: string; max: number; legacy?: boolean;
+  /** V3.8: shown only when the owner writes it (read with templateCopyOptional); empty never falls back to the demo. */ optional?: boolean}
 type Slots = Record<string, TemplateCopySlot>;
 const s = (label: string, demo: string | undefined, owner?: string, max = 80): TemplateCopySlot => ({label, demo, owner, max});
 const intro = (label: string, demo: string, owner?: string) => s(label, demo, owner, 200);
@@ -151,14 +152,14 @@ export const TEMPLATE_COPY: Record<string, Slots> = {
     primary: s('Main page button', 'Plan your visit', undefined, 40),
     welcomeEyebrow: s('About label', 'Who we are', undefined, 50),
     welcomeHeading: s('About heading', 'A church family in the heart of the city', 'Welcome to our church family'),
-    verse: s('Scripture or theme for the year (optional)', '“For where two or three gather in my name, there am I with them.”', undefined, 200),
-    verseRef: s('Scripture reference (optional)', 'Matthew 18:20', undefined, 50),
+    verse: {...s('Scripture or theme for the year (optional)', '“For where two or three gather in my name, there am I with them.”', undefined, 200), optional: true},
+    verseRef: {...s('Scripture reference (optional)', 'Matthew 18:20', undefined, 50), optional: true},
     itemsEyebrow: s('Service times label', 'Join us', undefined, 50),
     itemsHeading: s('Service times heading', 'Service times'),
     itemsIntro: intro('Service times introduction', 'Everyone is welcome at every service. Come as you are.'),
     ministriesHeading: s('Ministries heading', 'Ministries & groups'),
-    watchHeading: s('Watch online heading', 'Worship with us online'),
-    watchIntro: intro('Watch online introduction', 'Join a service live or catch up on recent messages on our channels.'),
+    watchHeading: s('Online channels heading', 'Find us online'),
+    watchIntro: intro('Online channels introduction', 'Follow our church on the channels we use.'),
     galleryHeading: s('Photos heading', 'Programmes & moments'),
     visitHeading: s('Visit heading', 'Plan your visit'),
     visitIntro: intro('Visit introduction', 'First time with us? Here is what to know before you come. We would love to welcome you.'),

@@ -114,7 +114,7 @@ export function churchRoutineShortcuts(content: Partial<SiteContent> | undefined
   return [
     {area: 'items', label: 'Service times & ministries', value: count(services, 'service', 'services'), note: ministries ? count(ministries, 'ministry', 'ministries') : 'Add a day and time to each'},
     {area: 'media', label: 'Programme flyers & photos', value: `${photos} of 6`, note: photos ? 'Swap in this month’s flyer' : 'Add a flyer or photo'},
-    {area: 'social', label: 'Watch online links', value: watch ? count(watch, 'link', 'links') : 'None yet', note: 'YouTube, Facebook, TikTok, Mixlr'},
+    {area: 'social', label: 'Online channels', value: watch ? count(watch, 'link', 'links') : 'None yet', note: 'Facebook, TikTok, Instagram'},
     {area: 'hours', label: 'Plan your visit', value: notes ? count(notes, 'note', 'notes') : 'Not started', note: 'What to expect and office hours'},
   ];
 }

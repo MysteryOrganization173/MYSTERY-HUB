@@ -212,11 +212,10 @@ export const WebsiteEditor: React.FC<WebsiteEditorProps> = ({
   const itemFields = websiteTemplateItemFields(currentSite.template_id);
   const layoutMode: WebsiteLayoutMode = websiteLayoutMode(currentSite.template_id, content);
 
-  // Template identity changes must discard old template-specific controls and draft state. The first run (mount)
-  // keeps the area a Business Workspace shortcut asked for.
-  const identityRuns = useRef(0);
+  // Template identity changes must discard old template-specific controls and draft state. On arrival from a
+  // Business Workspace shortcut the editor opens that area; the page passes it only for the first mount.
   useEffect(() => {
-    const arriving = identityRuns.current++ === 0 && !!openSection;
+    const arriving = !!openSection;
     setCurrentSite(initialSite); setSiteName(initialSite.name);
     setContent(initialSite.content_json); setSettings(initialSite.settings_json);
     serverSiteRef.current = initialSite;
@@ -558,7 +557,7 @@ export const WebsiteEditor: React.FC<WebsiteEditorProps> = ({
   const AREA_NOTICES: Record<VisualArea, {section: typeof activeSection; title: string; text: string; action: string}> = {
     items: {section:'items', title:word.plural, text:`Tap a single ${word.singular.toLowerCase()} on the page to change it, or open the full list to add, reorder or remove them.`, action:`Open ${word.plural}`},
     media: {section:'media', title:'Photos & flyers', text:'Add, replace or reorder up to six photos and programme flyers. Flyers keep their full shape.', action:'Open Images'},
-    watch: {section:'social', title:'Watch online', text:'These links come from your Facebook, TikTok and Instagram accounts, and from your main button when it points to YouTube, Facebook, Mixlr or a podcast. Nothing plays on your page until a visitor taps.', action:'Open Social links'},
+    watch: {section:'social', title:'Online channels', text:'Facebook, TikTok and Instagram come from Social links. A YouTube, Mixlr or podcast link appears here when it is your Main button’s link. Nothing plays on your page until a visitor taps.', action:'Open Social links'},
     visit: {section:'hours', title:'Plan your visit', text:'What to expect and church office hours are edited together. Your address, WhatsApp and phone come from Contact.', action:'Open Plan your visit'},
   };
   const areaNotice = settingsNotice && settingsNotice!=='settings' ? AREA_NOTICES[settingsNotice] : null;
@@ -988,7 +987,7 @@ export const WebsiteEditor: React.FC<WebsiteEditorProps> = ({
               </WebsiteLayoutControl>
             )}
 
-            {activeSection === 'items' && !isDataReseller && <WebsiteItemsList items={items} word={word} sectionsMode={layoutMode==='sections'} onOpen={openItem} onAdd={addItem}/>}
+            {activeSection === 'items' && !isDataReseller && <WebsiteItemsList items={items} word={word} sectionsMode={layoutMode==='sections'} onOpen={openItem} onAdd={addItem} church={baseTemplate.layoutType==='church'}/>}
 
             {activeSection === 'history' && <WebsiteHistoryControl siteId={currentSite.id} token={sessionToken} revision={currentSite.updated_at}
               onRestore={checkpoint=>withSavedDraft(async(revision,version)=>{const {site}=await restoreWebsiteDraft(sessionToken,currentSite.id,revision,checkpoint.id);adoptServerSite(site,version);showToast('Earlier version restored to your draft.','success');})}
@@ -1059,7 +1058,7 @@ export const WebsiteEditor: React.FC<WebsiteEditorProps> = ({
                 <div>
                   <h3 className="font-bold text-sm text-white">Social Media Profiles</h3>
                   <p className="text-xs text-slate-400">
-                    Optional links displayed on your published website footer.
+                    {isChurch ? 'Shown under “Find us online” on your page. To add YouTube or Mixlr, use it as your Main button link.' : 'Optional links displayed on your published website footer.'}
                   </p>
                 </div>
 

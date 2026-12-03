@@ -768,7 +768,7 @@ export const WEBSITE_TEMPLATES: WebsiteTemplate[] = [
     industry: 'Churches, Christian Fellowships, Ministries & Faith-based Organisations',
     // V3.8: only what the template really does. No giving, livestream player or private prayer requests.
     description: 'A church website with your service times up front, ministries, programme flyers, links to watch online and a clear plan-your-visit section.',
-    features: ['Service times visitors see first', 'Ministries & groups', 'Programme flyers & photos', 'Watch-online links', 'Directions, WhatsApp & call buttons'],
+    features: ['Service times visitors see first', 'Ministries & groups', 'Programme flyers & photos', 'Online channel links', 'Directions, WhatsApp & call buttons'],
     accentColor: '#b45309',
     demoBusinessName: 'Grace City Chapel',
     demoHeroTagline: 'A place to belong, worship and grow',

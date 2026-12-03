@@ -32,7 +32,11 @@ const DEMO_WATCH: ChurchWatchLink[] = [{ platform: 'youtube', label: 'YouTube', 
 const CSS = `
 .sc{min-height:100%;-webkit-font-smoothing:antialiased;font-family:'Plus Jakarta Sans',system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
 .sc *{box-sizing:border-box}
-.sc [data-editor-only]:not(.visual-selection-surface *){display:none!important}
+/* Owner prompts and empty sections: hidden for visitors, shown on the editing canvas (plain selectors for old browsers). */
+.sc [data-editor-only]{display:none!important}
+.visual-selection-surface .sc [data-editor-only]{display:block!important}
+.visual-selection-surface .sc .sc-times[data-editor-only]{display:grid!important}
+.visual-selection-surface .sc .sc-place[data-editor-only]{display:flex!important}
 .sc-wrap{width:100%;max-width:1160px;margin:0 auto;padding:0 20px}
 @media(min-width:768px){.sc-wrap{padding:0 40px}}
 .sc a{color:inherit}
@@ -140,7 +144,7 @@ const CSS = `
 .sc-min-body h3{font-size:20px;font-weight:600;margin:6px 0 0;overflow-wrap:anywhere}
 .sc-min-body p{font-size:15px;line-height:1.55;margin:8px 0 0}
 
-/* Watch online: links, never an embed, so nothing heavy loads until a visitor chooses. */
+/* Online channels: links, never an embed, so nothing heavy loads until a visitor chooses. */
 .sc-watch{border-radius:28px;padding:32px 24px;display:grid;gap:24px}
 @media(min-width:900px){.sc-watch{grid-template-columns:1.1fr .9fr;align-items:center;padding:56px}}
 .sc-watch-links{display:grid;gap:10px}
@@ -181,6 +185,8 @@ const CSS = `
 @media(prefers-reduced-motion:reduce){.sc-btn{transition:none}}
 `;
 
+/** Media links the owner chose to share say what they open; social accounts are followed, never presented as a live service. */
+const WATCH_VERB: Record<string, string> = { youtube: 'Watch on', mixlr: 'Listen on', audio: 'Listen on' };
 const ICON: Record<string, React.ComponentType<{ size?: number; 'aria-hidden'?: boolean }>> = { youtube: PlayCircle, facebook: Radio, tiktok: PlayCircle, instagram: PlayCircle, mixlr: Radio, audio: Radio, link: ArrowUpRight };
 
 export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate; onCtaClick?: () => void }) {
@@ -190,7 +196,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
   const content = template.siteContent;
   const owner = !!content;
   const style = resolveWebsiteStyle('church', content?.styleVariant, owner) || 'welcome';
-  const [viewer, setViewer] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<{ src: string; alt: string; opener: HTMLElement } | null>(null);
 
   const theme = resolveStoreTheme(template.colorScheme || {});
   const dark = theme.text.toLowerCase() === '#f8fafc';
@@ -233,7 +239,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
   const secondaryExternal = /^https?:/.test(secondaryHref);
   const secondary = <a href={secondaryHref} target={secondaryExternal ? '_blank' : undefined} rel={secondaryExternal ? 'noopener noreferrer' : undefined} className="sc-btn"
     data-website-event={secondaryHref.startsWith('https://wa.me/') ? 'whatsapp_click' : undefined}
-    style={style === 'welcome' ? { borderColor: 'rgba(255,255,255,.7)', color: '#fff' } : { borderColor: line, color: theme.text }} {...edit('content:ctaLabel')}>{owner ? content?.ctaLabel || 'Contact us' : 'Watch online'}</a>;
+    style={style === 'welcome' ? { borderColor: 'rgba(255,255,255,.7)', color: '#fff' } : { borderColor: line, color: theme.text }} {...edit('content:ctaLabel')}>{owner ? content?.ctaLabel || 'Contact us' : 'Find us online'}</a>;
   const primary = <a href="#visit" className="sc-btn" style={solid}><span {...copy.edit('primary')}>{copy.text('primary')}</span><ArrowRight size={18} aria-hidden="true" /></a>;
 
   const heroImage = (className: string, sizes: string) => hero ? <div className={`sc-art ${className}`} {...edit('content:heroImage')}>
@@ -247,7 +253,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
     <div className="sc-actions">{primary}{secondary}</div>
   </>;
 
-  const times = highlights.length > 0 ? <div className="sc-times" {...area('items')} style={{ color: theme.surfaceText }} aria-label="Service times">
+  const times = highlights.length > 0 ? <div className="sc-times" {...area('items')} style={{ color: theme.surfaceText }} role="group" aria-label="Service times">
     {highlights.map((h, i) => <a key={`${h.id || i}`} href="#services" className="sc-time" {...(h.id ? edit(`item:${h.id}`) : {})}>
       <span className="sc-time-day" style={{ color: theme.surfaceAccentText }}>{h.day}</span>
       <span className="sc-time-at site-display">{h.time || 'See times'}</span>
@@ -314,7 +320,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
         </div>
         <div className="sc-watch-links">
           {watch.length ? watch.map(link => { const Icon = ICON[link.platform] || ArrowUpRight; return <a key={link.platform + link.url} href={link.url} target={owner ? '_blank' : undefined} rel={owner ? 'noopener noreferrer' : undefined} className="sc-watch-link" style={{ backgroundColor: mixWebsiteColor(deep, '#ffffff', 0.1) }} onClick={!owner ? e => e.preventDefault() : undefined}>
-            <Icon size={26} aria-hidden={true} /><span>Watch on {link.label}<small>Opens {link.label}</small></span><ArrowUpRight className="sc-go" size={20} aria-hidden="true" />
+            <Icon size={26} aria-hidden={true} /><span>{WATCH_VERB[link.platform] || 'Follow on'} {link.label}<small>Opens {link.label}</small></span><ArrowUpRight className="sc-go" size={20} aria-hidden="true" />
           </a>; }) : <p className="sc-intro" style={{ opacity: .85 }}>Add your YouTube or Facebook link and it appears here.</p>}
         </div>
       </div></div>
@@ -323,7 +329,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
       <div className="sc-wrap">
         {sectionHead(null, 'galleryHeading', undefined, 'sc-photos-h')}
         {!owner && <p className="sc-intro" style={{ color: muted, fontSize: 14 }}>Example photos. Churches add their own photos and programme flyers.</p>}
-        {gallery.length ? <div className="sc-photos" {...area('media')}>{gallery.map((src, i) => <button key={src + i} type="button" className="sc-photo" onClick={() => { if (!editing) setViewer(src); }} aria-label={`View photo ${i + 1} of ${gallery.length} full size`}>
+        {gallery.length ? <div className="sc-photos" {...area('media')}>{gallery.map((src, i) => <button key={src + i} type="button" className="sc-photo" onClick={event => { if (!editing) setViewer({ src, alt: `${name}, photo or programme ${i + 1}`, opener: event.currentTarget }); }} aria-label={`View photo ${i + 1} of ${gallery.length} full size`}>
           <SafeImage src={src} alt={`${name}, photo or programme ${i + 1}`} sizes="(min-width: 900px) 33vw, 50vw" />
         </button>)}</div> : <div className="sc-empty" {...area('media')} style={{ color: muted }}>Add up to six photos or programme flyers. Flyers keep their full shape, nothing is cropped.</div>}
       </div>
@@ -386,16 +392,16 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
           {heroImage('', '100vw')}<div className="sc-scrim" aria-hidden="true" />
           <div className="sc-wrap sc-hero-in"><div style={{ maxWidth: 760 }}>{heroWords(true)}</div></div>
         </section>
-        {timesVisible && times && <div className="sc-wrap sc-times-dock">{times}</div>}
+        {timesVisible && times && <div className="sc-wrap sc-times-dock" {...editorOnly(!highlights.length)}>{times}</div>}
       </> : style === 'gathering' ? <section className="sc-hero" aria-labelledby="sc-title">
         <div className="sc-wrap sc-hero-grid">
-          <div style={{ minWidth: 0 }}>{heroWords(false)}{timesVisible && times && <div style={{ marginTop: 32 }}>{times}</div>}</div>
+          <div style={{ minWidth: 0 }}>{heroWords(false)}{timesVisible && times && <div style={{ marginTop: 32 }} {...editorOnly(!highlights.length)}>{times}</div>}</div>
           <div style={{ minWidth: 0 }}>{heroImage('', '(min-width: 960px) 45vw, 100vw')}</div>
         </div>
       </section> : <section className="sc-hero" aria-labelledby="sc-title">
         <div className="sc-wrap"><div className="sc-rule" aria-hidden="true" style={{ color: accentText }} />{heroWords(false)}</div>
         <div className="sc-wrap">{heroImage('sc-arch', '(min-width: 800px) 760px, 100vw')}</div>
-        {timesVisible && times && <div className="sc-wrap" style={{ marginTop: 28 }}>{times}</div>}
+        {timesVisible && times && <div className="sc-wrap" style={{ marginTop: 28 }} {...editorOnly(!highlights.length)}>{times}</div>}
       </section>}
 
       {sections.filter(s => !['header', 'hero', 'footer'].includes(s.id)).map(s => s.visible ? (blocks[s.id] || null) : null)}
@@ -417,21 +423,20 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
       </div>
     </footer>
 
-    {viewer && <PhotoViewer src={viewer} onClose={() => setViewer(null)} />}
+    {viewer && <PhotoViewer src={viewer.src} alt={viewer.alt} onClose={() => { const back = viewer.opener; setViewer(null); back.focus?.(); }} />}
   </div>;
 }
 
 /** A native modal dialog: focus moves in, Escape closes, focus returns to the photo that opened it. */
-function PhotoViewer({ src, onClose }: { src: string; onClose: () => void }) {
+/** Full-size flyer. Focus returns to the photo that opened it, also on iOS where a tapped button is not focused. */
+function PhotoViewer({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
     const d = dialog.current;
     if (d && !d.open) { try { d.showModal(); } catch { d.setAttribute('open', ''); } }
-    return () => opener?.focus?.();
   }, []);
   return <dialog ref={dialog} className="sc-viewer" aria-label="Photo" onClose={onClose} onClick={event => { if (event.target === dialog.current) onClose(); }}>
     <button type="button" className="sc-viewer-close" onClick={onClose} aria-label="Close photo"><X size={22} aria-hidden="true" /></button>
-    <img src={src} alt="" />
+    <img src={src} alt={alt} />
   </dialog>;
 }

@@ -85,7 +85,9 @@ test('watch links come only from https media links the owner already saves; noth
   const links = churchWatchLinks({ctaTarget: 'https://www.facebook.com/example/live', social: {facebook: 'example', instagram: 'example.ig'}}, websiteSocialUrl);
   assert.deepEqual(links.map(l => l.platform), ['facebook', 'instagram'], 'the main button’s Facebook link is not repeated by the Facebook account');
   assert.deepEqual(churchWatchLinks({ctaTarget: 'https://wa.me/233240000000'}, websiteSocialUrl), [], 'a WhatsApp button is not a watch link');
-  const html = render({ctaTarget: 'https://www.youtube.com/@example', ctaLabel: 'Watch on YouTube'});
+  const html = render({ctaTarget: 'https://www.youtube.com/@example', ctaLabel: 'Watch on YouTube', social: {instagram: 'example.ig'}});
+  assert.match(text(html), /Follow on Instagram/, 'a social account is followed');
+  assert.ok(!/Watch on Instagram|live|broadcast/i.test(text(html.slice(html.indexOf('id="watch"')))), 'and never presented as a live service');
   assert.ok(!/<iframe|<video|<audio|autoplay/i.test(html), 'no embedded or auto-loading players');
   assert.match(html, /Watch on YouTube/);
   for (const anchor of html.match(/<a [^>]*target="_blank"[^>]*>/g) || []) assert.match(anchor, /rel="noopener noreferrer"/);
@@ -113,7 +115,10 @@ test('an owner’s published church shows their own words, never demo wording, e
   // Empty sections stay in the markup (the editor canvas must equal the public page) but are hidden from visitors.
   assert.match(html, /id="watch" class="sc-sec" data-editor-only=""/, 'no visible Watch section without links');
   assert.match(html, /id="photos" class="sc-sec" data-editor-only=""/, 'no visible Photos section without photos');
-  assert.match(source('src/components/website/templates/SanctuaryTemplateView.tsx'), /\.sc \[data-editor-only\]:not\(\.visual-selection-surface \*\)\{display:none!important\}/);
+  const css = source('src/components/website/templates/SanctuaryTemplateView.tsx');
+  assert.ok(css.includes('.sc [data-editor-only]{display:none!important}'), 'hidden with a selector every browser understands');
+  assert.ok(css.includes('.visual-selection-surface .sc [data-editor-only]{display:block!important}'), 'and shown only on the editing canvas');
+  assert.ok(!/:not\([^)]*\s[^)]*\)/.test(css.slice(0, css.indexOf('`;'))), 'no complex :not() that older Android and KaiOS browsers would drop');
   assert.ok(!/href="#watch"|href="#photos"/.test(html.slice(0, html.indexOf('<main'))), 'and they are left out of the navigation');
   assert.ok(!/Spintex|Grace City/.test(words), 'the sample address and name never fill an owner’s empty fields');
   assert.match(words, /10 pm – 4 am/);
@@ -225,4 +230,16 @@ test('Business Workspace shortcuts count saved content only and open existing ed
   const dashboard = source('src/components/website/WebsiteBusinessDashboard.tsx');
   assert.match(dashboard, /site\.template_id==='tmpl-grace-ministry'&&websiteLayoutMode\(site\.template_id,site\.content_json as any\)==='template'&&<ChurchRoutineShortcuts/);
   assert.match(source('src/context/AppContext.tsx'), /options\.section && !options\.publish/, 'a shortcut never opens straight into publishing');
+});
+
+test('the optional scripture starts empty for an owner, so the demo verse can never be saved by accident', () => {
+  const owned = visualTargets(mergeSiteWithTemplate(sanctuary, owner(), settings));
+  const verse = owned.find(t => t.id === 'copy:church.verse')!, ref = owned.find(t => t.id === 'copy:church.verseRef')!;
+  assert.equal(verse.value, '');
+  assert.equal(ref.value, '');
+  assert.equal(verse.optional, true);
+  assert.equal(owned.find(t => t.id === 'copy:church.itemsHeading')!.optional, undefined, 'other wording keeps the design fallback');
+  const gallery = visualTargets(sanctuary).find(t => t.id === 'copy:church.verse')!;
+  assert.match(gallery.value, /two or three/);
+  assert.match(source('src/components/website/editor/VisualField.tsx'), /Optional\. Leave it empty and it is not shown\./);
 });
