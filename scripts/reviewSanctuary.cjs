@@ -179,6 +179,44 @@ async function publishChurch(token, key) {
       const styles = await page.locator('[data-store-look] [role=radio]').count();
       ok(`editor @${width}: Design offers the three church styles`, styles === 3, styles);
       await page.screenshot({ path: path.join(OUT, `editor-${width}-design.jpg`), type: 'jpeg', quality: 72 });
+      // A region edited in one place names that place: the photos open Images, Plan your visit opens its own area.
+      await page.getByRole('button', { name: 'Done' }).first().click().catch(() => {});
+      await sleep(500);
+      await frame.locator('.sc-photos').first().click({ position: { x: 4, y: 4 } }).catch(() => {});
+      await sleep(900);
+      const notice = await page.locator('.visual-context-panel.is-notice').innerText().catch(() => '');
+      ok(`editor @${width}: tapping the photos explains where flyers are changed`, /Photos & flyers/.test(notice) && /Open Images/.test(notice), notice.slice(0, 120));
+      await page.screenshot({ path: path.join(OUT, `editor-${width}-photos-notice.jpg`), type: 'jpeg', quality: 72 });
+      await page.getByRole('button', { name: 'Close' }).first().click().catch(() => {});
+      await sleep(400);
+      await frame.locator('#visit [data-visual-area="visit"]').first().click({ position: { x: 4, y: 4 } }).catch(() => {});
+      await sleep(700);
+      await page.getByRole('button', { name: 'Open Plan your visit' }).first().click().catch(() => {});
+      await sleep(900);
+      const area = await page.locator('[data-expect-editor]').innerText().catch(() => '');
+      ok(`editor @${width}: Plan your visit opens What to expect with the saved notes`, /What to expect/.test(area) && (await page.locator('[data-expect-editor] input').count()) === CHURCHES.welcome.content.features.length, area.slice(0, 120));
+      ok(`editor @${width}: church settings show office hours, not shop policies`, (await page.getByText('Church office hours').count()) > 0 && (await page.getByText(/returns/i).count()) === 0);
+      await page.screenshot({ path: path.join(OUT, `editor-${width}-visit.jpg`), type: 'jpeg', quality: 72 });
+    }
+    await ctx.close();
+  }
+  // Business Workspace: the church shortcuts open the editor on the matching area (same draft and publish steps).
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: Number(process.env.REVIEW_SCALE || 1) });
+    await ctx.addInitScript(t => { try { localStorage.setItem('mystery_hub_session_token', t); } catch {} }, token);
+    const page = await ctx.newPage();
+    await page.goto(`${BASE}/my-business`, { waitUntil: 'networkidle' }).catch(() => {});
+    const card = page.locator('[data-church-shortcuts]');
+    const shown = await card.waitFor({ timeout: 20000 }).then(() => true).catch(() => false);
+    ok('workspace: church Overview offers the weekly shortcuts', shown && /Service times/.test(await card.innerText()), shown ? (await card.innerText()).replace(/\s+/g, ' ').slice(0, 200) : 'not shown');
+    if (shown) {
+      await card.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(OUT, 'workspace-390.jpg'), type: 'jpeg', quality: 72 });
+      await card.getByRole('button', { name: /Programme flyers/ }).click();
+      const opened = await page.waitForURL(/website-builder\/edit\//, { timeout: 20000 }).then(() => true).catch(() => false);
+      await sleep(1500);
+      ok('workspace: the flyers shortcut opens the editor on Images', opened && (await page.getByText('Images & Media').count()) > 0);
+      await page.screenshot({ path: path.join(OUT, 'workspace-390-opened.jpg'), type: 'jpeg', quality: 72 });
     }
     await ctx.close();
   }

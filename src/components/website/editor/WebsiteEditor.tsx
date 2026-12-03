@@ -60,6 +60,7 @@ import {
   X,
   ImageIcon,
   UtensilsCrossed,
+  CalendarClock,
   History,
   Clock,
 } from 'lucide-react';
@@ -211,14 +212,17 @@ export const WebsiteEditor: React.FC<WebsiteEditorProps> = ({
   const itemFields = websiteTemplateItemFields(currentSite.template_id);
   const layoutMode: WebsiteLayoutMode = websiteLayoutMode(currentSite.template_id, content);
 
-  // Template identity changes must discard old template-specific controls and draft state.
+  // Template identity changes must discard old template-specific controls and draft state. The first run (mount)
+  // keeps the area a Business Workspace shortcut asked for.
+  const identityRuns = useRef(0);
   useEffect(() => {
+    const arriving = identityRuns.current++ === 0 && !!openSection;
     setCurrentSite(initialSite); setSiteName(initialSite.name);
     setContent(initialSite.content_json); setSettings(initialSite.settings_json);
     serverSiteRef.current = initialSite;
     editVersion.current = 0; savedVersion.current = 0; failedSaveVersion.current = null;
-    setIsDirty(false); setSaveStatusText('saved'); setActiveSection('business');
-    setVisualSelection(null);setSettingsNotice(false);setTargetOrder([]);setAllSettings(false);setActiveTab('edit');setFocusRequest(0);
+    setIsDirty(false); setSaveStatusText('saved'); setActiveSection(arriving ? openSection! : 'business');
+    setVisualSelection(null);setSettingsNotice(false);setTargetOrder([]);setAllSettings(arriving);setActiveTab('edit');setFocusRequest(0);
   }, [initialSite.id, initialSite.template_id]);
 
   // Undo: every edit is diffed against the last draft the owner saw; server adoption is never an edit.
@@ -549,7 +553,7 @@ export const WebsiteEditor: React.FC<WebsiteEditorProps> = ({
   const panelExtra = ideaField ? <WebsiteCopyIdeas ideas={DATA_STORE_COPY_IDEAS[ideaField]} value={String(content[ideaField] ?? '')} onPick={text=>editVisualValue(`content:${ideaField}`,text)}/> : null;
   type Area = [typeof activeSection, string, typeof Building];
   const isChurch = baseTemplate.layoutType==='church' && layoutMode==='template';
-  const settingsAreas: Area[] = [['business','Business',Building],['contact','Contact',Phone],...(isDataReseller||currentSite.template_id==='tmpl-start-blank'?[]:[['items',word.plural,UtensilsCrossed] as Area,['hours',isChurch?'Plan your visit':'Hours & policies',Clock] as Area]),['branding','Colors',Palette],['media','Images',ImageIcon],...(isDataReseller?[['bundles','Bundles & pricing',Layers] as Area]:[]),['sections','Layout',Layers],['cta','Main button',MousePointerClick],['social','Social links',Share2],['history','History',History]];
+  const settingsAreas: Area[] = [['business','Business',Building],['contact','Contact',Phone],...(isDataReseller||currentSite.template_id==='tmpl-start-blank'?[]:[['items',word.plural,isChurch?CalendarClock:UtensilsCrossed] as Area,['hours',isChurch?'Plan your visit':'Hours & policies',Clock] as Area]),['branding','Colors',Palette],['media','Images',ImageIcon],...(isDataReseller?[['bundles','Bundles & pricing',Layers] as Area]:[]),['sections','Layout',Layers],['cta','Main button',MousePointerClick],['social','Social links',Share2],['history','History',History]];
   // V3.8: a tapped region that is edited in one place names that place and opens it directly.
   const AREA_NOTICES: Record<VisualArea, {section: typeof activeSection; title: string; text: string; action: string}> = {
     items: {section:'items', title:word.plural, text:`Tap a single ${word.singular.toLowerCase()} on the page to change it, or open the full list to add, reorder or remove them.`, action:`Open ${word.plural}`},

@@ -9,6 +9,7 @@ import type {SiteContent, TemplateItem} from '../types/index.js';
 export const CHURCH_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 const DAY = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tues|tue|wed|thurs|thur|thu|fri|sat)s?\b/i;
 const WEEKLY = /\b(weekdays?|weekends?|daily|every\s*day|midweek|mid-week|weekly|monthly|month)\b/i;
+const PLAIN_DAY = new RegExp(`^${DAY.source}$`, 'i');
 const INDEX: Record<string, number> = {sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6};
 
 /** 0 (Sunday) to 6 for a named day, 7 for another regular rhythm ("Weekdays", "Monthly"), -1 for a ministry group. */
@@ -22,7 +23,7 @@ export function churchDayIndex(group?: string): number {
 
 export interface ChurchServiceGroup {day: string; items: TemplateItem[]}
 /**
- * Weekly services grouped under the owner's own day wording, Sunday first, then by the first time written.
+ * Weekly services grouped by day, Sunday first, then by the first time written.
  * Items keep the owner's order inside a day when no time can be compared.
  */
 export function churchServices(items: readonly TemplateItem[]): ChurchServiceGroup[] {
@@ -30,13 +31,21 @@ export function churchServices(items: readonly TemplateItem[]): ChurchServiceGro
   services.sort((a, b) => a.day - b.day || churchTimeMinutes(a.item.tag) - churchTimeMinutes(b.item.tag) || a.order - b.order);
   const groups: ChurchServiceGroup[] = [];
   for (const s of services) {
-    const label = (s.item.category || '').trim();
+    // A plain day name ("Sundays", "wed") reads as the day itself; anything more ("Last Friday of the month",
+    // "Monthly") keeps the owner's wording and its own heading, so no detail is lost by grouping.
+    const written = (s.item.category || '').trim();
+    const label = s.day < 7 && PLAIN_DAY.test(written) ? CHURCH_DAYS[s.day] : written;
     const last = groups[groups.length - 1];
-    // One heading per weekday, whatever spelling the owner used; other rhythms ("Monthly") keep their own wording.
-    if (last && churchDayIndex(last.day) === s.day && (s.day < 7 || last.day.toLowerCase() === label.toLowerCase())) last.items.push(s.item);
+    if (last && last.day.toLowerCase() === label.toLowerCase()) last.items.push(s.item);
     else groups.push({day: label, items: [s.item]});
   }
   return groups;
+}
+/** Where a gathering appears on the page, said to the owner as they type its day or group. */
+export function churchItemPlacement(group?: string): string {
+  if (!(group || '').trim()) return 'Add a day such as Sunday to list it under Service times, or a group such as Youth to list it under Ministries.';
+  const day = churchDayIndex(group);
+  return day >= 0 ? `Visitors see this under Service times${day < 7 ? `, on ${CHURCH_DAYS[day]}` : ''}.` : 'Visitors see this under Ministries & groups.';
 }
 export const churchMinistries = (items: readonly TemplateItem[]) => items.filter(item => churchDayIndex(item.category) < 0);
 

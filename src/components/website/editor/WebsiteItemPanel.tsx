@@ -4,7 +4,7 @@ import type {TemplateItem} from '../../../types';
 import {WebsiteImageField} from './WebsiteImageField';
 import {WebsiteItemExtras} from './WebsiteV5Controls';
 import {priceHint} from '../../../utils/websiteOrderList';
-import {CHURCH_DAYS, churchDayIndex} from '../../../config/sanctuary';
+import {CHURCH_DAYS, churchDayIndex, churchItemPlacement} from '../../../config/sanctuary';
 import './visualEditor.css';
 
 type ItemField = 'name' | 'price' | 'category' | 'desc' | 'tag';
@@ -49,9 +49,7 @@ function CardButtonInput({value, max, onChange, lower}: {value: string; max: num
  * fields says where visitors will find it, so the owner never has to learn the rule that a day makes it a service.
  */
 function ChurchWhen({item, groups, onChange}: {item: TemplateItem; groups: string[]; onChange: (patch: Partial<TemplateItem>) => void}) {
-  const day = churchDayIndex(item.category);
-  const where = !(item.category || '').trim() ? 'Add a day such as Sunday to list it under Service times, or a group such as Youth to list it under Ministries.'
-    : day >= 0 ? `Visitors see this under Service times${day < 7 ? `, on ${CHURCH_DAYS[day]}` : ''}.` : 'Visitors see this under Ministries & groups.';
+  const day = churchDayIndex(item.category), where = churchItemPlacement(item.category);
   const suggestions = [...new Set([...CHURCH_DAYS, ...groups, 'Youth', 'Children', 'Women', 'Men', 'Choir'])].filter(g => g !== item.category);
   return <>
     <ItemInput item={item} field="category" label="Day or group" placeholder="e.g. Sunday, Wednesday or Youth" hint={where} suggestions={suggestions} onChange={onChange}/>

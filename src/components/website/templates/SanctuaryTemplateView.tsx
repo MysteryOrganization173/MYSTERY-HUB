@@ -200,6 +200,10 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
   const line = theme.hairline;
 
   const name = template.demoBusinessName;
+  // An owner's page shows only what the owner saved: the gallery's sample welcome, address and story never fill a gap.
+  const tagline = owner ? content?.tagline?.trim() || `Welcome to ${name}` : template.demoHeroTagline;
+  const location = owner ? (content?.location || '').trim() : template.location || '';
+  const about = owner ? (content?.aboutText || '').trim() : template.demoSubtext;
   const items = template.items || [];
   const services = churchServices(items);
   const ministries = churchMinistries(items);
@@ -210,7 +214,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
   const whatsapp = owner ? whatsappDigits(content?.whatsapp) : '';
   const phone = owner ? (content?.phone || '').replace(/[^\d+]/g, '') : '';
   const email = owner ? content?.email || '' : '';
-  const directions = websiteDirectionsUrl(template.location);
+  const directions = websiteDirectionsUrl(location);
   const officeHours = owner ? websiteHoursRows(content?.hours) : [];
   const verse = copy.optional('verse'), verseRef = copy.optional('verseRef');
   const heroMeta = content?.imageMeta?.heroImage;
@@ -233,8 +237,8 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
 
   const heroWords = (onPhoto: boolean) => <>
     <span className="sc-eyebrow" style={{ color: onPhoto ? '#fff' : accentText }} {...copy.edit('eyebrow')}>{copy.text('eyebrow')}</span>
-    <h1 id="sc-title" className="sc-h1 site-display" style={{ color: onPhoto ? '#fff' : theme.text }} {...edit('content:tagline')}>{template.demoHeroTagline}</h1>
-    {template.location && <p className="sc-lede" style={{ color: onPhoto ? 'rgba(255,255,255,.9)' : muted, display: 'flex', gap: 8, alignItems: 'flex-start', justifyContent: style === 'heritage' ? 'center' : undefined }}><MapPin size={18} aria-hidden="true" style={{ flex: 'none', marginTop: 4 }} /><span>{template.location}</span></p>}
+    <h1 id="sc-title" className="sc-h1 site-display" style={{ color: onPhoto ? '#fff' : theme.text }} {...edit('content:tagline')}>{tagline}</h1>
+    {location && <p className="sc-lede" style={{ color: onPhoto ? 'rgba(255,255,255,.9)' : muted, display: 'flex', gap: 8, alignItems: 'flex-start', justifyContent: style === 'heritage' ? 'center' : undefined }}><MapPin size={18} aria-hidden="true" style={{ flex: 'none', marginTop: 4 }} /><span>{location}</span></p>}
     <div className="sc-actions">{primary}{secondary}</div>
   </>;
 
@@ -264,7 +268,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
       <div className="sc-wrap sc-about">
         <div>{sectionHead('welcomeEyebrow', 'welcomeHeading', undefined, 'sc-about')}</div>
         <div>
-          <div className="sc-body" style={{ color: theme.text }}><p {...edit('content:aboutText')}>{template.demoSubtext}</p></div>
+          {(about || editing) && <div className="sc-body" style={{ color: theme.text }}><p {...edit('content:aboutText')}>{about}</p></div>}
           {(verse || editing) && <blockquote className="sc-verse">
             <p className="site-display" {...copy.edit('verse')} style={{ color: theme.text }}>{verse}</p>
             {(verseRef || editing) && <cite style={{ color: accentText }} {...copy.edit('verseRef')}>{verseRef}</cite>}
@@ -330,7 +334,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
         </div>
         <div className="sc-card" style={{ color: theme.surfaceText }}>
           <h3 style={{ color: theme.surfaceAccentText }}>Find us</h3>
-          {template.location ? <p className="sc-place" {...edit('content:location')}><MapPin size={20} aria-hidden="true" style={{ flex: 'none', marginTop: 3 }} />{template.location}</p>
+          {location ? <p className="sc-place" {...edit('content:location')}><MapPin size={20} aria-hidden="true" style={{ flex: 'none', marginTop: 3 }} />{location}</p>
             : editing ? <p className="sc-place" {...edit('content:location')}></p> : null}
           <div className="sc-card-actions">
             {directions && <a className="sc-btn" href={directions} target="_blank" rel="noopener noreferrer" style={solid}><Navigation size={18} aria-hidden="true" />Get directions</a>}
@@ -397,7 +401,7 @@ export function SanctuaryTemplateView({ template }: { template: WebsiteTemplate;
       <div className="sc-wrap sc-foot-in">
         <div>
           <p className="sc-h2 site-display" style={{ fontSize: 28, margin: 0 }}>{name}</p>
-          {template.location && <p style={{ margin: '8px 0 0', opacity: .85 }}>{template.location}</p>}
+          {location && <p style={{ margin: '8px 0 0', opacity: .85 }}>{location}</p>}
         </div>
         <div style={{ display: 'grid', gap: 6, justifyItems: 'start' }}>
           {(owner ? watch : []).map(l => <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer" style={{ fontWeight: 600 }}>{l.label}</a>)}
