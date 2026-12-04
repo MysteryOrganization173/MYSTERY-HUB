@@ -210,10 +210,12 @@ export class SupplierFundingStore {
     try {
       return await fundingTransaction(async client=>{
         if((order.service_type==='data'||order.service_type==null)&&order.store_context==null&&order.marketplace_context==null&&
-           order.failure_reason==='supplier_funding_initialization_never_started'){
+           !order.supplier_order_id){
           await lockAssistedRecipient(client,order.product_id,order.recipient_phone);
           const table=(await client.query("SELECT to_regclass('mysteryhub_operations.checkout_assistance') AS name")).rows[0]?.name;
-          if(table&&(await client.query(`SELECT 1 FROM mysteryhub_operations.checkout_assistance
+          const reconciled=(await client.query(`SELECT 1 FROM admin_assisted_orders
+            WHERE source='admin_external' AND snapshot->'reconciledPaymentAttempts' @> jsonb_build_array(jsonb_build_object('orderId',$1::text)) LIMIT 1`,[order.id])).rowCount;
+          if(reconciled||table&&(await client.query(`SELECT 1 FROM mysteryhub_operations.checkout_assistance
              WHERE attempt_id=$1 AND order_id IS NOT NULL LIMIT 1`,[order.id])).rowCount){
             const held=await client.query<OrderRecord>(`UPDATE orders SET manual_review=true,updated_at=clock_timestamp(),
               admin_note=COALESCE(admin_note,'Late online payment received after an assisted order was authorized. Review both collections before any further action.')

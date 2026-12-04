@@ -43,6 +43,8 @@ export interface PaystackVerifyResult {
   customerEmail?: string;
   gatewayResponse?: string;
   paidAt?: string;
+  providerPaidAt?: string | null;
+  providerDomain?: string;
   error?: string;
 }
 
@@ -305,6 +307,8 @@ export class PaystackServerService {
         currency: tx.currency,
         customerEmail: tx.customer?.email,
         gatewayResponse: tx.gateway_response,
+        providerPaidAt: tx.paid_at ?? null,
+        providerDomain: json.status === true && secretKey.startsWith('sk_live_') ? tx.domain : undefined,
         paidAt: tx.paid_at || new Date().toISOString(),
       };
     } catch (err) {

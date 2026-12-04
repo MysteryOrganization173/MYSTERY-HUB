@@ -146,6 +146,17 @@ export class AdminAssistedOrders {
    if(!fresh||digest(fresh)!==digest(quote.product))throw new FinanceError('Supplier or retail terms changed. Review a fresh quote.',409);
    const supplierRoute=FulfilmentService.resolveRoute({service:'data',network:fresh.network,productId:fresh.id});
    await this.preflight(fresh,quote.recipient);
+   let reconciled:Awaited<ReturnType<typeof ensureNoConflictingPayment>>=[];
+   if(quote.source==='admin_external'){
+     try{
+       const original=quote.assistanceReference?await assistanceForOrder(quote.assistanceReference,fresh.id,quote.recipient,quote.customerId):null;
+       reconciled=await ensureNoConflictingPayment(fresh.id,quote.recipient,undefined,original?.attemptId);
+     }catch(error){
+       const committed=await AdminAssistedStore.decision({request:requestId,quote:quoteId});
+       if(committed?.input_hash===hash&&committed.actor_id===actor)return this.inspect(committed.order_id);
+       throw error;
+     }
+   }
    const created=await AdminAssistedStore.transaction(async client=>{
      const operator=client?(await client.query('SELECT role,status FROM users WHERE id=$1 FOR SHARE',[actor])).rows[0]:await AuthStore.findUserById(actor);
      if(operator?.role!=='admin'||operator.status!=='active')throw new FinanceError('Administrator access changed. No order was authorized.',403);
@@ -171,7 +182,7 @@ export class AdminAssistedOrders {
            const assistance=await assistanceForOrder(locked.assistanceReference,product.id,locked.recipient,locked.customerId,client);
            authorizedOriginalId=assistance.attemptId;
          }
-         await ensureNoConflictingPayment(product.id,locked.recipient,client,authorizedOriginalId);
+         await ensureNoConflictingPayment(product.id,locked.recipient,client,authorizedOriginalId,reconciled);
          if(!locked.externalReference || await AdminAssistedStore.externalReferenceUsed(locked.externalReference,client))
            throw new FinanceError('This external payment reference already authorized an order. Find and review the original.',409);
        }
@@ -194,12 +205,12 @@ export class AdminAssistedOrders {
          }
        }
        await OrdersStore.createOrder(order,client);
-       const decision:AssistedDecision={order_id:id,quote_id:quoteId,actor_id:actor,source:locked.source,request_id:requestId,input_hash:hash,snapshot:locked,created_at:now};await AdminAssistedStore.append(decision,client);
+       const decision:AssistedDecision={order_id:id,quote_id:quoteId,actor_id:actor,source:locked.source,request_id:requestId,input_hash:hash,snapshot:{...locked,...(reconciled.length?{reconciledPaymentAttempts:reconciled}:{})},created_at:now};await AdminAssistedStore.append(decision,client);
        if(locked.assistanceReference){
          if(!client)throw new FinanceError('Assistance record storage unavailable.',503);
          await resolveAssistance(locked.assistanceReference,id,client);
        }
-       await AdminAuditStore.record({adminUserId:actor,action:'admin_assisted_order_authorized',entityType:'order',entityId:id,metadata:{source:locked.source,quote_id:quoteId,retail_minor:locked.product.retailMinor,authorized_minor:order.amount,welcome_minor:locked.discountMinor??0,quoted_cost_minor:locked.product.supplierCostMinor,assistanceReference:locked.assistanceReference??null,reason:locked.reason}},client);
+       await AdminAuditStore.record({adminUserId:actor,action:'admin_assisted_order_authorized',entityType:'order',entityId:id,metadata:{source:locked.source,quote_id:quoteId,retail_minor:locked.product.retailMinor,authorized_minor:order.amount,welcome_minor:locked.discountMinor??0,quoted_cost_minor:locked.product.supplierCostMinor,assistanceReference:locked.assistanceReference??null,reconciled_online_attempt_ids:reconciled.map(e=>e.orderId),reason:locked.reason}},client);
        return {id,dispatch:true};
      };
      if(locked.source!=='admin_external'||!locked.customerId)return finalize();

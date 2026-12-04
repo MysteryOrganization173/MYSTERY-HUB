@@ -166,7 +166,7 @@ export function AdminAssistedOrders({token,onCreated,onOpenOrder}:{token:string;
     {row.attemptReference&&<AdminButton onClick={()=>{setAssistanceOpen(false);onOpenOrder(row.attemptReference!);}}>Original order {row.attemptReference}</AdminButton>}
     {row.resultReference&&<AdminButton onClick={()=>{setAssistanceOpen(false);onOpenOrder(row.resultReference!);}}>Assisted order {row.resultReference}</AdminButton>}
     {['new','follow_up'].includes(row.state)&&<div className="flex flex-wrap gap-2">
-     {((!row.attemptId&&row.reason!=='payment_status')||row.originalNeverStarted)&&<AdminButton disabled={assistanceBusy} onClick={()=>void start(row)}>Check price and open assisted form</AdminButton>}
+     {(row.attemptId||row.reason!=='payment_status')&&<AdminButton disabled={assistanceBusy} onClick={()=>void start(row)}>Check price and open assisted form</AdminButton>}
      {row.state==='new'&&<AdminButton disabled={assistanceBusy} onClick={()=>void changeAssistance('assistance/'+row.reference,{state:'follow_up'})}>Mark follow-up</AdminButton>}
      <AdminButton disabled={assistanceBusy} onClick={()=>void changeAssistance('assistance/'+row.reference,{state:'closed'})}>Close request</AdminButton>
     </div>}
