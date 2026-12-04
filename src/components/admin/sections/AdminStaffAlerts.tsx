@@ -50,6 +50,7 @@ export function AdminStaffAlerts({token,onChanged}:{token:string;onChanged?:()=>
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
+ const [setupStage,setSetupStage]=useState<'registration'|'enrollment'|'enrolled'|null>(null);
  const [permission,setPermission]=useState(notificationPermissionState);
  useEffect(()=>{
   const abort=new AbortController();
@@ -64,23 +65,29 @@ export function AdminStaffAlerts({token,onChanged}:{token:string;onChanged?:()=>
   return ()=>{abort.abort();window.clearTimeout(timer);};
  },[token,revision,page]);
  const update=async(action:()=>Promise<unknown>,feedback:string)=>{
-  setBusy(true);setError('');setMessage('');
+  setBusy(true);setError('');setMessage('');setSetupStage(null);
   try{await action();setMessage(feedback);refresh(n=>n+1);onChanged?.();}
   catch(e){setError((e as Error).message);}
   finally{setBusy(false);}
  };
  async function enroll(){
-  const client={...httpCustomerNotificationsClient,async register(session:string,subscription:Parameters<typeof httpCustomerNotificationsClient.register>[1]){
+  setSetupStage('registration');
+  let deviceId:string|undefined;
+  const client={...httpCustomerNotificationsClient,async register(_session:string,subscription:Parameters<typeof httpCustomerNotificationsClient.register>[1]){
    try{
-    const registered=await notificationHttp(session,'notifications/subscriptions','PUT',{subscription});
+    const registered=await request('/subscriptions','PUT',{subscription});
     if(registered.success!==true||typeof registered.deviceId!=='string')throw new Error('Device registration could not be confirmed.');
-    await request('/devices/'+encodeURIComponent(registered.deviceId),'PUT',{enabled:true});
+    deviceId=registered.deviceId;
     return {ok:true as const,value:undefined};
    }catch(e){return {ok:false as const,message:(e as Error).message};}
   }};
   const result=await subscribeThisDevice(client,token);
   setPermission(result.permission);
-  if(result.server!=='subscribed')throw new Error(result.message||'Allow notifications in your browser settings, then try again.');
+  if(result.permission!=='granted')throw new Error(result.message||'Allow notifications in your browser settings, then try again.');
+  if(result.server!=='subscribed'||!deviceId)throw new Error(result.message||'The server could not confirm this browser registration. Try again.');
+  setSetupStage('enrollment');
+  await request('/devices/'+encodeURIComponent(deviceId),'PUT',{enabled:true});
+  setSetupStage('enrolled');
  }
  return <div className="space-y-4">
   <AdminPanel title="Staff operational alerts">
@@ -96,10 +103,12 @@ export function AdminStaffAlerts({token,onChanged}:{token:string;onChanged?:()=>
     </div>
     {data?.devices.filter(device=>device.enrolled).map(device=><div key={device.id} className="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-2">
      <span className="mr-auto">Enrolled device · {new Date(device.updated_at).toLocaleDateString('en-GH')}</span>
-     <AdminButton disabled={busy||!data.enabled||data.paused} onClick={()=>void update(()=>request('/test','POST',{deviceId:device.id}),'Test queued. Check the device to confirm it arrived.')}>Send test</AdminButton>
+     <AdminButton disabled={busy||!data.enabled||data.paused} onClick={()=>void update(()=>request('/test','POST',{deviceId:device.id}),'Test queued. Refresh to check provider acceptance, then check the device for receipt.')}>Send test</AdminButton>
      <AdminButton disabled={busy} onClick={()=>void update(()=>request('/devices/'+device.id,'PUT',{enabled:false}),'Staff alerts disabled on that device.')}>Disable</AdminButton>
     </div>)}
-    {error&&<div role="alert"><AdminNotice title="Could not confirm the latest request">{error}</AdminNotice></div>}
+    {busy&&setupStage==='registration'&&<p role="status">Checking browser permission and registering this device…</p>}
+    {busy&&setupStage==='enrollment'&&<p role="status">Browser registered. Enrolling it for staff alerts…</p>}
+    {error&&<div role="alert"><AdminNotice title={setupStage==='registration'?'Browser registration incomplete':setupStage==='enrollment'?'Browser registered. Staff enrollment incomplete.':'Could not confirm the latest request'}>{error}</AdminNotice></div>}
     {message&&<p role="status">{message}</p>}
    </div>
   </AdminPanel>
