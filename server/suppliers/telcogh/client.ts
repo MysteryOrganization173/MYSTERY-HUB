@@ -36,12 +36,24 @@ async function readJson(response: Response): Promise<ObjectRow> {
 
 export type DataNetwork = 'mtn' | 'telecel';
 export interface TelcoghProduct {
-  productId: number; network: DataNetwork; size: string; name: string; validity: string; costMinor: number;
+  productId: number; network: DataNetwork; size: string; name: string; validity: string; costMinor: number; supplierSize?: string; networkSizeAmbiguous?: true;
 }
+export interface TelcoghCatalogueEntry {
+  productId: number;
+  network: DataNetwork | 'airteltigo';
+  size: string;
+  supplierSize: string;
+  name: string;
+  validity: string | null;
+  costMinor: number;
+  availability: 'available' | 'unavailable' | 'unspecified';
+}
+
 // A release-reviewed association includes the family, validity and cross-provider beneficiary selector.
 // No product is operationally qualified merely by appearing in GET /products.
 export interface TelcoghMapping extends Omit<TelcoghProduct, 'costMinor'> {
   hubProductId: string; sbhEligibilityOffer: string;
+  supplierSize?: string;
   auth: 'bearer' | 'x-api-key';
   statusParameter: 'order_reference' | 'reference';
   submissionSelector: 'product_id' | 'network_size';
@@ -52,9 +64,9 @@ export const qualifiedTelcoghMappings: readonly TelcoghMapping[] = Object.freeze
 export function matchTelcoghProduct(products: readonly TelcoghProduct[], mapping: TelcoghMapping) {
   const matches = products.filter(p => p.productId === mapping.productId);
   const p = matches[0];
-  if (matches.length !== 1 || (mapping.submissionSelector === 'network_size' &&
-      products.filter(other => other.network === mapping.network && other.size === mapping.size).length !== 1) || p.network !== mapping.network || p.size !== mapping.size ||
-      p.name !== mapping.name || p.validity !== mapping.validity) throw new TelcoghError('unqualified_product');
+  if (matches.length !== 1 || !mapping.validity.trim() || (mapping.submissionSelector === 'network_size' &&
+      (p.networkSizeAmbiguous || products.filter(other => other.network === mapping.network && other.size === mapping.size).length !== 1)) || p.network !== mapping.network || p.size !== mapping.size ||
+      p.name !== mapping.name || p.validity !== mapping.validity || (p.supplierSize??p.size)!==(mapping.supplierSize??mapping.size)) throw new TelcoghError('unqualified_product');
   return p;
 }
 const referenceOk = (ref: unknown): ref is string => typeof ref === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(ref);
@@ -173,27 +185,70 @@ export class TelcoghClient {
     return {currency: 'GHS' as const, balancePesewas: samples[0]};
   }
 
-  async products(): Promise<TelcoghProduct[]> {
+  /** Provider observations only. Keep the raw selector distinct from the canonical allowance. */
+  async catalogue() {
     const body = await this.call('products');
     if (!Array.isArray(body.data)) return invalid('catalogue_data_not_array');
     if (body.data.length > 500 || body.count !== body.data.length) return invalid('catalogue_count_mismatch');
+    if ('currency' in body && body.currency !== 'GHS') return invalid('catalogue_currency_unsupported');
     const seen = new Set<number>();
-    return body.data.flatMap(raw => {
-      const p = row(raw);
-      if (!Number.isSafeInteger(p.product_id) || Number(p.product_id) < 1 || seen.has(Number(p.product_id))) return invalid('catalogue_selector_missing_or_duplicate');
-      seen.add(Number(p.product_id));
-      const network = networkOf(p.network);
-      if (network !== 'mtn' && network !== 'telecel') return [];
-      const size = sizeOf(p.package_size);
-      if (p.available === false || p.enabled === false) return [];
-      if (!/^[1-9]\d{0,3}(?:\.\d{1,2})?(?:GB|MB)$/.test(size)) return invalid('catalogue_size_missing_or_invalid');
-      if (!publicLabel(p.name, 100) || !publicLabel(p.validity, 60)) return invalid('catalogue_name_or_validity_invalid');
-      if (typeof p.price !== 'string') return invalid('catalogue_price_not_string');
-      let costMinor:number;
-      try { costMinor=minor(p.price); } catch { return invalid('catalogue_cost_invalid'); }
-      if (!costMinor) return invalid('catalogue_cost_invalid');
-      return [{productId: Number(p.product_id), network, size, name: p.name, validity: p.validity, costMinor}];
-    });
+    const entries: TelcoghCatalogueEntry[] = [];
+    const rejected: {productId: number | null; network: TelcoghCatalogueEntry['network'] | 'other'; issue: string}[] = [];
+    let unsupported = 0;
+    for (const raw of body.data) {
+      const product = row(raw), id = Number(product.product_id), network = networkOf(product.network);
+      const supported = network === 'mtn' || network === 'telecel' || network === 'airteltigo';
+      if (!Number.isSafeInteger(product.product_id) || id < 1) {
+        rejected.push({productId:null,network:supported?network:'other',issue:'catalogue_selector_invalid'});
+        continue;
+      }
+      if (seen.has(id)) return invalid('catalogue_selector_missing_or_duplicate');
+      seen.add(id);
+      if (!supported) { unsupported++; continue; }
+      try {
+        const supplierSize = product.package_size;
+        if (typeof supplierSize !== 'string' || supplierSize.length > 16) invalid('catalogue_size_missing_or_invalid');
+        const observedAlias = network === 'telecel' && id === 8 && supplierSize === '5' && product.name === '5GB';
+        const size = observedAlias ? '5GB' : sizeOf(supplierSize);
+        if (!/^[1-9]\d{0,3}(?:\.\d{1,2})?(?:GB|MB)$/.test(size)) invalid('catalogue_size_missing_or_invalid');
+        if (!publicLabel(product.name, 100) || !(product.validity === '' || publicLabel(product.validity, 60) && product.validity.trim()))
+          invalid('catalogue_name_or_validity_invalid');
+        const labelSize = sizeOf(product.name);
+        if (/^[1-9]\d{0,3}(?:\.\d{1,2})?(?:GB|MB)$/.test(labelSize) && labelSize !== size)
+          invalid('catalogue_name_size_conflict');
+        if ('currency' in product && product.currency !== 'GHS') invalid('catalogue_currency_unsupported');
+        if (['available','enabled'].some(key=>Object.hasOwn(product,key)&&typeof product[key]!=='boolean'))
+          invalid('catalogue_availability_invalid');
+        if (typeof product.price !== 'string') invalid('catalogue_price_not_string');
+        let costMinor:number;
+        try { costMinor=minor(product.price); } catch { invalid('catalogue_cost_invalid'); }
+        if (!costMinor) invalid('catalogue_cost_invalid');
+        const availability = product.available === false || product.enabled === false ? 'unavailable'
+          : product.available === true || product.enabled === true ? 'available' : 'unspecified';
+        entries.push({productId:id, network, size, supplierSize, name:product.name,
+          validity:product.validity||null, costMinor, availability});
+      } catch (error) {
+        if (!(error instanceof TelcoghError)) throw error;
+        rejected.push({productId:id,network,issue:error.schemaIssue??'catalogue_entry_invalid'});
+      }
+    }
+    return {entries,rejected,unsupported};
+  }
+
+  async products(): Promise<TelcoghProduct[]> {
+    const catalogue = await this.catalogue();
+    // A bad row in an executable network may conflict with a route using network+size.
+    const unresolved = catalogue.rejected.find(p=>p.network!=='airteltigo');
+    if (unresolved) return invalid(unresolved.issue);
+    const sizes = new Map<string,number>();
+    for(const item of catalogue.entries){
+      const key=item.network+':'+item.size;
+      sizes.set(key,(sizes.get(key)??0)+1);
+    }
+    return catalogue.entries.flatMap(p=>p.network==='airteltigo'||p.availability==='unavailable'||!p.validity
+      ? [] : [{productId:p.productId,network:p.network,size:p.size,name:p.name,validity:p.validity,costMinor:p.costMinor,
+        ...(p.supplierSize!==p.size?{supplierSize:p.supplierSize}:{}),
+        ...((sizes.get(p.network+':'+p.size)??0)>1?{networkSizeAmbiguous:true as const}:{})}]);
   }
 
   async status(order: TelcoghOrderEvidence, parameter: 'order_reference' | 'reference' = 'order_reference', contract = noTerminals) {
@@ -231,7 +286,7 @@ export class TelcoghClient {
     if (!await SupplierFundingStore.beginAttempt(order,product.costMinor,String(product.productId))) throw new TelcoghError('uncertain_submission');
     // Use exactly the account-qualified request form. Never retry with the other selector.
     const payload = mapping.submissionSelector === 'product_id' ? {product_id:product.productId,phone}
-      : {network:product.network.toUpperCase(),recipient:phone,package_size:product.size};
+      : {network:product.network.toUpperCase(),recipient:phone,package_size:product.supplierSize??product.size};
     const receipt = await this.call('data',payload);
     let charged: number;
     try { charged = minor(receipt.amount); } catch { throw new TelcoghError('uncertain_submission'); }

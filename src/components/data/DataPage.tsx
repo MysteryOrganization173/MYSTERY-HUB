@@ -1,3 +1,4 @@
+import {RecipientWatchPanel} from '../checkout/RecipientWatchPanel';
 import { useOperatingMode } from '../../context/OperatingMode';
 import { DataNetworkSelector, DATA_NETWORK_CHOICES } from './DataNetworkSelector';
 import { BUSINESS_CONFIG } from '../../config/business';
@@ -76,7 +77,7 @@ export const DataPage: React.FC = () => {
   const serviceStatus = useServiceStatus();
   const welcomeOffer=useWelcomeOffer(DATA_BUNDLES);
   const {
-    openCheckout,
+    openCheckout, sessionToken,
     dataProductMode: requestedMode,
     setDataProductMode,
     dataNetwork: activeNetwork,
@@ -395,6 +396,11 @@ export const DataPage: React.FC = () => {
     <div className="mh-ds py-4 sm:py-8 text-slate-100" {...dataStoreSeasonAttributes(season)}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
         <PendingPaymentBanner />
+        {sessionToken&&user?.role==='customer'&&<RecipientWatchPanel token={sessionToken} key={sessionToken}
+          listedProducts={DATA_BUNDLES.map(item=>item.id)} purchase={id=>{
+            const bundle=DATA_BUNDLES.find(item=>item.id===id);
+            if(bundle)openCheckout(bundle);
+          }}/>}
         {/* 3.7 closeout: the Welcome Offer sits in the title panel's own line under the store title (a slot that keeps
             its height whatever it holds), after payment recovery, so its server answer never moves the page. */}
         <DataStoreHero mode={dataProductMode} offer={dataProductMode==='data'&&welcomeAdvertShown(welcomeOffer,directCatalogConfirmed())

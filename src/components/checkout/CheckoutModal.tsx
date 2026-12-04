@@ -1,3 +1,4 @@
+import {RecipientWatchPanel} from './RecipientWatchPanel';
 import {CheckoutAssistance} from './CheckoutAssistance';
 import {hasConfirmedAlternativeBundle} from '../../hooks/useDirectCatalog';
 import {useOperatingMode} from '../../context/OperatingMode';
@@ -981,6 +982,10 @@ export const CheckoutModal: React.FC = () => {
             <p className="text-xs text-slate-400 leading-relaxed">Delivered orders sent to the wrong number may not be reversible. Keep your reference to Track Order.</p>
           </section>
           </>}
+          {isRegularData&&sessionToken&&user?.role==='customer'&&
+            (preflightIssue?.code==='BENEFICIARY_NOT_ELIGIBLE'||!preflightIssue&&paymentsPaused&&!attemptRef&&!recoveryOnly)&&
+            isCompleteGhanaPhone(phone.trim())&&
+            <RecipientWatchPanel key={JSON.stringify([sessionToken,checkoutBundle.id,phone])} token={sessionToken} productId={checkoutBundle.id} recipient={phone.trim()} />}
           {isRegularData && !preflightIssue && <CheckoutAssistance productId={checkoutBundle.id} network={currentNetwork.name}
             bundle={checkoutBundle.dataAmount} recipient={phone.trim()}
             displayedMinor={commercial?.regularMinor??Math.round(checkoutBundle.priceGhc*100)}

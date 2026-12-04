@@ -1,3 +1,5 @@
+import {recipientWatchRouter,adminRecipientWatchRouter} from '../../routes/recipientWatchApi.js';
+import {processRecipientWatches} from '../../services/recipientWatch.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes,createECDH} from 'node:crypto';
@@ -305,6 +307,97 @@ test('PostgreSQL transactional notification lifecycle and operational security',
    if(originalMode===undefined)delete process.env.PLATFORM_OPERATING_MODE;else process.env.PLATFORM_OPERATING_MODE=originalMode;
    if(originalCutoff===undefined)delete process.env.STAFF_OPERATIONAL_PUSH_START_AT;else process.env.STAFF_OPERATIONAL_PUSH_START_AT=originalCutoff;
    if(originalFlag===undefined)delete process.env.STAFF_OPERATIONAL_PUSH_ENABLED;else process.env.STAFF_OPERATIONAL_PUSH_ENABLED=originalFlag;
+  }
+ });
+ await t.test('recipient monitoring is private, deduplicated and non-financial under DATA_ONLY',async()=>{
+  const prior={...process.env};
+  Object.assign(process.env,{PLATFORM_OPERATING_MODE:'DATA_ONLY',RECIPIENT_WATCHLIST_ENABLED:'true',SBH_REPEATED_ELIGIBILITY_CHECKS_APPROVED:'true',RECIPIENT_READY_PUSH_ENABLED:'true'});
+  const db=pool!,ops='mysteryhub_operations';
+  const app=express();
+  app.use(enforceOperatingMode,express.json());
+  app.use('/api/recipient-watches',recipientWatchRouter);
+  app.use('/api/admin/recipient-watches',adminRecipientWatchRouter);
+  const http=app.listen(0,'127.0.0.1');
+  await new Promise<void>(resolve=>http.once('listening',resolve));
+  const base=`http://127.0.0.1:${(http.address() as any).port}/api/`;
+  const req=(path:string,token?:string,method='GET',body?:unknown)=>fetch(base+path,{
+   method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
+   body:body?JSON.stringify(body):undefined,
+  });
+  const selection={productId:'mtn-1gb',recipient:'0245551111',consentVersion:'eligibility-v1'};
+  const counts=async()=>(await db.query('SELECT (SELECT count(*) FROM orders) AS orders,(SELECT count(*) FROM finance_ledger) AS ledger')).rows[0];
+  try{
+   const before=await counts();
+   assert.equal((await req('recipient-watches',tokens.buyer1,'POST',selection)).status,503);
+   const sql=fs.readFileSync('server/db/recipientWatchV1.sql','utf8');
+   await db.query(sql);await db.query(sql);
+   const security=await db.query(`SELECT relrowsecurity,
+     has_table_privilege('anon',oid,'SELECT') AS anon_read
+     FROM pg_class WHERE oid IN ('${ops}.recipient_watches'::regclass,'${ops}.recipient_check_jobs'::regclass)`);
+   assert.ok(security.rows.every(row=>row.relrowsecurity&&!row.anon_read));
+   assert.equal((await req('recipient-watches',undefined,'POST',selection)).status,401);
+   assert.equal((await req('admin/recipient-watches',tokens.buyer1)).status,403);
+   assert.equal((await req('recipient-watches',tokens.buyer1,'POST',{...selection,consentVersion:'bogus'})).status,400);
+   assert.equal((await req('recipient-watches',tokens.buyer1,'POST',{...selection,recipient:'foreign'})).status,400);
+   const start=async(token:string,choice:unknown=selection)=>{
+    const result=await req('recipient-watches',token,'POST',choice);
+    const body=await result.json();
+    assert.equal(result.status,200,JSON.stringify(body));return body;
+   };
+   const [first,duplicate,second]=await Promise.all([start(tokens.buyer1),start(tokens.buyer1),start(tokens.buyer2)]);
+   assert.equal(first.id,duplicate.id);assert.notEqual(first.id,second.id);
+   assert.equal((await db.query(`SELECT count(*)::int AS n FROM ${ops}.recipient_check_jobs`)).rows[0].n,1);
+   assert.equal((await req('recipient-watches/'+first.id,tokens.buyer2,'DELETE')).status,404);
+   const view=await (await req('recipient-watches',tokens.buyer1)).json();
+   assert.deepEqual(view.watches.map((entry:any)=>entry.id),[first.id]);assert.equal(view.watches[0].ending,'1111');
+   assert.doesNotMatch(JSON.stringify(view),/0245551111|233245551111/);
+   let calls=0;
+   const outage=async()=>{calls++;await new Promise(r=>setTimeout(r,25));return 'supplier_unavailable' as const;};
+   assert.equal((await Promise.all([processRecipientWatches(outage),processRecipientWatches(outage)])).reduce<number>((a,b)=>a+b,0),1);
+   assert.equal(calls,1);assert.equal(await processRecipientWatches(outage),0);
+   const waiting=(await (await req('recipient-watches',tokens.buyer1)).json()).watches[0];
+   assert.equal(waiting.outcome,'supplier_unavailable');assert.equal(waiting.state,'active');assert.equal(waiting.attempts,1);
+   const due=async()=>{
+    await db.query(`UPDATE ${ops}.recipient_check_health SET next_provider_at=now() WHERE id`);
+    await db.query(`UPDATE ${ops}.recipient_check_jobs SET next_at=now()`);
+   };
+   await due();
+   await service.setPreferences('buyer2',{transactional:false,marketing:false});
+   assert.equal(await processRecipientWatches(async()=> 'eligible'),1);
+   const body=await (await req('recipient-watches',tokens.buyer1)).json();
+   assert.equal(body.watches[0].state,'eligible');assert.equal(body.watches[0].notification,'in_app');
+   const other=await (await req('recipient-watches',tokens.buyer2)).json();
+   assert.equal(other.watches[0].notification,'suppressed');
+   assert.equal(await processRecipientWatches(async()=>{throw Error('should not retry a completed scope');}),0);
+   assert.equal((await db.query(`SELECT count(*)::int AS n FROM ${n}.events WHERE template_id='recipient-ready-v1'`)).rows[0].n,1);
+   assert.equal((await service.inbox('buyer1')).find(x=>x.title==='Recipient eligibility confirmed')?.opens,'/data');
+   const later=await start(tokens.buyer1,{...selection,recipient:'0245552222'});
+   await due();
+   assert.equal(await processRecipientWatches(async()=>{
+    assert.equal((await req('recipient-watches/'+later.id,tokens.buyer1,'DELETE')).status,200);
+    return 'eligible';
+   }),1);
+   assert.equal((await db.query(`SELECT count(*)::int AS n FROM ${n}.events WHERE template_id='recipient-ready-v1'`)).rows[0].n,1);
+   const expiring=await start(tokens.buyer1,{...selection,recipient:'0245553333'});
+   await db.query(`UPDATE ${ops}.recipient_watches SET expires_at=now()-interval '1 second' WHERE id=$1`,[expiring.id]);
+   await due();
+   assert.equal(await processRecipientWatches(async()=>{throw Error('should not call for expired watches');}),0);
+   assert.equal((await db.query(`SELECT state FROM ${ops}.recipient_watches WHERE id=$1`,[expiring.id])).rows[0].state,'expired');
+   const interrupted=await start(tokens.buyer1,{...selection,recipient:'0245554444'});
+   await db.query(`UPDATE ${ops}.recipient_check_jobs SET attempts=1,lease_id=gen_random_uuid(),lease_until=now()-interval '1 second'
+    WHERE id=(SELECT check_id FROM ${ops}.recipient_watches WHERE id=$1)`,[interrupted.id]);
+   await due();
+   assert.equal(await processRecipientWatches(async()=> 'ineligible'),1);
+   const adminView=await (await req('admin/recipient-watches?state=active',tokens.admin)).json();
+   assert.deepEqual(adminView.watches.map((watch:any)=>watch.id),[interrupted.id]);
+   assert.equal((await req('admin/recipient-watches/'+interrupted.id,tokens.admin,'DELETE')).status,200);
+   assert.equal(await processRecipientWatches(async()=>{throw Error('should not check a cancelled watch');}),0);
+   assert.deepEqual(await counts(),before);
+  }finally{
+   http.closeAllConnections();await new Promise<void>(resolve=>http.close(()=>resolve()));
+   for(const key of ['PLATFORM_OPERATING_MODE','RECIPIENT_WATCHLIST_ENABLED','SBH_REPEATED_ELIGIBILITY_CHECKS_APPROVED','RECIPIENT_READY_PUSH_ENABLED']){
+    if(prior[key]===undefined)delete process.env[key];else process.env[key]=prior[key];
+   }
   }
  });
  }finally{await pool?.end();await control.query(`DROP DATABASE ${name} WITH (FORCE)`);await control.end();for(const key of ['DATABASE_URL','DATABASE_SSL','MYSTERY_TEST_DATABASE_OPT_IN','WEB_PUSH_ENABLED','WEB_PUSH_VAPID_PUBLIC_KEY','WEB_PUSH_VAPID_PRIVATE_KEY','WEB_PUSH_VAPID_SUBJECT','WEB_PUSH_STORAGE_KEY']){if(original[key]===undefined)delete process.env[key];else process.env[key]=original[key];}}

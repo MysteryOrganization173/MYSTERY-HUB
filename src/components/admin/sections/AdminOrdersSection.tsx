@@ -1,3 +1,4 @@
+import {AdminRecipientWatch} from './AdminRecipientWatch';
 import { AdminOrderResolution } from './AdminOrderResolution';
 import { AdminOrderRecovery } from './AdminOrderRecovery';
 import { AdminAssistedOrders,AdminAssistedEvidence,AdminOrderSms } from './AdminAssistedOrders';
@@ -298,6 +299,8 @@ export const AdminOrdersSection: React.FC<AdminOrdersSectionProps> = ({ sessionT
         description="Find any order, see exactly where the customer stands, and act on what needs attention."
         actions={<><AdminAssistedOrders key={sessionToken} token={sessionToken} onOpenOrder={reference=>void loadOrderDetails(reference)} onCreated={order=>{setSelected(order);afterAction();}}/><AdminArchivedOrders token={sessionToken} client={recordClient} onOpen={reference => void loadOrderDetails(reference)} /><Freshness at={loadedAt} /><RefreshButton onClick={() => void fetchOrders()} busy={isSearching} /></>}
       />
+
+      <AdminRecipientWatch key={sessionToken} token={sessionToken} />
 
       {listNotice && <AdminNotice tone="success" action={<AdminButton onClick={() => setListNotice(null)}>Dismiss</AdminButton>}>{listNotice}</AdminNotice>}
 
