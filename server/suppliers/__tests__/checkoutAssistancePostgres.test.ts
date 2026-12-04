@@ -8,6 +8,7 @@ import {SupplierFundingStore} from '../../db/supplierFundingStore.js';
 import {lockAssistedRecipient} from '../../db/assistedOrderConcurrency.js';
 import {FinanceStore} from '../../db/financeStore.js';
 import {AdminAssistedOrders} from '../../services/adminAssistedOrders.js';
+import {PaystackServerService} from '../../services/paystackService.js';
 import {CommercialService} from '../../services/commercialService.js';
 import {FulfilmentService} from '../../services/fulfilmentService.js';
 import {OrdersStore} from '../../db/ordersStore.js';
@@ -173,6 +174,108 @@ test('native checkout assistance migration and durable payment-safe cases',{skip
     await client.query('ROLLBACK').catch(()=>{});
     client.release();
    }
+  });
+  await t.test('two historical MTN cancellations are verified and audited for one standalone external authorization',async()=>{
+   const recipient='+233241113129',old='2026-10-29T10:00:00Z';
+   const originals=['customer_closed_checkout','paystack_abandoned_reconciled'].map((reason,i)=>paymentOrder({
+    recipient_phone:i? '0241113129':recipient,status:'cancelled',payment_status:'cancelled',
+    failure_reason:reason,created_at:old,updated_at:old,manual_review:false,
+    supplier_cost_minor:390,supplier_offer_ref:'fixture-data',
+   }));
+   for(const order of originals)await OrdersStore.createOrder(order);
+   const uncertain=paymentOrder({recipient_phone:'+233241113130',created_at:old,updated_at:old});
+   await OrdersStore.createOrder(uncertain);
+   const getCatalogue=AdminAssistedOrders.catalogue,preflight=FulfilmentService.preflightCheck,
+     provider=FulfilmentService.getProvider(),configured=provider.client.isConfigured,enabled=provider.client.isFulfillmentEnabled,
+     dispatch=FulfilmentService.dispatchClaimedOrder,oldFetch=globalThis.fetch,key=process.env.PAYSTACK_SECRET_KEY;
+   const retail=await CommercialService.catalog(),product=retail.products.find(p=>p.id==='mtn-1gb')!;
+   AdminAssistedOrders.catalogue=async()=>[{id:product.id,name:'MTN 1GB',network:'mtn',size:'1GB',
+     retailMinor:product.amountPesewas,supplierCostMinor:390,offerRef:'fixture-data',pricingRevision:retail.version}];
+   process.env.PAYSTACK_SECRET_KEY='sk_live_synthetic_fixture_only';
+   provider.client.isConfigured=()=>true;provider.client.isFulfillmentEnabled=()=>true;
+   FulfilmentService.preflightCheck=async()=>({allowed:true,supplierCostMinor:390});
+   let dispatches=0,verified=0,firstState='pending',apiError=false,domain='live',paidTimestamp:string|null=null;
+   FulfilmentService.dispatchClaimedOrder=async order=>{dispatches++;return {order,alreadyHandled:false};};
+   globalThis.fetch=async (url,request)=>{
+     assert.equal(request?.method,'GET');
+     const order=originals.find(o=>String(url)==='https://api.paystack.co/transaction/verify/'+o.payment_reference);
+     assert.ok(order,'only the exact mock verification URLs are allowed');
+     verified++;
+     if(apiError)return Response.json({status:false,message:'reference not found'},{status:404});
+     return Response.json({status:true,data:{id:100+originals.indexOf(order),domain,
+       status:order===originals[0]?firstState:'abandoned',reference:order.payment_reference,amount:order.amount,currency:'GHS',paid_at:paidTimestamp}});
+   };
+   try{
+     const check={productId:product.id,recipient};
+     await assert.rejects(AdminAssistedOrders.checkExternalOrder({...check,recipient:uncertain.recipient_phone}),/existing payment/);
+     assert.equal(verified,0);
+     await assert.rejects(AdminAssistedOrders.checkExternalOrder(check),/existing payment/);
+     firstState='failed';apiError=true;
+     await assert.rejects(AdminAssistedOrders.checkExternalOrder(check),/existing payment/);
+     apiError=false;domain='test';
+     await assert.rejects(AdminAssistedOrders.checkExternalOrder(check),/existing payment/);
+     domain='live';paidTimestamp=old;
+     await assert.rejects(AdminAssistedOrders.checkExternalOrder(check),/existing payment/);
+     paidTimestamp=null;
+     assert.equal((await AdminAssistedOrders.checkExternalOrder(check)).totalMinor,product.amountPesewas);
+     const input={...check,source:'admin_external',customerPhone:'0201111222',reason:'Synthetic verified external payment',
+       externalReceivedMinor:product.amountPesewas,externalReference:'historical-cancelled-fixture'};
+     const quotes=await Promise.all([AdminAssistedOrders.quote('assist-admin',input),AdminAssistedOrders.quote('assist-admin',input)]);
+     const outcomes=await Promise.allSettled(quotes.map(q=>AdminAssistedOrders.confirm('assist-admin',{quoteId:q.id,requestId:randomUUID(),confirmed:true})));
+     const successful=outcomes.filter(r=>r.status==='fulfilled');
+     assert.equal(successful.length,1);assert.equal(dispatches,1);
+     const authorized=successful[0].value;
+     assert.equal(authorized.authorization.snapshot.assistanceReference,undefined);
+     assert.deepEqual(authorized.authorization.snapshot.reconciledPaymentAttempts?.map(e=>e.orderId).sort(),originals.map(o=>o.id).sort());
+     for(const original of originals)assert.equal((await OrdersStore.findOrder(original.id))?.payment_status,'cancelled');
+     await db.query(`INSERT INTO mysteryhub_operations.supplier_funding_commitments(order_id,provider,currency,cost_minor,
+       offer_ref,reservation_balance_minor,reservation_observed_at,released_at,release_evidence)
+       VALUES($1,'success_biz_hub','GHS',390,'fixture-data',10000,now(),now(),'paystack_abandoned')`,[originals[0].id]);
+     process.env.SUPPLIER_FUNDING_ADMISSION_ENABLED='true';
+     const late=(await OrdersStore.markOrderPaid(originals[0].payment_reference,new Date().toISOString())).order!;
+     const held=await SupplierFundingStore.promoteLatePayment(late);
+     assert.equal(held.payment_status,'success');assert.equal(held.status,'cancelled');assert.equal(held.manual_review,true);
+     assert.match(held.admin_note!,/Late online payment/);
+     assert.equal(await OrdersStore.claimOrderForSupplierDispatch(late.id),null);
+   }finally{
+    AdminAssistedOrders.catalogue=getCatalogue;FulfilmentService.preflightCheck=preflight;
+    provider.client.isConfigured=configured;provider.client.isFulfillmentEnabled=enabled;
+    FulfilmentService.dispatchClaimedOrder=dispatch;globalThis.fetch=oldFetch;
+    delete process.env.SUPPLIER_FUNDING_ADMISSION_ENABLED;
+    if(key===undefined)delete process.env.PAYSTACK_SECRET_KEY;else process.env.PAYSTACK_SECRET_KEY=key;
+   }
+  });
+  await t.test('the shared guard clears verified historical attempts across networks, sizes and account types without a history-count cap',async()=>{
+   const verify=PaystackServerService.verifyTransaction;
+   const groups=[
+    {network:'telecel' as const,product:'telecel-10gb',recipient:'+233201118880',userId:'assist-customer',count:9},
+    {network:'airteltigo' as const,product:'at-6gb',recipient:'+233261118880',userId:null,count:2},
+   ];
+   try{
+    for(const {network,product,recipient,userId,count} of groups){
+     const orders=[],attemptKey=randomUUID();
+     for(let i=0;i<count;i++){
+      const order=paymentOrder({...(!userId&&i===0?{id:guestCheckoutId(attemptKey)!}:{}),user_id:userId,network,product_id:product,recipient_phone:recipient,
+       payment_reference:`MH_PAY_${network.toUpperCase()}_1790000000000_${100000+i}`,
+       status:'cancelled',payment_status:'cancelled',created_at:'2026-10-29T10:00:00Z',failure_reason:'customer_closed_checkout'});
+      await OrdersStore.createOrder(order);orders.push(order);
+     }
+     PaystackServerService.verifyTransaction=async reference=>{
+      const order=orders.find(o=>o.payment_reference===reference);assert.ok(order);
+      return {reference,amountPesewas:order.amount,currency:order.currency,transactionId:1,
+       status:'abandoned',isVerified:false,providerDomain:'live',providerPaidAt:null};
+     };
+     assert.equal((await ensureNoConflictingPayment(product,recipient)).length,count);
+     const request=await requestAssistance({productId:product,recipient,reason:'payment_status',requestKey:randomUUID(),
+       ...(userId?{orderReference:orders[0].public_reference}:{attemptKey})},userId);
+     const linked=await assistanceForOrder(request.reference,product,recipient,userId);
+     assert.equal(linked.attemptId,orders[0].id);
+     assert.equal((await ensureNoConflictingPayment(product,recipient,undefined,linked.attemptId)).length,count);
+
+     await db.query("UPDATE orders SET payment_status='success',paid_at=now(),manual_review=false WHERE id=$1",[orders[0].id]);
+     await assert.rejects(ensureNoConflictingPayment(product,recipient),/existing payment/);
+    }
+   }finally{PaystackServerService.verifyTransaction=verify;}
   });
   await t.test('simultaneous external authorization blocks a second automatic order on non-MTN',async()=>{
    const recipient='+233261200321',client=await db.connect();

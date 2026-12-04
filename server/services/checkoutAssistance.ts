@@ -1,3 +1,5 @@
+import { PaystackServerService } from './paystackService.js';
+import type { ReconciledAssistedPayment } from '../../shared/adminAssistedOrders.js';
 import { randomBytes,randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { getPool } from '../db/connection.js';
@@ -160,9 +162,7 @@ export async function assistanceForOrder(reference:string,productId:string,recip
       request.recipient!==recipient||request.customerId!==customerId)throw new FinanceError('Use the open assistance request and its original bundle and recipient.',409);
   if(request.attemptId||request.reason==='payment_status'){
     const original=request.attemptId?await OrdersStore.findOrder(request.attemptId,client):null;
-    if(!original||original.failure_reason!=='supplier_funding_initialization_never_started'||
-       !['cancelled','expired'].includes(original.status)||!['cancelled','expired'].includes(original.payment_status)||
-       original.paid_at||original.supplier_order_id||original.submitted_at||original.manual_review)
+    if(!original||(!reconcilable(original)&&!(closedUnpaid(original)&&original.failure_reason==='supplier_funding_initialization_never_started')))
      throw new FinanceError('Check the original payment in Orders before requesting money or authorizing another purchase. This case is for payment-status follow-up.',409);
     if((await db.query(`SELECT 1 FROM ${table} WHERE attempt_id=$1 AND order_id IS NOT NULL LIMIT 1`,[original.id])).rowCount)
       throw new FinanceError('An assisted order already replaced this checkout. Review the existing order before requesting payment.',409);
@@ -176,20 +176,58 @@ export async function resolveAssistance(reference:string,orderId:string,client:P
   if(!result.rowCount)throw new FinanceError('Assistance request changed. No new order was authorized.',409);
 }
 
-/** An earlier checkout may still be confirmed after an apparent cancellation or a browser timeout. */
-export async function ensureNoConflictingPayment(productId:string,recipient:string,client?:PoolClient,authorizedOriginalId?:string|null) {
+const noSupplierOrPaymentEvidence=(o:OrderRecord)=>!o.paid_at&&!o.supplier_order_id&&!o.submitted_at&&!o.delivered_at&&
+  !o.manual_review&&!o.resolution_json&&!o.admin_note;
+const closedUnpaid=(o:OrderRecord)=>['cancelled','expired'].includes(o.status)&&['cancelled','expired'].includes(o.payment_status)&&
+  noSupplierOrPaymentEvidence(o);
+const reconcilable=(o:OrderRecord)=>closedUnpaid(o)&&isDirectDataCheckout(o)&&
+  ['customer_closed_checkout','paystack_abandoned_reconciled','stale_pending_payment_expired','payment_expired'].includes(o.failure_reason??'');
+
+/** Verify outside the SQL transaction, then pin the exact historical rows under lock at authorization. */
+export async function ensureNoConflictingPayment(productId:string,recipient:string,client?:PoolClient,authorizedOriginalId?:string|null,
+    reconciled?:readonly ReconciledAssistedPayment[]):Promise<ReconciledAssistedPayment[]> {
   const variants=getGhanaPhoneLookupVariants(recipient);
   const db=client??getPool();
-  const blocking=db?(await db.query(`SELECT id FROM orders WHERE product_id=$1 AND recipient_phone=ANY($2::text[])
-    AND payment_provider IN ('paystack','wallet','admin_external') AND store_context IS NULL AND (service_type='data' OR service_type IS NULL)
-    AND ((payment_status IN ('pending','cancelled','expired','failed') AND id IS DISTINCT FROM $3::text)
-      OR status IN ('paid','queued','submitted','processing','refund_pending')
+  const attempts=db?(await db.query<OrderRecord>(`SELECT * FROM orders WHERE product_id=$1 AND recipient_phone=ANY($2::text[])
+    AND payment_provider IN ('paystack','wallet','admin_external') AND store_context IS NULL
+    AND (service_type='data' OR service_type IS NULL)
+    AND (payment_status IN ('pending','cancelled','expired','failed')
+      OR status IN ('pending_payment','paid','queued','submitted','processing','refund_pending')
+      OR (status IN ('cancelled','expired','failed') AND (payment_status='success' OR paid_at IS NOT NULL
+        OR supplier_order_id IS NOT NULL OR submitted_at IS NOT NULL))
       OR manual_review OR (payment_status IN ('success','recorded') AND created_at>now()-interval '5 minutes')
       OR (payment_provider='admin_external' AND status='failed'))
-    LIMIT 1`,[productId,variants,authorizedOriginalId??null])).rowCount:OrdersStore.adminDevOrders().some(o=>
-      o.product_id===productId&&canonicalGhanaPhone(o.recipient_phone)===recipient&&['paystack','wallet','admin_external'].includes(o.payment_provider)&&!o.store_context&&
-      (['pending','cancelled','expired','failed'].includes(o.payment_status)&&o.id!==authorizedOriginalId||
-        ['paid','queued','submitted','processing','refund_pending'].includes(o.status)||o.manual_review||
-        ['success','recorded'].includes(o.payment_status)&&Date.parse(o.created_at)>Date.now()-300000||o.payment_provider==='admin_external'&&o.status==='failed'));
-  if(blocking)throw new FinanceError('An existing payment attempt for this bundle needs review. Check its payment and delivery status before collecting or authorizing another order.',409);
+    ORDER BY id${client?' FOR UPDATE':''}`,[productId,variants])).rows
+    :OrdersStore.adminDevOrders().filter(o=>o.product_id===productId&&canonicalGhanaPhone(o.recipient_phone)===recipient&&
+      ['paystack','wallet','admin_external'].includes(o.payment_provider)&&!o.store_context&&
+      (o.service_type==='data'||o.service_type==null)&&
+      (['pending','cancelled','expired','failed'].includes(o.payment_status)||
+        ['pending_payment','paid','queued','submitted','processing','refund_pending'].includes(o.status)||
+        ['cancelled','expired','failed'].includes(o.status)&&(o.payment_status==='success'||o.paid_at||o.supplier_order_id||o.submitted_at)||
+        o.manual_review||
+        ['success','recorded'].includes(o.payment_status)&&Date.parse(o.created_at)>Date.now()-300000||
+        o.payment_provider==='admin_external'&&o.status==='failed'));
+  const conflict=()=>new FinanceError('An existing payment attempt for this bundle needs review. Paystack must confirm any closed attempt is unpaid before another order can be authorized.',409);
+  const unresolved=attempts.filter(o=>!(o.id===authorizedOriginalId&&closedUnpaid(o)&&
+    o.failure_reason==='supplier_funding_initialization_never_started'));
+  if(unresolved.some(o=>!reconcilable(o)))throw conflict();
+  const matches=(o:OrderRecord,e:ReconciledAssistedPayment)=>e.orderId===o.id&&e.reference===o.payment_reference&&
+    e.amountMinor===o.amount&&e.currency===o.currency&&Date.now()-Date.parse(e.checkedAt)<60_000;
+  if(client||reconciled){
+    if(!reconciled||reconciled.length!==unresolved.length||unresolved.some(o=>!reconciled.some(e=>matches(o,e))))throw conflict();
+    return [...reconciled];
+  }
+  const verify=async (o:OrderRecord):Promise<ReconciledAssistedPayment>=>{
+    const result=await PaystackServerService.verifyTransaction(o.payment_reference,5000);
+    if(result.error||result.isSimulated||result.isTestMode||result.isVerified||!['abandoned','failed'].includes(result.status)||
+       result.providerDomain!=='live'||result.providerPaidAt!==null||!Number.isSafeInteger(result.transactionId)||result.transactionId!<=0||
+       result.reference!==o.payment_reference||result.amountPesewas!==o.amount||result.currency!==o.currency||o.currency!=='GHS'||o.amount<=0)
+      throw conflict();
+    return {orderId:o.id,reference:o.payment_reference,amountMinor:o.amount,currency:o.currency,transactionId:result.transactionId!,
+      status:result.status as 'abandoned'|'failed',checkedAt:new Date().toISOString()};
+  };
+  const verified:ReconciledAssistedPayment[]=[];
+  for(let offset=0;offset<unresolved.length;offset+=4)
+    verified.push(...await Promise.all(unresolved.slice(offset,offset+4).map(verify)));
+  return verified;
 }
