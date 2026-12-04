@@ -9,6 +9,7 @@ import {NOTIFICATION_SCHEMA} from '../../db/notificationSchema.js';
 import {getPool,initDatabase} from '../../db/connection.js';
 import {NotificationService as service,NOTIFICATIONS as n} from '../../services/notificationService.js';
 import {processNotificationBatch,startNotificationWorker,notificationWorkerHealth} from '../../services/notificationWorker.js';
+import {acknowledgeStaffOperationalAlert,collectStaffOperationalAlerts,setStaffOperationalDevice,staffOperationalRead,testStaffOperationalAlert} from '../../services/staffOperationalAlerts.js';
 import {hashSessionToken} from '../../utils/crypto.js';
 import {notificationRouter,adminNotificationRouter} from '../../routes/notificationApi.js';
 import {httpAdminNotificationsClient as adminHttp} from '../../../src/services/adminNotifications.js';
@@ -19,11 +20,14 @@ import {OrderManagement} from '../../services/orderManagement.js';
 test('PostgreSQL transactional notification lifecycle and operational security',{skip:process.env.MYSTERY_NOTIFICATION_PG_TEST!=='true'},async t=>{
  assert.equal(process.env.DATABASE_URL,undefined);assert.equal(process.env.NODE_ENV,'test');
  const original={...process.env};const keys=webPush.generateVAPIDKeys();Object.assign(process.env,{WEB_PUSH_ENABLED:'true',WEB_PUSH_VAPID_PUBLIC_KEY:keys.publicKey,WEB_PUSH_VAPID_PRIVATE_KEY:keys.privateKey,WEB_PUSH_VAPID_SUBJECT:'mailto:synthetic@example.test',WEB_PUSH_STORAGE_KEY:randomBytes(32).toString('base64')});
- const control=new pg.Client({host:'127.0.0.1',port:55491,user:'backend_gate',database:'postgres',ssl:false});await control.connect();const name='notifications_'+randomUUID().replaceAll('-','')+'_test';let pool:pg.Pool|null=null;
+ const controlUrl=new URL(process.env.MYSTERY_NOTIFICATION_PG_TEST_URL??'postgresql://backend_gate@127.0.0.1:55491/postgres');
+ assert.equal(controlUrl.protocol,'postgresql:');assert.equal(controlUrl.hostname,'127.0.0.1');
+ assert.equal(controlUrl.pathname,'/postgres');assert.equal(controlUrl.search,'');
+ const control=new pg.Client({connectionString:controlUrl.toString(),ssl:false});await control.connect();const name='notifications_'+randomUUID().replaceAll('-','')+'_test';let pool:pg.Pool|null=null;
  const tokens={buyer1:'synthetic-session-one',buyer2:'synthetic-session-two',admin:'synthetic-admin-session'};
  const ec=createECDH('prime256v1');const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/SYNTHETIC-ONE',keys:{p256dh:ec.generateKeys().toString('base64url'),auth:randomBytes(16).toString('base64url')}};
  const sender=async(_s:any,_p:string)=>{};
- try{await control.query(`CREATE DATABASE ${name}`);process.env.DATABASE_URL=`postgresql://backend_gate@127.0.0.1:55491/${name}`;process.env.DATABASE_SSL='false';process.env.MYSTERY_TEST_DATABASE_OPT_IN='true';pool=getPool()!;
+ try{await control.query(`CREATE DATABASE ${name}`);const fixtureUrl=new URL(controlUrl);fixtureUrl.pathname='/'+name;process.env.DATABASE_URL=fixtureUrl.toString();process.env.DATABASE_SSL='false';process.env.MYSTERY_TEST_DATABASE_OPT_IN='true';pool=getPool()!;
  const schema=fs.readFileSync('server/db/schema.sql','utf8');assert.ok(schema.replace(/\r\n/g,'\n').includes(NOTIFICATION_SCHEMA.trim().replace(/\r\n/g,'\n')));await pool.query(schema.slice(0,schema.indexOf('CREATE SCHEMA IF NOT EXISTS mysteryhub_notifications;')));
  for(const id of ['buyer1','buyer2','admin']){await pool.query('INSERT INTO users(id,name,password_hash,role) VALUES($1,$2,\'fixture\',$3)',[id,'Synthetic '+id,id==='admin'?'admin':'customer']);await pool.query("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES($1,$2,$3,NOW()+interval '1 day')",['session-'+id,id,hashSessionToken(tokens[id as keyof typeof tokens])]);}
  const make=async(id:string,status='pending_payment',paid=false,user='buyer1',client:pg.Pool|pg.PoolClient=pool!)=>{await client.query("INSERT INTO orders(id,user_id,public_reference,customer_email,customer_phone,recipient_phone,network,product_id,product_name_snapshot,bundle_size_snapshot,amount,currency,status,payment_reference,payment_status,paid_at) VALUES($1,$2,$1,'fixture@example.test','0241111111','0241111111','telecel','fixture','Synthetic bundle','1GB',500,'GHS',$3,$4,$5,$6)",[id,user,status,'pay-'+id,paid?'success':'pending',paid?new Date().toISOString():null]);};
@@ -166,6 +170,100 @@ test('PostgreSQL transactional notification lifecycle and operational security',
   await make('notification-linked','failed',false);await pool!.query("UPDATE orders SET user_id=NULL,payment_status='failed' WHERE id='notification-linked'");await pool!.query("INSERT INTO order_test_fixtures(order_id,provenance) VALUES('notification-linked','synthetic_no_gateway')");
   await pool!.query(`INSERT INTO ${n}.events(user_id,order_id,event_key,template_id,label) VALUES('buyer1','notification-linked','synthetic-evidence','delivery_attention','Synthetic evidence')`);
   const details=await OrderManagement.details('notification-linked');assert.equal(details.eligibility.deleteTest,false);assert.ok(details.eligibility.denials.includes('CONNECTED_EVIDENCE'));
+ });
+ await t.test('staff alert opt-in and durable delivery keep the order and staff audience private',async()=>{
+  assert.equal((await staffOperationalRead('admin',tokens.admin)).installed,false);
+  assert.equal(await collectStaffOperationalAlerts(),0);
+  await pool!.query(fs.readFileSync('server/db/staffOperationalAlertsV1.sql','utf8'));
+  await pool!.query(fs.readFileSync('server/db/staffOperationalAlertsV1.sql','utf8'));
+  const originalCutoff=process.env.STAFF_OPERATIONAL_PUSH_START_AT,originalFlag=process.env.STAFF_OPERATIONAL_PUSH_ENABLED;
+  process.env.STAFF_OPERATIONAL_PUSH_ENABLED='true';
+  process.env.STAFF_OPERATIONAL_PUSH_START_AT=new Date(Date.now()-5000).toISOString();
+  try{
+   assert.ok(!(await service.templates()).some(t=>t.id==='staff-operational-v1'));
+   const staff=(await service.subscribe('admin',tokens.admin,{subscription:{...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/STAFF-FIXTURE'}})).deviceId;
+   await assert.rejects(()=>setStaffOperationalDevice('buyer1',tokens.buyer1,staff,true),/Register this device/);
+   await assert.rejects(()=>setStaffOperationalDevice('admin',tokens.buyer1,staff,true),/Register this device/);
+   await setStaffOperationalDevice('admin',tokens.admin,staff,true);
+   await service.setPreferences('admin',{transactional:false,marketing:false});
+   await service.setSettings('admin',{paused:false,confirmed:true,reason:'Resume synthetic staff fixture'});
+   const app=express();app.use(express.json());app.use('/staff-test-api',adminNotificationRouter);
+   const http=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>http.once('listening',resolve));
+   try{
+    const url=`http://127.0.0.1:${(http.address() as any).port}/staff-test-api/staff`;
+    assert.equal((await fetch(url)).status,401);
+    assert.equal((await fetch(url,{headers:{Authorization:'Bearer '+tokens.buyer1}})).status,403);
+    const response=await fetch(url,{headers:{Authorization:'Bearer '+tokens.admin}});
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    assert.equal((await response.json()).devices.find((device:any)=>device.id===staff).enrolled,true);
+   }finally{http.closeAllConnections();await new Promise<void>(resolve=>http.close(()=>resolve()));}
+
+   process.env.STAFF_OPERATIONAL_PUSH_START_AT=new Date().toISOString();
+   await make('staff-historical','failed',true);
+   await pool!.query("UPDATE orders SET updated_at=now()-interval '1 day' WHERE id='staff-historical'");
+   await make('staff-funding','queued',true);
+   await pool!.query("UPDATE orders SET failure_reason='supplier_funding_unavailable' WHERE id='staff-funding'");
+   await make('staff-unpaid','failed',false);
+   await make('staff-synthetic','failed',true);
+   await pool!.query("INSERT INTO order_test_fixtures(order_id,provenance) VALUES('staff-synthetic','synthetic_no_gateway')");
+   const before=(await pool!.query("SELECT id,status,paid_at,payment_status FROM orders WHERE id LIKE 'staff-%' ORDER BY id")).rows;
+   assert.equal((await Promise.all([collectStaffOperationalAlerts(),collectStaffOperationalAlerts()])).reduce((a,b)=>a+b,0),1);
+   const queued=await staffOperationalRead('admin',tokens.admin);
+   assert.equal(queued.unacknowledged,1);
+   assert.deepEqual(queued.alerts.map(a=>a.label),['paid_funding_hold']);
+   assert.equal(queued.alerts[0].reference,'staff-funding');
+   assert.ok(!(await service.inbox('admin')).some(i=>i.id===queued.alerts[0].id));
+   await assert.rejects(()=>service.inbox('admin',0,queued.alerts[0].id),/not found/);
+   await assert.rejects(()=>acknowledgeStaffOperationalAlert('buyer1',queued.alerts[0].id),/unavailable/);
+   await testStaffOperationalAlert('admin',tokens.admin,staff);
+   await assert.rejects(()=>testStaffOperationalAlert('admin',tokens.admin,staff),/already queued/);
+   const staffSends:unknown[]=[];
+   const capture=async(_subscription:unknown,payload:string)=>{
+    const msg=JSON.parse(payload);if(msg.kind==='staff')staffSends.push(msg);
+   };
+   await service.setSettings('admin',{paused:true,confirmed:true,reason:'Pause synthetic staff fixture'});
+   await processNotificationBatch(capture,25);assert.equal(staffSends.length,0);
+   await service.setSettings('admin',{paused:false,confirmed:true,reason:'Resume synthetic staff fixture'});
+   await Promise.all([processNotificationBatch(capture,25),processNotificationBatch(capture,25)]);
+   assert.equal(staffSends.length,2);
+   for(const msg of staffSends)assert.deepEqual(Object.keys(msg as object).sort(),['kind','notificationId','version']);
+   await acknowledgeStaffOperationalAlert('admin',queued.alerts[0].id);
+   assert.equal((await staffOperationalRead('admin',tokens.admin)).unacknowledged,0);
+   await make('staff-assisted','failed',false);
+   await make('staff-unverified-assisted','failed',false);
+   await pool!.query("UPDATE orders SET payment_status='recorded',payment_provider='admin_external' WHERE id IN ('staff-assisted','staff-unverified-assisted')");
+   await pool!.query("INSERT INTO admin_assisted_quotes(id,actor_id,snapshot,expires_at) VALUES('staff-quote','admin','{}',now())");
+   await pool!.query(`INSERT INTO admin_assisted_orders(order_id,quote_id,actor_id,source,request_id,input_hash,snapshot)
+    VALUES('staff-assisted','staff-quote','admin','admin_external','staff-auth','fixture','{"externalReceivedMinor":500,"externalReference":"fixture"}')`);
+   assert.equal(await collectStaffOperationalAlerts(),1);
+   const assisted=(await staffOperationalRead('admin',tokens.admin)).alerts.find(a=>a.reference==='staff-assisted');
+   assert.equal(assisted?.payment_basis,'operator_recorded');
+   assert.equal((await staffOperationalRead('admin',tokens.admin)).alerts.some(a=>a.reference==='staff-unverified-assisted'),false);
+   await acknowledgeStaffOperationalAlert('admin',assisted!.id);
+   const incident=randomUUID();
+   await pool!.query(`INSERT INTO mysteryhub_operations.checkout_incidents
+    (id,service,stage,category,first_failure_at,last_failure_at,affected_attempts,blocked_attempts)
+    VALUES($1,'data','wallet','wallet_low',now(),now(),3,3)`,[incident]);
+   assert.equal(await collectStaffOperationalAlerts(),1);
+   assert.equal(await collectStaffOperationalAlerts(),0);
+   await pool!.query('UPDATE mysteryhub_operations.checkout_incidents SET recovered_at=now() WHERE id=$1',[incident]);
+   assert.equal(await collectStaffOperationalAlerts(),1);
+   assert.equal(await collectStaffOperationalAlerts(),0);
+   const overview=await staffOperationalRead('admin',tokens.admin);
+   assert.equal(overview.alerts.find(alert=>alert.label==='supplier_capacity')?.resolved,true);
+   assert.ok(overview.alerts.some(alert=>alert.label==='supplier_recovered'));
+   await processNotificationBatch(capture,25);
+   assert.equal(staffSends.length,4);
+   assert.deepEqual((await pool!.query("SELECT id,status,paid_at,payment_status FROM orders WHERE id LIKE 'staff-%' AND id NOT IN ('staff-assisted','staff-unverified-assisted') ORDER BY id")).rows,before);
+   await make('staff-revoked','failed',true);
+   assert.equal(await collectStaffOperationalAlerts(),1);
+   await pool!.query("UPDATE users SET role='customer' WHERE id='admin'");
+   try{await processNotificationBatch(capture,25);assert.equal(staffSends.length,4);}
+   finally{await pool!.query("UPDATE users SET role='admin' WHERE id='admin'");}
+  }finally{
+   if(originalCutoff===undefined)delete process.env.STAFF_OPERATIONAL_PUSH_START_AT;else process.env.STAFF_OPERATIONAL_PUSH_START_AT=originalCutoff;
+   if(originalFlag===undefined)delete process.env.STAFF_OPERATIONAL_PUSH_ENABLED;else process.env.STAFF_OPERATIONAL_PUSH_ENABLED=originalFlag;
+  }
  });
  }finally{await pool?.end();await control.query(`DROP DATABASE ${name} WITH (FORCE)`);await control.end();for(const key of ['DATABASE_URL','DATABASE_SSL','MYSTERY_TEST_DATABASE_OPT_IN','WEB_PUSH_ENABLED','WEB_PUSH_VAPID_PUBLIC_KEY','WEB_PUSH_VAPID_PRIVATE_KEY','WEB_PUSH_VAPID_SUBJECT','WEB_PUSH_STORAGE_KEY']){if(original[key]===undefined)delete process.env[key];else process.env[key]=original[key];}}
 });

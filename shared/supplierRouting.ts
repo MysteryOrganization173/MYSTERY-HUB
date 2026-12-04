@@ -9,7 +9,7 @@ export interface SupplierFundingOverview {
   state: 'disabled' | 'unavailable' | 'awaiting_observation' | 'awaiting_qualification' | 'enforcing';
   wallets: { provider: string; observedAt: string | null; observedMinor: string | null; reserveMinor: string;
     openingExposureMinor: string | null; committedMinor: string; availableMinor: string | null;
-    openCount: string; deductionUnconfirmedCount: string }[];
+    openCount: string; deductionUnconfirmedCount: string; oldestOpenAt?: string|null; agedOpenCount?:string; observationFresh?:boolean }[];
 }
 export interface SupplierRoutingOverview {
   mode: 'read_only';

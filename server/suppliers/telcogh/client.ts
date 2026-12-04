@@ -8,9 +8,9 @@ const row = (value: unknown): ObjectRow => typeof value === 'object' && value !=
 export type TelcoghFailure = 'not_configured' | 'low_float_paused' | 'insufficient_funds' | 'account_restricted' |
   'permission' | 'rate_limited' | 'unavailable' | 'unknown_response' | 'unqualified_product' | 'uncertain_submission';
 export class TelcoghError extends Error {
-  constructor(readonly reason: TelcoghFailure) { super(reason); }
+  constructor(readonly reason: TelcoghFailure,readonly schemaIssue?:string) { super(reason); }
 }
-function invalid(): never { throw new TelcoghError('unknown_response'); }
+function invalid(schemaIssue?:string): never { throw new TelcoghError('unknown_response',schemaIssue); }
 function minor(value: unknown) {
   if (typeof value !== 'number' && typeof value !== 'string') return invalid();
   if (/^0(?:\.0{1,2})?$/.test(String(value))) return 0;
@@ -19,7 +19,7 @@ function minor(value: unknown) {
 const maxBytes = 128 * 1024;
 async function readJson(response: Response): Promise<ObjectRow> {
   const reader = response.body?.getReader();
-  if (!reader) return invalid();
+  if (!reader) return invalid('body_missing');
   let size = 0;
   const chunks: Uint8Array[] = [];
   try {
@@ -27,10 +27,10 @@ async function readJson(response: Response): Promise<ObjectRow> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > maxBytes) { await reader.cancel(); return invalid(); }
+      if (size > maxBytes) { await reader.cancel(); return invalid('body_too_large'); }
       chunks.push(value);
     }
-    try { return row(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { return invalid(); }
+    try { return row(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { return invalid('body_not_json'); }
   } finally { reader.releaseLock(); }
 }
 
@@ -77,9 +77,31 @@ export function telcoghStatus(status: unknown, contract = noTerminals, completed
   return matches[0];
 }
 
+const rootFields=['status','code','data','count','balance','currency','available','enabled','services','products','message'];
+const knownDataFields=['currency','wallet_balance','balance','available_balance','product_id','network','package_size','name','validity','price','available','enabled','services','products'];
+export interface TelcoghReadObservation {
+  endpoint:'balance'|'products';httpStatus:number;mediaType:'json'|'html'|'other'|'missing';
+  authorization:'denied'|'doubtful'|'envelope_accepted';rootFields?:string[];dataFields?:string[];
+  envelope?:'array'|'object'|'missing'|'scalar';rowCount?:number;declaredCount?:number;
+  networkCounts?:Record<string,number>;availabilitySignals?:{enabled:number;disabled:number;omitted:number};
+}
+function catalogShape(data:unknown[]) {
+  const networkCounts:Record<string,number>={mtn:0,telecel:0,airteltigo:0,other:0};
+  const availabilitySignals={enabled:0,disabled:0,omitted:0};
+  for(const item of data.slice(0,500)){
+    const product=row(item),network=networkOf(product.network);
+    networkCounts[['mtn','telecel','airteltigo'].includes(network)?network:'other']++;
+    if(product.available===false||product.enabled===false)availabilitySignals.disabled++;
+    else if(product.available===true||product.enabled===true)availabilitySignals.enabled++;
+    else availabilitySignals.omitted++;
+  }
+  return {networkCounts,availabilitySignals};
+}
+
 export class TelcoghClient {
   constructor(private readonly key: string, private readonly request = fetch,
-    private readonly auth: 'bearer' | 'x-api-key' = 'bearer') {}
+    private readonly auth: 'bearer' | 'x-api-key' = 'bearer',
+    private readonly observeRead?: (data:TelcoghReadObservation)=>void) {}
 
   private async call(path: string, payload?: Record<string, unknown>) {
     if (!this.key || /\s/.test(this.key)) throw new TelcoghError('not_configured');
@@ -92,17 +114,42 @@ export class TelcoghClient {
         method: payload ? 'POST' : 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
         headers, ...(payload ? {body: JSON.stringify(payload)} : {}),
       });
+      const media=response.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase();
+      const observation:TelcoghReadObservation|null=!payload&&(path==='products'||path==='balance')&&this.observeRead?{
+        endpoint:path,httpStatus:response.status,mediaType:!media?'missing':media==='application/json'||media.endsWith('+json')?'json':media==='text/html'?'html':'other',
+        authorization:[401,403].includes(response.status)?'denied':'doubtful',
+      }:null;
+      const report=(body?:ObjectRow)=>{
+        if(!observation||!this.observeRead)return;
+        if(body){
+          const data=body.data;
+          observation.authorization=response.ok&&body.status==='success'&&!body.code?'envelope_accepted':observation.authorization;
+          observation.rootFields=rootFields.filter(field=>Object.hasOwn(body,field));
+          observation.envelope=Array.isArray(data)?'array':data==null?'missing':typeof data==='object'?'object':'scalar';
+          const sample=Array.isArray(data)?data.slice(0,20).map(row):[row(data)];
+          observation.dataFields=knownDataFields.filter(field=>sample.some(item=>Object.hasOwn(item,field)));
+          if(Array.isArray(data))Object.assign(observation,{rowCount:data.length,...(path==='products'?catalogShape(data):{})});
+          if(Number.isSafeInteger(body.count)&&Number(body.count)>=0)observation.declaredCount=Number(body.count);
+        }
+        this.observeRead(observation);
+      };
       if (response.status === 429 || response.status >= 500) {
         await response.body?.cancel();
+        report();
         throw new TelcoghError(response.status === 429 ? 'rate_limited' : 'unavailable');
       }
-      const body = await readJson(response);
+      const body = await readJson(response).catch(error=>{
+        report();
+        if([401,403].includes(response.status))throw new TelcoghError('permission');
+        throw error;
+      });
+      report(body);
       if (response.ok && body.status === 'success' && !body.code) return body;
       if (['LOW_FLOAT_PAUSED','API_KEY_REVOKED_LOW_BALANCE'].includes(String(body.code))) throw new TelcoghError('low_float_paused');
       if (body.code === 'ZERO_BALANCE_ORDER_STRIKE') throw new TelcoghError('account_restricted');
       if (body.code === 'INSUFFICIENT_FUNDS') throw new TelcoghError('insufficient_funds');
       if ([401,403].includes(response.status)) throw new TelcoghError('permission');
-      return invalid();
+      return invalid('unexpected_response_envelope');
     } catch (err) {
       // This provider documents no merchant idempotency key. Any failed POST remains uncertain.
       if (payload) throw new TelcoghError('uncertain_submission');
@@ -115,32 +162,36 @@ export class TelcoghClient {
     const data = row(body.data);
     const samples: number[] = [];
     if ('balance' in body || 'currency' in body) {
-      if (body.currency !== 'GHS') return invalid();
-      samples.push(minor(body.balance));
+      if (body.currency !== 'GHS') return invalid('balance_currency_missing_or_unsupported');
+      try { samples.push(minor(body.balance)); } catch { return invalid('root_balance_invalid'); }
     }
     if ('data' in body) {
-      if (data.currency !== 'GHS') return invalid();
-      samples.push(minor(data.wallet_balance));
+      if (data.currency !== 'GHS') return invalid('balance_currency_missing_or_unsupported');
+      try { samples.push(minor(data.wallet_balance)); } catch { return invalid('wallet_balance_invalid'); }
     }
-    if (!samples.length || samples.some(n => n !== samples[0])) return invalid();
+    if (!samples.length || samples.some(n => n !== samples[0])) return invalid('balance_missing_or_inconsistent');
     return {currency: 'GHS' as const, balancePesewas: samples[0]};
   }
 
   async products(): Promise<TelcoghProduct[]> {
     const body = await this.call('products');
-    if (!Array.isArray(body.data) || body.data.length > 500 || body.count !== body.data.length) return invalid();
+    if (!Array.isArray(body.data)) return invalid('catalogue_data_not_array');
+    if (body.data.length > 500 || body.count !== body.data.length) return invalid('catalogue_count_mismatch');
     const seen = new Set<number>();
     return body.data.flatMap(raw => {
       const p = row(raw);
-      if (!Number.isSafeInteger(p.product_id) || Number(p.product_id) < 1 || seen.has(Number(p.product_id))) return invalid();
+      if (!Number.isSafeInteger(p.product_id) || Number(p.product_id) < 1 || seen.has(Number(p.product_id))) return invalid('catalogue_selector_missing_or_duplicate');
       seen.add(Number(p.product_id));
       const network = networkOf(p.network);
       if (network !== 'mtn' && network !== 'telecel') return [];
       const size = sizeOf(p.package_size);
       if (p.available === false || p.enabled === false) return [];
-      if (!/^[1-9]\d{0,3}(?:\.\d{1,2})?(?:GB|MB)$/.test(size) || !publicLabel(p.name, 100) || !publicLabel(p.validity, 60) || typeof p.price !== 'string') return invalid();
-      const costMinor = minor(p.price);
-      if (!costMinor) return invalid();
+      if (!/^[1-9]\d{0,3}(?:\.\d{1,2})?(?:GB|MB)$/.test(size)) return invalid('catalogue_size_missing_or_invalid');
+      if (!publicLabel(p.name, 100) || !publicLabel(p.validity, 60)) return invalid('catalogue_name_or_validity_invalid');
+      if (typeof p.price !== 'string') return invalid('catalogue_price_not_string');
+      let costMinor:number;
+      try { costMinor=minor(p.price); } catch { return invalid('catalogue_cost_invalid'); }
+      if (!costMinor) return invalid('catalogue_cost_invalid');
       return [{productId: Number(p.product_id), network, size, name: p.name, validity: p.validity, costMinor}];
     });
   }

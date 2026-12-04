@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {TelcoghClient,TelcoghError,matchTelcoghProduct,qualifiedTelcoghMappings,telcoghStatus,type TelcoghMapping} from '../telcogh/client.js';
+import {TelcoghClient,TelcoghError,matchTelcoghProduct,qualifiedTelcoghMappings,telcoghStatus,type TelcoghMapping,type TelcoghReadObservation} from '../telcogh/client.js';
 import {defaultDirectRoutePolicy} from '../../../shared/directRoutePolicy.js';
 import {rankDirectOffers,type RouteAssessment} from '../directRouteSelection.js';
 import {coversMtnRestoration} from '../../services/mtnRestoration.js';
@@ -30,6 +30,30 @@ test('documented bearer is confined to the supplier GET without redirection; bot
   for (const body of [{currency:'USD',balance:5},{currency:'GHS',balance:3.901},{currency:'GHS',balance:5,data:{currency:'GHS',wallet_balance:0}}])
     await assert.rejects(read({status:'success',...body}).balance(),fails('unknown_response'));
   assert.deepEqual(qualifiedTelcoghMappings,[]);
+});
+test('read-only diagnosis separates a successful envelope from a schema mismatch and never prints private fields',async()=>{
+ const observations:TelcoghReadObservation[]=[];
+ const diagnostic=new TelcoghClient('fixture-key',async(input,init)=>{
+   assert.equal(init?.method,'GET');
+   assert.equal(String(input),'https://telcogh.com/api/v1/products');
+   return Response.json({status:'success',count:2,data:[{
+     product_id:18,package_size:'5',network:'Telecel',name:'Fixture Product',validity:'30 days',
+     price:'20.00',available:true,private_value:'fixture-private-response',mobile:'0240000000',
+   },{
+     product_id:19,package_size:'1GB',network:'AirtelTigo',name:'Fixture Unsupported Network',validity:'30 days',price:'4.00',
+   }]});
+ },'bearer',event=>observations.push(event));
+ await assert.rejects(diagnostic.products(),error=>error instanceof TelcoghError&&error.schemaIssue==='catalogue_size_missing_or_invalid');
+ assert.deepEqual(observations,[{endpoint:'products',httpStatus:200,mediaType:'json',authorization:'envelope_accepted',
+  rootFields:['status','data','count'],envelope:'array',
+  dataFields:['product_id','network','package_size','name','validity','price','available'],rowCount:2,
+  networkCounts:{mtn:0,telecel:1,airteltigo:1,other:0},availabilitySignals:{enabled:1,disabled:0,omitted:1},
+  declaredCount:2}]);
+ assert.doesNotMatch(JSON.stringify(observations),/fixture-key|private_value|fixture-private-response|0240000000/);
+ const denied=new TelcoghClient('fixture',async()=>new Response('<html>private session details</html>',{status:401,headers:{'Content-Type':'text/html'}}),
+   'x-api-key',event=>observations.push(event));
+ await assert.rejects(denied.balance(),fails('permission'));
+ assert.deepEqual(observations.at(-1),{endpoint:'balance',httpStatus:401,mediaType:'html',authorization:'denied'});
 });
 test('product identity, family, validity and cost are exact; ambiguous, missing or disabled rows cannot be mapped',async()=>{
   const products = await read(envelope).products();assert.deepEqual(products,[product]);

@@ -13,6 +13,14 @@ self.addEventListener('push',event=>{
  // Announcements (opted-in news and offers) show their own approved, non-personal text and open the app.
  // Account updates ignore any supplied text: details appear only through the app's signed-in inbox lookup.
  const announcement=data.kind==='announcement'&&plain(data.title,80)&&plain(data.body,240);
+ const staff=data.kind==='staff';
+ if(staff){
+  event.waitUntil(self.registration.showNotification('Mystery Hub Admin',{
+   body:'An operational alert is available. Sign in to review it.',tag:'mh-'+data.notificationId,icon:ICON,
+   data:{notificationId:data.notificationId,kind:'staff'}
+  }));
+  return;
+ }
  event.waitUntil(self.registration.showNotification(announcement?data.title:'Mystery Hub',{
   body:announcement?data.body:'An account update is available. Sign in to view it.',tag:'mh-'+data.notificationId,icon:ICON,
   data:{notificationId:data.notificationId,kind:announcement?'announcement':'account',url:announcement?page(data.url):null,
@@ -22,8 +30,9 @@ self.addEventListener('push',event=>{
 });
 self.addEventListener('notificationclick',event=>{
  event.notification.close();const id=event.notification.data?.notificationId;if(typeof id!=='string'||!ID.test(id))return;
- const target=event.notification.data?.kind==='announcement'?new URL(page(event.notification.data?.url),self.location.origin):new URL('/orders',self.location.origin);
- if(event.notification.data?.kind!=='announcement'){target.searchParams.set('notification',id);if(event.notification.data?.open)target.searchParams.set('open',event.notification.data.open);}
+ const kind=event.notification.data?.kind;
+ const target=kind==='staff'?new URL('/admin#notifications/staff',self.location.origin):kind==='announcement'?new URL(page(event.notification.data?.url),self.location.origin):new URL('/orders',self.location.origin);
+ if(kind!=='announcement'&&kind!=='staff'){target.searchParams.set('notification',id);if(event.notification.data?.open)target.searchParams.set('open',event.notification.data.open);}
  event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async clients=>{
   const existing=clients.find(c=>new URL(c.url).origin===target.origin&&!new URL(c.url).pathname.startsWith('/sites/'));
   if(existing){await existing.navigate(target.href);return existing.focus();}return self.clients.openWindow(target.href);

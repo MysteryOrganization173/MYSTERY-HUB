@@ -1,4 +1,5 @@
 import {CheckoutAssistance} from './CheckoutAssistance';
+import {hasConfirmedAlternativeBundle} from '../../hooks/useDirectCatalog';
 import {useOperatingMode} from '../../context/OperatingMode';
 import {paymentPausedMessage} from '../../../shared/operatingMode';
 import { checkoutFailurePresentation, readCheckoutFailure } from '../../../shared/checkoutFailure';
@@ -538,7 +539,7 @@ export const CheckoutModal: React.FC = () => {
       if(['SERVICE_TEMPORARILY_UNAVAILABLE','PACKAGE_UNAVAILABLE'].includes(details?.code??(error as any)?.code))void refreshServiceStatus(true);
       if(isRegularData&&details?.paymentState==='not_started'&&!knownReference.current&&!recoveryLocked.current){
         const view=checkoutFailurePresentation(details.code);
-        setPreflightIssue({code:details.code,title:view.title,message:view.message,supportingNote:'This recipient check was rejected. If you have an earlier Wallet attempt, check My Orders before starting another purchase.'});return;
+        setPreflightIssue({code:details.code,title:view.title,message:view.message,supportingNote:'Check My Orders and your Wallet balance before you try again. An earlier request for this purchase may still appear there.'});return;
       }
       setServerError(isConnectivityError(error as Error)?'We couldn’t reach Mystery Hub to confirm this Wallet payment. Check Track Order before trying again; repeating with the same details reuses this request.':(error as Error).message);}finally{if(generation===attemptGeneration.current){submissionPending.current=false;setWalletBusy(false);}}
   };
@@ -807,6 +808,9 @@ export const CheckoutModal: React.FC = () => {
                   </button>
                 )}
 
+                {isRegularData&&!paymentsPaused&&['SUPPLIER_WALLET_LOW','PACKAGE_UNAVAILABLE'].includes(preflightIssue.code)&&
+                  hasConfirmedAlternativeBundle(checkoutBundle.id)&&<button type="button" className="mh-button-secondary"
+                    onClick={()=>{closeCheckout();openDataPage('data','all');}}>Explore other bundles</button>}
                 {preflightIssue.code==='CHECKOUT_REVIEW_REQUIRED'&&<button type="button" onClick={()=>{setPreflightIssue(null);setQuoteRefresh(x=>x+1);}} className="mh-button-secondary">Refresh price</button>}
                 {preflightIssue.code !== 'BENEFICIARY_NOT_ELIGIBLE' && (
                   <button
@@ -819,15 +823,14 @@ export const CheckoutModal: React.FC = () => {
                 )}
               </div>
               <div className="flex items-center justify-between gap-2 border-t border-slate-800 pt-2">
-                <a
-                  href={`${BUSINESS_CONFIG.contact.supportWhatsAppUrl}?text=${encodeURIComponent('Hello Mystery Hub Support, I need help with recipient eligibility for a data bundle.')}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-h-11 text-xs text-slate-400 hover:text-slate-200 transition-colors inline-flex items-center gap-1.5"
-                >
-                  <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Contact Support</span>
-                </a>
+                {isRegularData?<CheckoutAssistance compact actionLabel="Contact Mystery Hub"
+                  productId={checkoutBundle.id} network={currentNetwork.name} bundle={checkoutBundle.dataAmount} recipient={phone.trim()}
+                  displayedMinor={commercial?.regularMinor??Math.round(checkoutBundle.priceGhc*100)} displayedPromotion={commercial?.campaign?.label}
+                  attemptKey={directRequest.current} orderReference={attemptRef??knownReference.current}
+                  token={sessionToken} accountId={user?.id}
+                  reason={preflightIssue.code==='BENEFICIARY_NOT_ELIGIBLE'?'verification_required':
+                    preflightIssue.code==='BENEFICIARY_CHECK_UNAVAILABLE'?'verification_unavailable':'checkout_failed'} />
+                  :<a href={BUSINESS_CONFIG.contact.supportWhatsAppUrl} className="min-h-11 content-center text-emerald-300 underline">Contact Mystery Hub</a>}
                 {preflightIssue.code!=='BENEFICIARY_NOT_ELIGIBLE'&&<button
                   type="button"
                   onClick={() => setPreflightIssue(null)}
@@ -978,15 +981,14 @@ export const CheckoutModal: React.FC = () => {
             <p className="text-xs text-slate-400 leading-relaxed">Delivered orders sent to the wrong number may not be reversible. Keep your reference to Track Order.</p>
           </section>
           </>}
-          {isRegularData && <CheckoutAssistance productId={checkoutBundle.id} network={currentNetwork.name}
+          {isRegularData && !preflightIssue && <CheckoutAssistance productId={checkoutBundle.id} network={currentNetwork.name}
             bundle={checkoutBundle.dataAmount} recipient={phone.trim()}
             displayedMinor={commercial?.regularMinor??Math.round(checkoutBundle.priceGhc*100)}
             displayedPromotion={commercial?.campaign?.label}
             attemptKey={directRequest.current} orderReference={attemptRef??knownReference.current}
             token={sessionToken} accountId={user?.id}
             reason={awaitingPayment||recoveryOnly||attemptRef||activeMtnConflict?'payment_status':paymentsPaused?'payment_unavailable':
-              preflightIssue?.code==='BENEFICIARY_NOT_ELIGIBLE'?'verification_required':
-              preflightIssue?.code==='BENEFICIARY_CHECK_UNAVAILABLE'?'verification_unavailable':serverError||preflightIssue?'checkout_failed':'requested'} />}
+              serverError?'checkout_failed':'requested'} />}
         </form>
 
         {/* 6. Proceed to Secure Payment CTA, pinned above the keyboard */}

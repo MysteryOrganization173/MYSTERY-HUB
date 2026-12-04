@@ -14,6 +14,8 @@ test('WhatsApp fallback labels displayed price, distinguishes denial, uncertaint
  const base={productId:'mtn-5gb',network:'MTN',bundle:'5GB',recipient:'024 123 4567',displayedMinor:2199,reason:'verification_required' as const};
  const text=assistanceMessage(base);
  assert.match(text,/Recipient: 0241234567/);
+ assert.match(assistanceMessage({...base,compact:true}),/Recipient: ending in 4567/);
+ assert.doesNotMatch(assistanceMessage({...base,compact:true}),/0241234567/);
  assert.match(text,/GH₵21.99 \(last displayed; please confirm\)/);
  assert.match(text,/may need additional verification/);
  assert.doesNotMatch(text,/queue|Request reference/);
@@ -22,6 +24,7 @@ test('WhatsApp fallback labels displayed price, distinguishes denial, uncertaint
    {reference:'MH-HELP-FIXTURE000000000',orderReference:'MH-FIXTURE',minor:2199,current:true,promotion:'December Special'});
  assert.match(uncertain,/check my existing payment/);
  assert.match(uncertain,/Existing order reference: MH-FIXTURE/);
+ assert.doesNotMatch(uncertain,/0241234567/);
  assert.doesNotMatch(uncertain,/before I pay/);
  const unassociated=assistanceMessage({...base,reason:'payment_status',orderReference:'MH-UNASSOCIATED'},
    {reference:'MH-HELP-FIXTURE000000000',orderReference:null,minor:2199,current:true,promotion:null});
