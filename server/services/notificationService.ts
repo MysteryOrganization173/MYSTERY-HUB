@@ -1,3 +1,4 @@
+import {RECIPIENT_READY_TEMPLATE} from '../../shared/recipientWatch.js';
 import {randomBytes,randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {getPool} from '../db/connection.js';
@@ -182,7 +183,7 @@ export class NotificationService {
  static async inbox(userId:string,offset=0,id?:string,open?:unknown){if(id)requireUuid(id);
   // 3.4.1: an order update names the account's own order by its public reference (the join is limited to this
   // account's orders), so the Notification Center can open it; the category is the kind of message, never a read state.
-  const rows=(await db().query(`SELECT e.id,e.created_at,e.order_id,e.label,e.template_snapshot,e.destination,o.public_reference AS order_reference FROM ${NOTIFICATIONS}.events e LEFT JOIN orders o ON o.id=e.order_id AND o.user_id=$1 WHERE e.user_id=$1 AND e.template_id<>'staff-operational-v1' AND ($2::uuid IS NULL OR e.id=$2) ORDER BY e.created_at DESC,e.id DESC LIMIT 25 OFFSET $3`,[userId,id||null,offset])).rows;
+  const rows=(await db().query(`SELECT e.id,e.created_at,e.order_id,e.label,e.template_id,e.template_snapshot,e.destination,o.public_reference AS order_reference FROM ${NOTIFICATIONS}.events e LEFT JOIN orders o ON o.id=e.order_id AND o.user_id=$1 WHERE e.user_id=$1 AND e.template_id<>'staff-operational-v1' AND ($2::uuid IS NULL OR e.id=$2) ORDER BY e.created_at DESC,e.id DESC LIMIT 25 OFFSET $3`,[userId,id||null,offset])).rows;
   if(id&&!rows.length)throw new FinanceError('Notification not found.',404);
   // Opening the operator's own test from its notification is the evidence that the whole path works on a device. It
   // counts only with the open token that travelled inside that encrypted push, so a link or an id alone proves nothing.
@@ -191,12 +192,12 @@ export class NotificationService {
   return rows.map(r=>({id:r.id,createdAt:r.created_at,...renderTemplate(r.template_snapshot,r.label),destination:r.order_id?'/orders' as const:'/app' as const,
    category:r.order_id?'orders' as const:r.template_snapshot?.category==='marketing'?'announcements' as const:'account' as const,
    ...(r.order_id&&r.order_reference?{orderReference:String(r.order_reference)}:{}),
-   ...(r.template_snapshot?.category==='marketing'?{opens:announcementPage(r.destination)}:{})}));
+   ...(r.template_snapshot?.category==='marketing'||r.template_id===RECIPIENT_READY_TEMPLATE?{opens:announcementPage(r.destination)}:{})}));
  }
  /** The operator's test wording is internal (used only by "Send a test"), so it is not listed among templates. */
- static async templates(){return (await db().query(`SELECT * FROM ${NOTIFICATIONS}.templates WHERE id NOT IN ('operator_test','staff-operational-v1') ORDER BY locked DESC,id`)).rows;}
+ static async templates(){return (await db().query(`SELECT * FROM ${NOTIFICATIONS}.templates WHERE id NOT IN ('operator_test','staff-operational-v1','recipient-ready-v1') ORDER BY locked DESC,id`)).rows;}
  static async saveTemplate(actor:string,id:string|undefined,input:any){exact(input,['id','title','body','category','enabled','expectedVersion']);const target=id||input.id;
-  if(typeof target!=='string'||!/^[a-z][a-z0-9_-]{2,63}$/.test(target)||target==='staff-operational-v1'||id&&input.id!==undefined&&input.id!==id)throw new FinanceError('Invalid template ID.');
+  if(typeof target!=='string'||!/^[a-z][a-z0-9_-]{2,63}$/.test(target)||target===RECIPIENT_READY_TEMPLATE||target==='staff-operational-v1'||id&&input.id!==undefined&&input.id!==id)throw new FinanceError('Invalid template ID.');
   return notificationTransaction(async c=>{const existing=(await c.query(`SELECT * FROM ${NOTIFICATIONS}.templates WHERE id=$1 FOR UPDATE`,[target])).rows[0];
    if(id&&!existing)throw new FinanceError('Template not found.',404);if(!id&&existing)throw new FinanceError('Template already exists.',409);
    if(existing&&input.expectedVersion!==existing.version)throw new FinanceError('Template changed. Reload before saving.',409);

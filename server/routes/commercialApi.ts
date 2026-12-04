@@ -1,3 +1,4 @@
+import {proposedDirectExpansionPrices} from '../data/directSupplierCatalog.js';
 import {directRoutePolicy,saveDirectRoutePolicy} from '../services/directRoutePolicy.js';
 import { SupplierFundingStore } from '../db/supplierFundingStore.js';
 import {FulfilmentService} from '../services/fulfilmentService.js';
@@ -24,7 +25,7 @@ commercialRouter.get('/quote/:productId',optionalAuth,handle(async req=>{
 }));
 export const adminCommercialRouter=Router();
 adminCommercialRouter.use(requireAdmin);
-adminCommercialRouter.get('/supplier-routing',handle(async()=>({ ...FulfilmentService.routingOverview(), policy:await directRoutePolicy(), funding: await SupplierFundingStore.snapshot() })));
+adminCommercialRouter.get('/supplier-routing',handle(async()=>({ ...FulfilmentService.routingOverview(), policy:await directRoutePolicy(), funding: await SupplierFundingStore.snapshot(), proposedExpansions:proposedDirectExpansionPrices })));
 adminCommercialRouter.get('/supplier-routing/economics/:productId',createRateLimiter({windowMs:60_000,max:6}),
   handle(req=>CommercialService.routeEconomics(req.params.productId)));
 adminCommercialRouter.post('/supplier-routing/policy',createRateLimiter({windowMs:60_000,max:8}),

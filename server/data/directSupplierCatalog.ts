@@ -2,6 +2,11 @@ import {AUTHORITATIVE_PRODUCTS, getAuthoritativeProduct, type AuthoritativeProdu
 import {qualifiedTelcoghMappings} from '../suppliers/telcogh/client.js';
 import type {SupplierId} from '../../shared/supplierRouting.js';
 
+export const proposedDirectExpansionPrices = Object.freeze([
+  {id:'mtn-50gb',regularMinor:21999,decemberMinor:21599},
+  {id:'mtn-100gb',regularMinor:43799,decemberMinor:42999},
+  {id:'telecel-5gb',regularMinor:2299,decemberMinor:2199},
+]);
 const candidates = [
   ...[7, 9, 12, 50, 100].map(gb => ({id:`mtn-${gb}gb`,network:'mtn' as const,dataAmount:`${gb}GB`})),
   {id:'telecel-5gb',network:'telecel' as const,dataAmount:'5GB'},

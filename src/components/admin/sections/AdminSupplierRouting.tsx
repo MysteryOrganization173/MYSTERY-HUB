@@ -43,6 +43,16 @@ export function AdminSupplierRouting({token}: {token: string}) {
           <p className="text-sm text-slate-400">Configured: {provider.configured ? 'Yes' : 'No'} · Qualified adapter: {provider.qualified ? 'Yes' : 'No'}</p>
           <p className="text-sm text-amber-200">{provider.restriction}</p>
         </section>)}</div>
+        {!!snapshot.proposedExpansions?.length&&<details className="rounded-xl border border-slate-800 p-3 text-sm">
+          <summary className="min-h-11 content-center font-semibold">Proposed Data additions</summary>
+          <p className="text-slate-400">These prices are proposals. Supplier qualification, funding and commercial approval are pending.</p>
+          <ul className="divide-y divide-slate-800">
+            {snapshot.proposedExpansions.map(product=><li key={product.id} className="flex flex-wrap justify-between gap-2 py-2">
+              <span className="font-medium">{product.id.toUpperCase()}</span>
+              <span>Regular {amount(String(product.regularMinor))} · December proposal {amount(String(product.decemberMinor))}</span>
+            </li>)}
+          </ul>
+        </details>}
         {snapshot.policy && <AdminDirectRoutePolicy key={snapshot.policy.revision} confirmed={snapshot.policy} token={token} refresh={()=>void refresh()}/>}
         {snapshot.funding && <section className="space-y-2 rounded-xl border border-slate-800 p-3 text-sm" aria-label="Supplier funding">
           <h3 className="font-semibold">Supplier funding</h3>

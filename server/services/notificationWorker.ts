@@ -7,6 +7,8 @@ import {pushConfiguration,decryptSubscription,validateSubscription,renderTemplat
 
 import {collectStaffOperationalAlerts,maySendStaffOperationalAlert,staffPushCutoff,STAFF_OPERATIONAL_TEMPLATE} from './staffOperationalAlerts.js';
 
+import {processRecipientWatches,recipientPushStillAllowed,WATCH_TEMPLATE,watchFlags} from './recipientWatch.js';
+
 type Sender=(subscription:ReturnType<typeof decryptSubscription>,payload:string)=>Promise<unknown>;
 async function send(subscription:ReturnType<typeof decryptSubscription>,payload:string){const c=pushConfiguration();return webPush.sendNotification(subscription,payload,{TTL:3600,urgency:'normal',timeout:8000,vapidDetails:{subject:c.subject,publicKey:c.publicKey!,privateKey:c.privateKey}});}
 export async function expandNotificationEvents(){
@@ -88,6 +90,7 @@ export async function processNotificationBatch(sender:Sender=send,max=10){
   let live=await current(job);
   const staff=live?.template_id===STAFF_OPERATIONAL_TEMPLATE;
   if(staff&&!await maySendStaffOperationalAlert(job,live))live=undefined;
+  if(live?.template_id===WATCH_TEMPLATE&&!await recipientPushStillAllowed(live.notification_id))live=undefined;
   // Not sendable only because sending was paused after this claim: it goes back in the queue, never dropped.
   if(!live&&!paused&&await pausedNow()){await requeue(job);break;}
   if(live){try{
@@ -131,8 +134,13 @@ export async function processNotificationBatch(sender:Sender=send,max=10){
 const workerHealth:{running:boolean;inFlight:boolean;lastCompletedAt:string|null;lastErrorAt:string|null;lastResult:'paused_or_disabled'|'processed'|null}={running:false,inFlight:false,lastCompletedAt:null,lastErrorAt:null,lastResult:null};
 /** Process-local observation only, not proof of provider acceptance or phone receipt. Admin route only. */
 export const notificationWorkerHealth=()=>({...workerHealth,scope:'process_since_start' as const});
-export function startNotificationWorker(){if(!pushConfiguration().enabled&&!staffPushCutoff())return ()=>{};let busy=false,nextStaffScan=0;workerHealth.running=true;
- const tick=async()=>{if(busy)return;busy=true;workerHealth.inFlight=true;try{
+export function startNotificationWorker(){if(!pushConfiguration().enabled&&!staffPushCutoff()&&!watchFlags().checks)return ()=>{};let busy=false,nextStaffScan=0,nextRecipientScan=0,checkingRecipients=false;workerHealth.running=true;
+ const tick=async()=>{
+  if(watchFlags().checks&&!checkingRecipients&&Date.now()>=nextRecipientScan){
+   nextRecipientScan=Date.now()+60_000;checkingRecipients=true;
+   void processRecipientWatches().catch(()=>console.warn('[Notifications] Recipient eligibility checks deferred.')).finally(()=>{checkingRecipients=false;});
+  }
+if(busy)return;busy=true;workerHealth.inFlight=true;try{
   const result=await processNotificationBatch();workerHealth.lastResult=result.disabled?'paused_or_disabled':'processed';workerHealth.lastCompletedAt=new Date().toISOString();
   if(Date.now()>=nextStaffScan){
    nextStaffScan=Date.now()+60_000;
