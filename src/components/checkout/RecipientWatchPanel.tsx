@@ -30,7 +30,7 @@ export function RecipientWatchPanel({token,productId,recipient,purchase,listedPr
  return <section aria-label="Recipient eligibility monitoring" className="space-y-3 rounded-2xl border border-emerald-900/70 bg-slate-950/80 p-4 text-sm text-slate-200">
   <h3 className="font-semibold text-white">{productId?'Notify me when ready':'Bundle eligibility monitoring'}</h3>
   {productId&&<><p>Check this number for the selected bundle for up to 72 hours. This is free. You can see updates and cancel from Data while signed in.</p>
-   <p>We check price, eligibility and availability again when you buy. Paid waiting is currently unavailable.</p>
+   <p>We check price, eligibility and availability again when you buy.</p>
    <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I agree to eligibility checks and updates for this bundle.</label>
    <button type="button" className="mh-button-secondary" disabled={busy||!confirmed} onClick={()=>void action('POST')}>{busy?'Saving…':'Start free monitoring'}</button></>}
   {!!records?.length&&<ul className="divide-y divide-slate-800">{records.map(entry=><li key={entry.id} className="space-y-1 py-2">
@@ -39,7 +39,7 @@ export function RecipientWatchPanel({token,productId,recipient,purchase,listedPr
      entry.outcome==='technical_failure'||entry.outcome==='supplier_unavailable'?'Supplier check temporarily unavailable':'Monitoring active':
      entry.state==='expired'?'Monitoring ended':'Cancelled'}</p>
    {entry.state==='active'&&entry.nextCheckAt&&<p className="text-slate-400">Next check {new Date(entry.nextCheckAt).toLocaleString('en-GH',{timeZone:'Africa/Accra'})}</p>}
-   {entry.state==='eligible'&&<p className="text-slate-400">{entry.pushDelivery==='accepted'?'Update accepted by the push service':entry.pushDelivery==='queued'?'Push update queued':entry.pushDelivery==='failed'?'Push update could not be delivered':'Review this update here'}</p>}
+   {entry.state==='eligible'&&<p className="text-slate-400">{entry.pushDelivery==='accepted'?'Update accepted by the push service':entry.pushDelivery==='queued'?'Push update queued':entry.notification==='failed'?'Notification unavailable. Review this update here.':entry.pushDelivery==='failed'?'Push update could not be delivered':'Review this update here'}</p>}
    <div className="flex flex-wrap gap-2">
     {entry.state==='eligible'&&purchase&&listedProducts?.includes(entry.productId)&&<button type="button" className="mh-button-secondary" onClick={()=>purchase(entry.productId)}>Review bundle</button>}
     {['active','eligible'].includes(entry.state)&&<button type="button" className="min-h-11 px-2 text-emerald-300" disabled={busy} onClick={()=>void action('DELETE',entry.id)}>Cancel monitoring</button>}

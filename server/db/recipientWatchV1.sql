@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS mysteryhub_operations.recipient_watches (
  last_success_at timestamptz,
  attempts smallint NOT NULL DEFAULT 0,
  notice_id uuid REFERENCES mysteryhub_notifications.events(id),
- notice_status text NOT NULL DEFAULT 'waiting' CHECK(notice_status IN ('waiting','in_app','queued','suppressed'))
+ notice_status text NOT NULL DEFAULT 'waiting' CHECK(notice_status IN ('waiting','in_app','queued','suppressed','failed'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS recipient_watch_active_owner_scope
  ON mysteryhub_operations.recipient_watches(owner_id,check_id) WHERE state='active';

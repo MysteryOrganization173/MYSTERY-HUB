@@ -774,6 +774,7 @@ export const CheckoutModal: React.FC = () => {
                     {preflightIssue.message}
                   </div>
 
+                  {isRegularData&&preflightIssue.code==='BENEFICIARY_NOT_ELIGIBLE'&&<p className="text-xs text-slate-400">Paid waiting is currently unavailable. Contact support if you need help with this recipient.</p>}
                   {instantAlternative && <p className="text-sm text-slate-300">Instant Bundles may use a different fulfillment process. Availability does not guarantee this recipient will qualify; their own checkout checks still apply.</p>}
                   {preflightIssue.supportingNote && (
                     <p className="text-[11px] text-slate-400 pt-1 leading-relaxed">

@@ -17,6 +17,6 @@ export interface RecipientWatchView {
  nextCheckAt: string|null;
  outcome: RecipientWatchOutcome|null;
  attempts: number;
- notification: 'waiting'|'in_app'|'queued'|'suppressed';
+ notification: 'waiting'|'in_app'|'queued'|'suppressed'|'failed';
  pushDelivery: 'queued'|'accepted'|'failed'|'suppressed'|null;
 }

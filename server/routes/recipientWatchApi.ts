@@ -20,8 +20,8 @@ const limit=createRateLimiter({windowMs:60000,max:20,key:req=>req.user!.id});
 export const recipientWatchRouter=Router();
 recipientWatchRouter.use(noStore,requireAuth,limit);
 recipientWatchRouter.get('/',handler(async req=>({available:await watchAvailable(),watches:await listRecipientWatches(req.user!.id,offset(req.query.offset))})));
-recipientWatchRouter.post('/',handler(req=>{exact(req.body,['productId','recipient','consentVersion']);return enrollRecipientWatch(req.user!.id,req.body);}));
-recipientWatchRouter.delete('/:id',handler(req=>cancelRecipientWatch(req.user!.id,req.params.id)));
+recipientWatchRouter.post('/',handler(req=>{exact(req.body,['productId','recipient','consentVersion']);return enrollRecipientWatch(req.user!.id,req.sessionToken!,req.body);}));
+recipientWatchRouter.delete('/:id',handler(req=>cancelRecipientWatch(req.user!.id,req.sessionToken!,req.params.id)));
 export const adminRecipientWatchRouter=Router();
 adminRecipientWatchRouter.use(noStore,requireAdmin,limit);
 adminRecipientWatchRouter.get('/',handler(req=>{
@@ -29,4 +29,4 @@ adminRecipientWatchRouter.get('/',handler(req=>{
  if(typeof state!=='string'||!(state==='all'||WATCH_STATES.some(s=>s===state)))throw new FinanceError('Invalid monitoring state.');
  return listRecipientWatchesAdmin(state,offset(req.query.offset));
 }));
-adminRecipientWatchRouter.delete('/:id',handler(req=>cancelRecipientWatch(req.user!.id,req.params.id,true)));
+adminRecipientWatchRouter.delete('/:id',handler(req=>cancelRecipientWatch(req.user!.id,req.sessionToken!,req.params.id,true)));

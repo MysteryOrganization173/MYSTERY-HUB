@@ -392,6 +392,22 @@ test('PostgreSQL transactional notification lifecycle and operational security',
    assert.deepEqual(adminView.watches.map((watch:any)=>watch.id),[interrupted.id]);
    assert.equal((await req('admin/recipient-watches/'+interrupted.id,tokens.admin,'DELETE')).status,200);
    assert.equal(await processRecipientWatches(async()=>{throw Error('should not check a cancelled watch');}),0);
+   const exhausted=await start(tokens.buyer1,{...selection,recipient:'0245555555'});
+   await db.query(`UPDATE ${ops}.recipient_check_jobs SET attempts=10,lease_id=gen_random_uuid(),lease_until=now()-interval '1 second'
+    WHERE id=(SELECT check_id FROM ${ops}.recipient_watches WHERE id=$1)`,[exhausted.id]);
+   await due();
+   assert.equal(await processRecipientWatches(async()=>{throw Error('final lease exhausted');}),0);
+   assert.equal((await db.query(`SELECT state FROM ${ops}.recipient_watches WHERE id=$1`,[exhausted.id])).rows[0].state,'expired');
+   const unavailableNotice=await start(tokens.buyer1,{...selection,recipient:'0245556666'});
+   await db.query(`CREATE FUNCTION ${n}.fixture_fail_ready_notice() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN IF NEW.template_id='recipient-ready-v1' THEN RAISE EXCEPTION 'Synthetic outbox failure'; END IF; RETURN NEW; END $$;
+    CREATE TRIGGER fixture_fail_ready_notice BEFORE INSERT ON ${n}.events FOR EACH ROW EXECUTE FUNCTION ${n}.fixture_fail_ready_notice();`);
+   try{
+    await due();assert.equal(await processRecipientWatches(async()=> 'eligible'),1);
+    const stored=(await db.query(`SELECT state,notice_status FROM ${ops}.recipient_watches WHERE id=$1`,[unavailableNotice.id])).rows[0];
+    assert.deepEqual(stored,{state:'eligible',notice_status:'failed'});
+    assert.equal(await processRecipientWatches(async()=>{throw Error('confirmed eligibility must not repeat');}),0);
+   }finally{await db.query(`DROP TRIGGER fixture_fail_ready_notice ON ${n}.events; DROP FUNCTION ${n}.fixture_fail_ready_notice()`);}
    assert.deepEqual(await counts(),before);
   }finally{
    http.closeAllConnections();await new Promise<void>(resolve=>http.close(()=>resolve()));

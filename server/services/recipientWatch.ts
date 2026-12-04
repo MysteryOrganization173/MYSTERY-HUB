@@ -3,6 +3,7 @@ import {getPool} from '../db/connection.js';
 import {FinanceError} from '../db/financeStore.js';
 import {AdminAuditStore} from '../db/adminAuditStore.js';
 import {getAuthoritativeProduct} from '../data/productCatalog.js';
+import {hashSessionToken} from '../utils/crypto.js';
 import {canonicalGhanaPhone} from '../utils/phone.js';
 import {SuccessBizHubProvider} from '../suppliers/successBizHub/provider.js';
 import {resolveSupplierPackage} from '../suppliers/successBizHub/catalogResolver.js';
@@ -63,7 +64,7 @@ export async function listRecipientWatchesAdmin(state:string,offset=0){
  ]);
  return {installed:true,watches:records.rows,counts:counts.rows,worker:worker.rows[0],policy:watchFlags()};
 }
-export async function enrollRecipientWatch(owner:string,input:{productId?:unknown;recipient?:unknown;consentVersion?:unknown}){
+export async function enrollRecipientWatch(owner:string,token:string,input:{productId?:unknown;recipient?:unknown;consentVersion?:unknown}){
  if(!await watchAvailable())throw new FinanceError('Free eligibility monitoring is unavailable right now.',503);
  const product=typeof input.productId==='string'&&getAuthoritativeProduct(input.productId);
  const recipient=typeof input.recipient==='string'&&input.recipient.length<=24&&canonicalGhanaPhone(input.recipient);
@@ -71,7 +72,9 @@ export async function enrollRecipientWatch(owner:string,input:{productId?:unknow
   throw new FinanceError('Choose a data bundle and a valid Ghana number, then confirm monitoring.');
  return notificationTransaction(async c=>{
   await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",['recipient-watch:'+owner]);
-  const account=await c.query("SELECT 1 FROM public.users WHERE id=$1 AND role='customer' AND status='active' AND NOT coalesce(must_change_password,false) FOR SHARE",[owner]);
+  const account=await c.query(`SELECT 1 FROM public.users u JOIN public.sessions s ON s.user_id=u.id
+    WHERE u.id=$1 AND s.token_hash=$2 AND s.expires_at>now() AND u.role='customer'
+      AND u.status='active' AND NOT coalesce(u.must_change_password,false) FOR SHARE OF u,s`,[owner,hashSessionToken(token)]);
   if(!account.rowCount)throw new FinanceError('A signed-in customer account is required.',403);
   const current=(await c.query(`SELECT w.id,w.state,w.expires_at FROM ${watches} w JOIN ${jobs} j ON j.id=w.check_id
     WHERE w.owner_id=$1 AND j.product_id=$2 AND j.recipient=$3 AND w.state='active' AND w.expires_at>=now()`,
@@ -94,9 +97,14 @@ export async function enrollRecipientWatch(owner:string,input:{productId?:unknow
     RETURNING id,state,expires_at`,[owner,job.id])).rows[0];
  });
 }
-export async function cancelRecipientWatch(actor:string,id:string,admin=false){
+export async function cancelRecipientWatch(actor:string,token:string,id:string,admin=false){
  if(!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)||!await watchStorageInstalled())throw new FinanceError('Monitoring entry not found.',404);
  return notificationTransaction(async c=>{
+  const session=await c.query(`SELECT 1 FROM public.users u JOIN public.sessions s ON s.user_id=u.id
+    WHERE u.id=$1 AND s.token_hash=$2 AND s.expires_at>now() AND u.role=$3
+      AND u.status='active' AND NOT coalesce(u.must_change_password,false) FOR SHARE OF u,s`,
+    [actor,hashSessionToken(token),admin?'admin':'customer']);
+  if(!session.rowCount)throw new FinanceError('Sign in again to manage monitoring.',403);
   const found=await c.query(`UPDATE ${watches} SET state='cancelled',ended_at=now()
     WHERE id=$1 AND ($2 OR owner_id=$3) AND state IN ('active','eligible') RETURNING id`,[id,admin,actor]);
   if(!found.rowCount)throw new FinanceError('Active monitoring entry not found.',404);
@@ -109,7 +117,7 @@ type CheckOutcome=RecipientWatchOutcome;
 export async function watchEligibility(job:{product_id:string;recipient:string}):Promise<CheckOutcome>{
  const product=getAuthoritativeProduct(job.product_id);
  if(!product||!product.isActive)return 'unsupported';
- if(!(await provider.checkServicesAvailable()).available)return 'supplier_unavailable';
+ if(!(await provider.checkServicesAvailable(true)).available)return 'supplier_unavailable';
  const {resolved}=resolveSupplierPackage(await provider.getRawCatalog(),product.network,product.dataAmount);
  if(!resolved||!resolved.offerId&&!resolved.offerSlug)return 'unsupported';
  const result=await provider.checkBeneficiaryEligibility(job.recipient,{offerId:resolved.offerId,offerSlug:resolved.offerSlug});
@@ -130,7 +138,9 @@ export async function processRecipientWatches(check=watchEligibility){
     WHERE NOT EXISTS(SELECT FROM ${watches} w WHERE w.check_id=j.id)
     AND j.next_at<now()-interval '1 day' ORDER BY j.next_at,j.id LIMIT 20 FOR UPDATE OF j SKIP LOCKED)`);
   await c.query(`UPDATE ${watches} SET state='expired',ended_at=now() WHERE id IN (
-    SELECT id FROM ${watches} WHERE state='active' AND expires_at<now() ORDER BY expires_at,id LIMIT 50 FOR UPDATE SKIP LOCKED)`);
+    SELECT w.id FROM ${watches} w JOIN ${jobs} j ON j.id=w.check_id
+    WHERE w.state='active' AND (w.expires_at<now() OR j.attempts>=10 AND j.lease_until<now())
+    ORDER BY w.expires_at,w.id LIMIT 50 FOR UPDATE OF w SKIP LOCKED)`);
   const job=(await c.query(`SELECT j.* FROM ${jobs} j
     WHERE j.next_at<=now() AND j.attempts<10 AND (j.lease_until IS NULL OR j.lease_until<now())
     AND EXISTS(SELECT FROM ${watches} w JOIN public.users u ON u.id=w.owner_id
@@ -166,12 +176,19 @@ export async function processRecipientWatches(check=watchEligibility){
     FROM public.users u WHERE w.check_id=$1 AND w.state='active' AND w.expires_at>=now()
     AND u.id=w.owner_id AND u.role='customer' AND u.status='active' AND NOT coalesce(u.must_change_password,false) RETURNING w.id,w.owner_id`,[job.id]);
    for(const watch of result.rows){
-    const notice=(await c.query(`INSERT INTO ${n}.events(user_id,event_key,template_id,label,expanded_at,template_snapshot,destination)
-      SELECT $1,'recipient-ready:'||$2,$3::varchar,'Eligibility update',CASE WHEN $4 THEN NULL ELSE now() END,to_jsonb(t),'/data'
-      FROM ${n}.templates t LEFT JOIN ${n}.preferences p ON p.user_id=$1
-      WHERE t.id=$3::varchar AND t.enabled AND coalesce(p.transactional,true)
-      ON CONFLICT(event_key) DO NOTHING RETURNING id`,[watch.owner_id,watch.id,RECIPIENT_READY_TEMPLATE,shouldQueue])).rows[0];
-    if(notice)await c.query(`UPDATE ${watches} SET notice_id=$2,notice_status=$3 WHERE id=$1`,[watch.id,notice.id,shouldQueue?'queued':'in_app']);
+    await c.query('SAVEPOINT watch_notice');
+    try {
+     const notice=(await c.query(`INSERT INTO ${n}.events(user_id,event_key,template_id,label,expanded_at,template_snapshot,destination)
+       SELECT $1,'recipient-ready:'||$2,$3::varchar,'Eligibility update',CASE WHEN $4 THEN NULL ELSE now() END,to_jsonb(t),'/data'
+       FROM ${n}.templates t LEFT JOIN ${n}.preferences p ON p.user_id=$1
+       WHERE t.id=$3::varchar AND t.enabled AND coalesce(p.transactional,true)
+       ON CONFLICT(event_key) DO NOTHING RETURNING id`,[watch.owner_id,watch.id,RECIPIENT_READY_TEMPLATE,shouldQueue])).rows[0];
+     if(notice)await c.query(`UPDATE ${watches} SET notice_id=$2,notice_status=$3 WHERE id=$1`,[watch.id,notice.id,shouldQueue?'queued':'in_app']);
+    } catch {
+     await c.query('ROLLBACK TO SAVEPOINT watch_notice');
+     await c.query(`UPDATE ${watches} SET notice_status='failed' WHERE id=$1`,[watch.id]);
+    }
+    await c.query('RELEASE SAVEPOINT watch_notice');
    }
   }
   if(outcome==='unsupported'||job.attempts+1>=10)
