@@ -11,6 +11,7 @@ import {NotificationService as service,NOTIFICATIONS as n} from '../../services/
 import {processNotificationBatch,startNotificationWorker,notificationWorkerHealth} from '../../services/notificationWorker.js';
 import {acknowledgeStaffOperationalAlert,collectStaffOperationalAlerts,setStaffOperationalDevice,staffOperationalRead,testStaffOperationalAlert} from '../../services/staffOperationalAlerts.js';
 import {hashSessionToken} from '../../utils/crypto.js';
+import {enforceOperatingMode} from '../../middleware/operatingMode.js';
 import {notificationRouter,adminNotificationRouter} from '../../routes/notificationApi.js';
 import {httpAdminNotificationsClient as adminHttp} from '../../../src/services/adminNotifications.js';
 import {httpCustomerNotificationsClient as customerHttp,readNotificationInbox} from '../../../src/services/customerNotifications.js';
@@ -179,24 +180,55 @@ test('PostgreSQL transactional notification lifecycle and operational security',
   const originalCutoff=process.env.STAFF_OPERATIONAL_PUSH_START_AT,originalFlag=process.env.STAFF_OPERATIONAL_PUSH_ENABLED;
   process.env.STAFF_OPERATIONAL_PUSH_ENABLED='true';
   process.env.STAFF_OPERATIONAL_PUSH_START_AT=new Date(Date.now()-5000).toISOString();
+  const originalMode=process.env.PLATFORM_OPERATING_MODE;
+  process.env.PLATFORM_OPERATING_MODE='DATA_ONLY';
+  const app=express();
+  app.use(enforceOperatingMode,express.json());
+  app.use('/api/notifications',notificationRouter);
+  app.use('/api/admin/notifications',adminNotificationRouter);
+  const http=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>http.once('listening',resolve));
+  const base=`http://127.0.0.1:${(http.address() as any).port}`;
+  const request=(path:string,token?:string,method='GET',body?:object)=>fetch(base+path,{
+   method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
+   body:body?JSON.stringify(body):undefined,
+  });
+  const staffPath='/api/admin/notifications/staff';
   try{
    assert.ok(!(await service.templates()).some(t=>t.id==='staff-operational-v1'));
-   const staff=(await service.subscribe('admin',tokens.admin,{subscription:{...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/STAFF-FIXTURE'}})).deviceId;
-   await assert.rejects(()=>setStaffOperationalDevice('buyer1',tokens.buyer1,staff,true),/Register this device/);
+   const config=await request('/api/notifications/config');
+   assert.equal(config.status,200);
+   assert.equal((await config.json()).enabled,true);
+   const device={subscription:{...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/STAFF-FIXTURE'}};
+   const legacy=await request('/api/notifications/subscriptions',tokens.admin,'PUT',device);
+   assert.equal(legacy.status,503);assert.equal((await legacy.json()).code,'SERVICE_SUSPENDED');
+   assert.equal((await request('/api/notifications/subscriptions',tokens.buyer1,'PUT',device)).status,503);
+   assert.equal((await request('/api/notifications/guest',undefined,'PUT',device)).status,503);
+   assert.equal((await request('/api/marketplace/products')).status,503);
+   assert.equal((await request(staffPath,undefined)).status,401);
+   assert.equal((await request(staffPath,tokens.buyer1)).status,403);
+   assert.equal((await request(staffPath+'/subscriptions',undefined,'PUT',device)).status,401);
+   assert.equal((await request(staffPath+'/subscriptions',tokens.buyer1,'PUT',device)).status,403);
+   assert.equal((await request(staffPath+'/subscriptions',tokens.admin,'PUT',{...device,consent:{purposes:['marketing']}})).status,400);
+   const preferencesBefore=await service.preferences('admin');
+   const registration=await request(staffPath+'/subscriptions',tokens.admin,'PUT',device);
+   assert.equal(registration.status,200);
+   const {deviceId:staff}=await registration.json();
+   assert.equal(typeof staff,'string');
+   const reused=await request(staffPath+'/subscriptions',tokens.admin,'PUT',device);
+   assert.equal(reused.status,200);assert.equal((await reused.json()).deviceId,staff);
+   const devices=await request('/api/notifications/subscriptions',tokens.admin);
+   assert.equal(devices.status,200);
+   assert.equal((await devices.json()).devices.find((entry:any)=>entry.id===staff).current_session,true);
+   assert.deepEqual(await service.preferences('admin'),preferencesBefore);
    await assert.rejects(()=>setStaffOperationalDevice('admin',tokens.buyer1,staff,true),/Register this device/);
-   await setStaffOperationalDevice('admin',tokens.admin,staff,true);
+   const staffDevicePath=staffPath+'/devices/'+staff;
+   assert.equal((await request(staffDevicePath,tokens.buyer1,'PUT',{enabled:true})).status,403);
+   assert.equal((await request(staffDevicePath,tokens.admin,'PUT',{enabled:true})).status,200);
    await service.setPreferences('admin',{transactional:false,marketing:false});
    await service.setSettings('admin',{paused:false,confirmed:true,reason:'Resume synthetic staff fixture'});
-   const app=express();app.use(express.json());app.use('/staff-test-api',adminNotificationRouter);
-   const http=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>http.once('listening',resolve));
-   try{
-    const url=`http://127.0.0.1:${(http.address() as any).port}/staff-test-api/staff`;
-    assert.equal((await fetch(url)).status,401);
-    assert.equal((await fetch(url,{headers:{Authorization:'Bearer '+tokens.buyer1}})).status,403);
-    const response=await fetch(url,{headers:{Authorization:'Bearer '+tokens.admin}});
-    assert.equal(response.headers.get('cache-control'),'no-store');
-    assert.equal((await response.json()).devices.find((device:any)=>device.id===staff).enrolled,true);
-   }finally{http.closeAllConnections();await new Promise<void>(resolve=>http.close(()=>resolve()));}
+   const response=await request(staffPath,tokens.admin);
+   assert.equal(response.headers.get('cache-control'),'no-store');
+   assert.equal((await response.json()).devices.find((entry:any)=>entry.id===staff).enrolled,true);
 
    process.env.STAFF_OPERATIONAL_PUSH_START_AT=new Date().toISOString();
    await make('staff-historical','failed',true);
@@ -215,19 +247,23 @@ test('PostgreSQL transactional notification lifecycle and operational security',
    assert.ok(!(await service.inbox('admin')).some(i=>i.id===queued.alerts[0].id));
    await assert.rejects(()=>service.inbox('admin',0,queued.alerts[0].id),/not found/);
    await assert.rejects(()=>acknowledgeStaffOperationalAlert('buyer1',queued.alerts[0].id),/unavailable/);
-   await testStaffOperationalAlert('admin',tokens.admin,staff);
+   assert.equal((await request(staffPath+'/test',tokens.buyer1,'POST',{deviceId:staff})).status,403);
+   assert.equal((await request(staffPath+'/test',tokens.admin,'POST',{deviceId:staff})).status,200);
    await assert.rejects(()=>testStaffOperationalAlert('admin',tokens.admin,staff),/already queued/);
    const staffSends:unknown[]=[];
    const capture=async(_subscription:unknown,payload:string)=>{
     const msg=JSON.parse(payload);if(msg.kind==='staff')staffSends.push(msg);
    };
    await service.setSettings('admin',{paused:true,confirmed:true,reason:'Pause synthetic staff fixture'});
+   assert.equal((await request(staffPath+'/test',tokens.admin,'POST',{deviceId:staff})).status,409);
    await processNotificationBatch(capture,25);assert.equal(staffSends.length,0);
    await service.setSettings('admin',{paused:false,confirmed:true,reason:'Resume synthetic staff fixture'});
    await Promise.all([processNotificationBatch(capture,25),processNotificationBatch(capture,25)]);
    assert.equal(staffSends.length,2);
    for(const msg of staffSends)assert.deepEqual(Object.keys(msg as object).sort(),['kind','notificationId','version']);
-   await acknowledgeStaffOperationalAlert('admin',queued.alerts[0].id);
+   const ack=staffPath+'/alerts/'+queued.alerts[0].id+'/ack';
+   assert.equal((await request(ack,tokens.buyer1,'PUT',{})).status,403);
+   assert.equal((await request(ack,tokens.admin,'PUT',{})).status,200);
    assert.equal((await staffOperationalRead('admin',tokens.admin)).unacknowledged,0);
    await make('staff-assisted','failed',false);
    await make('staff-unverified-assisted','failed',false);
@@ -260,7 +296,13 @@ test('PostgreSQL transactional notification lifecycle and operational security',
    await pool!.query("UPDATE users SET role='customer' WHERE id='admin'");
    try{await processNotificationBatch(capture,25);assert.equal(staffSends.length,4);}
    finally{await pool!.query("UPDATE users SET role='admin' WHERE id='admin'");}
+   assert.equal((await request(staffDevicePath,tokens.admin,'PUT',{enabled:false})).status,200);
+   assert.equal((await request(staffPath+'/test',tokens.admin,'POST',{deviceId:staff})).status,409);
+   const disabled=(await (await request(staffPath,tokens.admin)).json()).devices.find((entry:any)=>entry.id===staff);
+   assert.equal(disabled.enrolled,false);
   }finally{
+   http.closeAllConnections();await new Promise<void>(resolve=>http.close(()=>resolve()));
+   if(originalMode===undefined)delete process.env.PLATFORM_OPERATING_MODE;else process.env.PLATFORM_OPERATING_MODE=originalMode;
    if(originalCutoff===undefined)delete process.env.STAFF_OPERATIONAL_PUSH_START_AT;else process.env.STAFF_OPERATIONAL_PUSH_START_AT=originalCutoff;
    if(originalFlag===undefined)delete process.env.STAFF_OPERATIONAL_PUSH_ENABLED;else process.env.STAFF_OPERATIONAL_PUSH_ENABLED=originalFlag;
   }

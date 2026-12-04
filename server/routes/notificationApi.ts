@@ -49,6 +49,12 @@ adminNotificationRouter.put('/settings',handler(req=>NotificationService.setSett
 adminNotificationRouter.post('/draft',createRateLimiter({windowMs:60000,max:6,enforceInTests:true,key:req=>req.user!.id}),handler(req=>draftNotification(req.body)));
 
 adminNotificationRouter.get('/staff',handler(req=>staffOperationalRead(req.user.id,req.sessionToken,offset(req.query.offset))));
+// Staff enrollment also runs in DATA_ONLY. Only the authenticated Admin session
+// can register this browser here, and the staff route cannot set customer consent.
+adminNotificationRouter.put('/staff/subscriptions',handler(req=>{
+  exact(req.body,['subscription']);
+  return NotificationService.subscribe(req.user.id,req.sessionToken,req.body);
+}));
 adminNotificationRouter.put('/staff/devices/:id',handler(req=>{exact(req.body,['enabled']);return setStaffOperationalDevice(req.user.id,req.sessionToken,req.params.id,req.body.enabled);}));
 adminNotificationRouter.put('/staff/alerts/:id/ack',handler(req=>{exact(req.body,[]);return acknowledgeStaffOperationalAlert(req.user.id,req.params.id);}));
 adminNotificationRouter.post('/staff/test',handler(req=>{exact(req.body,['deviceId']);return testStaffOperationalAlert(req.user.id,req.sessionToken,req.body.deviceId);}));
