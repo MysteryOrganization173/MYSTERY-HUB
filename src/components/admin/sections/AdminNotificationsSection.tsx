@@ -1,3 +1,4 @@
+import {AdminStaffAlerts} from './AdminStaffAlerts';
 import {AdminSmsCenter,type SmsAudienceSeed} from './AdminSmsCenter';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pencil, Plus } from 'lucide-react';
@@ -305,7 +306,14 @@ function TemplateEditor({ token, client, template, limits, onClose, onSaved }: {
   );
 }
 
-export function AdminNotificationsSection(props:React.ComponentProps<typeof PushNotificationSection>&{smsAudience?:SmsAudienceSeed|null;onContacts?:()=>void}){
- const [channel,setChannel]=useState(props.initialView==='sms'?'sms':'push');useEffect(()=>setChannel(props.initialView==='sms'?'sms':'push'),[props.initialView,props.sessionToken]);
- return <div className="space-y-4"><div className="flex gap-2" role="tablist" aria-label="Communication channel">{(['push','sms'] as const).map(c=><button type="button" role="tab" aria-selected={channel===c} key={c} className="min-h-11 rounded-xl border border-emerald-800 px-4 text-sm text-emerald-200" onClick={()=>{setChannel(c);props.onNavigate?.(c==='sms'?'sms':'compose');}}>{c==='sms'?'SMS Center':'Web Push & In-App'}</button>)}</div>{channel==='sms'?<AdminSmsCenter key={props.sessionToken} token={props.sessionToken} seed={props.smsAudience} onContacts={props.onContacts}/>:<PushNotificationSection {...props}/>}</div>;
+export function AdminNotificationsSection(props:React.ComponentProps<typeof PushNotificationSection>&{smsAudience?:SmsAudienceSeed|null;onContacts?:()=>void;onStaffChanged?:()=>void}){
+ const channel=props.initialView==='sms'?'sms':props.initialView==='staff'?'staff':'push';
+ return <div className="space-y-4">
+  <div className="flex flex-wrap gap-2" role="tablist" aria-label="Communication channel">
+   {(['push','sms','staff'] as const).map(c=><button type="button" role="tab" aria-selected={channel===c} key={c} className="min-h-11 rounded-xl border border-emerald-800 px-4 text-sm text-emerald-200" onClick={()=>props.onNavigate?.(c==='push'?'compose':c)}>
+    {c==='sms'?'SMS Center':c==='staff'?'Staff Alerts':'Web Push & In-App'}
+   </button>)}
+  </div>
+  {channel==='sms'?<AdminSmsCenter key={props.sessionToken} token={props.sessionToken} seed={props.smsAudience} onContacts={props.onContacts}/>:channel==='staff'?<AdminStaffAlerts key={props.sessionToken} token={props.sessionToken} onChanged={props.onStaffChanged}/>:<PushNotificationSection {...props}/>}
+ </div>;
 }

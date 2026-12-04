@@ -7,7 +7,7 @@ import { assistanceReasonText,type AssistanceReason,type AssistanceSaved } from 
 interface CheckoutAssistanceProps {
   productId:string; network:string; bundle:string; recipient:string; displayedMinor:number|null; displayedPromotion?:string;
   attemptKey?:string; orderReference?:string|null; token?:string|null; accountId?:string|null;
-  reason:AssistanceReason;
+  reason:AssistanceReason; compact?:boolean; actionLabel?:string;
 }
 
 export function assistanceMessage(input:CheckoutAssistanceProps,saved?:AssistanceSaved) {
@@ -15,10 +15,12 @@ export function assistanceMessage(input:CheckoutAssistanceProps,saved?:Assistanc
   const minor=saved?.minor??input.displayedMinor;
   const amount=typeof minor==='number'&&Number.isSafeInteger(minor)&&minor>0?'GH₵'+(minor/100).toFixed(2):'To be confirmed';
   const reference=saved?.orderReference;
+  const phone=validateAndNormalizeGhanaPhone(input.recipient);
+  const recipient=phone.formattedLocal?(saved||input.compact?'ending in '+phone.formattedLocal.slice(-4):phone.formattedLocal):(input.recipient?'Invalid number; please confirm':'Not entered');
   return [
     'Hello Mystery Hub!', '',
     paymentStatus?'Please help me check my existing payment or checkout attempt.':"I'd like help completing a data order.", '',
-    'Network: '+input.network,'Bundle: '+input.bundle,'Recipient: '+(validateAndNormalizeGhanaPhone(input.recipient).formattedLocal||(input.recipient?'Invalid number; please confirm':'Not entered')),
+    'Network: '+input.network,'Bundle: '+input.bundle,'Recipient: '+recipient,
     'Bundle price: '+amount+(amount==='To be confirmed'?'':saved?.current?' (current catalogue price)':' (last displayed; please confirm)'),
     ...(saved?.promotion?['Promotion: '+saved.promotion+(saved.current?'':' (at request time; please confirm)')]:
         !saved&&input.displayedPromotion?['Promotion shown: '+input.displayedPromotion+' (please confirm)']:[]),
@@ -54,7 +56,13 @@ export function CheckoutAssistance(props:CheckoutAssistanceProps) {
       .then(value=>{if(active)setAvailable(value);}).finally(()=>window.clearTimeout(timer));
     return ()=>{active=false;window.clearTimeout(timer);controller.abort();};
   },[]);
-  if(!available)return null;
+  if(!available){
+    if(!props.compact)return null;
+    if(available===null)return <span className="text-sm text-slate-400" role="status">Preparing support options…</span>;
+    return <a className="mh-button-secondary" href={BUSINESS_CONFIG.getGeneralWhatsAppUrl(assistanceMessage(props))}>
+      {props.actionLabel??'Contact Mystery Hub'}
+    </a>;
+  }
   // Remount only the draft when the buyer, order or recipient changes.
   const key=JSON.stringify([props.accountId,props.productId,props.recipient,props.attemptKey,props.orderReference,props.reason]);
   return <AssistanceAction key={key} {...props} onDisabled={()=>setAvailable(false)} />;
@@ -107,14 +115,13 @@ function AssistanceAction(props:CheckoutAssistanceProps & {onDisabled:()=>void})
     }
   }
   const paymentStatus=props.reason==='payment_status'||Boolean(props.orderReference);
-  return <details className="rounded-xl border border-slate-700 bg-slate-900/60 p-3 text-sm" open={paymentStatus||props.reason==='payment_unavailable'||undefined}>
-    <summary className="min-h-10 cursor-pointer content-center font-semibold text-slate-100">{paymentStatus?'Need help checking your payment?':'Having trouble with your order?'}</summary>
-    <p className="mb-2 text-slate-300">{paymentStatus?'We can help you check the original attempt before you pay again.':'Let us help you complete your purchase.'}</p>
+  const controls=<>
+    {!props.compact&&<p className="mb-2 text-slate-300">{paymentStatus?'We can help you check the original attempt before you pay again.':'Let us help you complete your purchase.'}</p>}
     {props.recipient&&!validateAndNormalizeGhanaPhone(props.recipient).isValid&&
       <p className="mb-2 text-amber-200">Enter a valid Ghana recipient number to include it in the request.</p>}
     <div className="flex flex-wrap gap-2">
       <button type="button" className="mh-button" onClick={()=>void continueOnWhatsApp()} disabled={busy}>
-        {busy?'Preparing…':'Continue on WhatsApp'}
+        {busy?'Preparing…':props.actionLabel??'Continue on WhatsApp'}
       </button>
       <button type="button" className="mh-button-secondary" disabled={busy}
         onClick={()=>{void copyMessage();if(!draft){setDraft({body:assistanceMessage(props),saved:false});}}}>
@@ -126,5 +133,10 @@ function AssistanceAction(props:CheckoutAssistanceProps & {onDisabled:()=>void})
       <textarea ref={draftRef} aria-label="WhatsApp message preview" readOnly value={draft.body} className="min-h-24 w-full rounded-lg bg-slate-950 p-2 text-slate-200"/>
     </div>}
     <p className="mt-2 text-xs text-slate-400" role="status">{copy||'Review or edit the message in WhatsApp before sending.'}</p>
+  </>;
+  if(props.compact)return <div className="min-w-0 text-sm">{controls}</div>;
+  return <details className="rounded-xl border border-slate-700 bg-slate-900/60 p-3 text-sm" open={paymentStatus||props.reason==='payment_unavailable'||undefined}>
+    <summary className="min-h-10 cursor-pointer content-center font-semibold text-slate-100">{paymentStatus?'Need help checking your payment?':'Having trouble with your order?'}</summary>
+    {controls}
   </details>;
 }

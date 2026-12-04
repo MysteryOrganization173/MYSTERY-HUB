@@ -5,6 +5,8 @@ import {FinanceError} from '../db/financeStore.js';
 import {NotificationService,exact} from '../services/notificationService.js';
 import {draftNotification} from '../services/notificationDraft.js';
 import {notificationWorkerHealth} from '../services/notificationWorker.js';
+import {acknowledgeStaffOperationalAlert,setStaffOperationalDevice,staffOperationalRead,testStaffOperationalAlert} from '../services/staffOperationalAlerts.js';
+import {setStaffSmsConsent,staffSmsReadiness} from '../sms/staffEscalation.js';
 import {visitorKey} from '../utils/visitorKey.js';
 const handler=(work:(req:any)=>Promise<unknown>)=>async(req:any,res:any)=>{try{res.json(await work(req));}catch(error){res.status(error instanceof FinanceError?error.status:503).json({error:error instanceof FinanceError?error.message:'Notification service unavailable. No send success is confirmed.'});}};
 const offset=(value:unknown)=>{const n=value===undefined?0:Number(value);if(!Number.isInteger(n)||n<0||n>100000)throw new FinanceError('Invalid pagination.');return n;};
@@ -45,3 +47,11 @@ adminNotificationRouter.get('/health',handler(async req=>({...await Notification
 adminNotificationRouter.get('/settings',handler(()=>NotificationService.settings()));
 adminNotificationRouter.put('/settings',handler(req=>NotificationService.setSettings(req.user.id,req.body)));
 adminNotificationRouter.post('/draft',createRateLimiter({windowMs:60000,max:6,enforceInTests:true,key:req=>req.user!.id}),handler(req=>draftNotification(req.body)));
+
+adminNotificationRouter.get('/staff',handler(req=>staffOperationalRead(req.user.id,req.sessionToken)));
+adminNotificationRouter.put('/staff/devices/:id',handler(req=>{exact(req.body,['enabled']);return setStaffOperationalDevice(req.user.id,req.sessionToken,req.params.id,req.body.enabled);}));
+adminNotificationRouter.put('/staff/alerts/:id/ack',handler(req=>{exact(req.body,[]);return acknowledgeStaffOperationalAlert(req.user.id,req.params.id);}));
+adminNotificationRouter.post('/staff/test',handler(req=>{exact(req.body,['deviceId']);return testStaffOperationalAlert(req.user.id,req.sessionToken,req.body.deviceId);}));
+
+adminNotificationRouter.get('/staff/sms',handler(req=>staffSmsReadiness(req.user.id)));
+adminNotificationRouter.put('/staff/sms',handler(req=>{exact(req.body,['enabled','confirmed']);return setStaffSmsConsent(req.user.id,req.sessionToken,req.body.enabled,req.body.confirmed);}));

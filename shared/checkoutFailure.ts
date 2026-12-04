@@ -20,7 +20,8 @@ export function checkoutFailurePresentation(code:CheckoutFailureCode){
  case 'BENEFICIARY_CHECK_UNAVAILABLE':return {title:"We couldn't confirm this number’s status right now",message:'The check is temporarily unavailable. This does not mean the number is unverified or ineligible. You can deliberately retry the check later.',recipient:false};
  case 'CHECKOUT_REVIEW_REQUIRED':return {title:'Review your checkout details',message:'The current price or checkout details could not be accepted. Review the details and refresh the price before trying again.',recipient:false};
  case 'PACKAGE_UNAVAILABLE':return {title:'This bundle is temporarily unavailable',message:'Please choose another currently available bundle or check back later. You do not need to change the recipient number.',recipient:false};
- case 'SUPPLIER_WALLET_LOW':case 'SERVICE_TEMPORARILY_UNAVAILABLE':return {title:'Service temporarily unavailable',message:'We could not safely prepare this purchase. Try again shortly. You do not need to change the recipient number.',recipient:false};
+ case 'SUPPLIER_WALLET_LOW':return {title:"We're getting things ready",message:'This bundle is temporarily unavailable for immediate purchase. Mystery Hub Support can check the available options if you need data urgently.',recipient:false};
+ case 'SERVICE_TEMPORARILY_UNAVAILABLE':return {title:'Service temporarily unavailable',message:'Checkout could not confirm availability right now. Try again later or contact Mystery Hub Support.',recipient:false};
  case 'ACTIVE_MTN_ORDER':return {title:'An order is already in progress',message:'Track the existing order before starting another purchase for this number.',recipient:false};
  default:return {title:'Check the existing payment attempt',message:'Payment is not confirmed. Keep the existing reference and check its status or contact support before paying again.',recipient:false};
  }

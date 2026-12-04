@@ -3,6 +3,7 @@ import {smsPublicRouter} from '../../sms/routes.js';
 import assert from 'node:assert/strict';import {test,mock} from 'node:test';import {readFileSync} from 'node:fs';import {randomUUID,createHmac} from 'node:crypto';import pg from 'pg';
 import {getPool,initDatabase} from '../../db/connection.js';import {assertSafeTestDatabase} from '../../utils/environment.js';import {AuthStore} from '../../db/authStore.js';import {OrdersStore} from '../../db/ordersStore.js';
 import {AdminAuditStore} from '../../db/adminAuditStore.js';
+import {collectStaffSmsEscalations,setStaffSmsConsent,staffSmsReadiness} from '../../sms/staffEscalation.js';
 import {SmsService,applyReport} from '../../sms/service.js';import {smsInstalled,smsTransaction} from '../../sms/store.js';import {smsTick,claimSms,expandSmsEvents,startSmsWorker,persistSmsOutcome,reconcileSms} from '../../sms/worker.js';import {ArkeselClient,arkeselConfig,canonicalCallback,signingFingerprint} from '../../sms/arkesel.js';import {resolveAudience,digest,suppressed,suppressedNumbers} from '../../sms/policy.js';
 import {contactUser,contactOrder} from './fixtures/contactHub.js';
 const url=process.env.MYSTERY_SMS_POSTGRES_URL;
@@ -148,6 +149,58 @@ test('native SMS storage, approvals, event capture, crash boundaries and financi
    process.env.ARKESEL_SMS_ENABLED='false';const stop=startSmsWorker();stop();for(let i=0;i<20;i++){if((await SmsService.readiness()).paused)break;await new Promise(r=>setTimeout(r,10));}assert.equal((await SmsService.readiness()).paused,true);assert.equal((await SmsService.readiness()).autoEnabled,false);process.env.ARKESEL_SMS_ENABLED='true';let reads=0;const result=await smsTick({...api,balance:async()=>{reads++;return api.balance();}});assert.equal(result.paused,true);assert.equal(reads,0);
   });
   await t.test('manual pause rollback artifact preserves history and existing order access',async()=>{const before=(await db.query('SELECT count(*)::int AS n FROM mysteryhub_sms.messages')).rows[0].n;await db.query(readFileSync(new URL('../../db/smsCommunicationsV1.pause.sql',import.meta.url),'utf8'));assert.equal((await db.query('SELECT count(*)::int AS n FROM mysteryhub_sms.messages')).rows[0].n,before);assert.ok(await OrdersStore.findOrder(order.id));assert.equal((await SmsService.readiness()).paused,true);});
+  await t.test('staff SMS uses explicit masked consent, critical acknowledgement timeout, budget and the shared protected outbox',async()=>{
+   assert.equal((await staffSmsReadiness(admin)).configured,false);
+   for(const file of ['staffOperationalAlertsV1.sql','staffOperationalSmsV1.sql','staffOperationalSmsV1.sql'])
+    await db.query(readFileSync(new URL('../../db/'+file,import.meta.url),'utf8'));
+   const earlier=new Date(Date.now()-2*60*60_000).toISOString();
+   Object.assign(process.env,{STAFF_OPERATIONAL_PUSH_ENABLED:'true',STAFF_OPERATIONAL_PUSH_START_AT:earlier,
+    STAFF_OPERATIONAL_SMS_ENABLED:'true',STAFF_OPERATIONAL_SMS_ADMIN_ID:admin,STAFF_OPERATIONAL_SMS_RECIPIENT:'0245556666',
+    STAFF_OPERATIONAL_SMS_ACK_MINUTES:'10',STAFF_OPERATIONAL_SMS_DAILY_SEGMENTS:'1',
+    ARKESEL_SMS_ENABLED:'true',ARKESEL_SANDBOX_MODE:'true',ARKESEL_TEST_ONLY:'false',ARKESEL_WORKER_ENABLED:'true'});
+   await db.query('UPDATE mysteryhub_notifications.settings SET paused=false WHERE id');
+   await db.query('UPDATE mysteryhub_sms.settings SET paused=false,auto_enabled=false WHERE id');
+   assert.equal(await collectStaffSmsEscalations(),0);
+   await assert.rejects(()=>setStaffSmsConsent(admin,'wrong-session',true,true),/Admin session/);
+   await assert.rejects(()=>setStaffSmsConsent(admin,'sms-fixture-session',true,false),/Confirm/);
+   await setStaffSmsConsent(admin,'sms-fixture-session',true,true);
+   await db.query('UPDATE mysteryhub_notifications.staff_sms_consents SET recorded_at=$1 WHERE user_id=$2',[earlier,admin]);
+   const readiness=await staffSmsReadiness(admin);assert.equal(readiness.ready,true);
+   assert.equal(readiness.mask,'•••• 6666');assert.doesNotMatch(JSON.stringify(readiness),/0245556666|233245556666/);
+   assert.equal((await staffSmsReadiness(buyer)).configured,false);
+   const paid=contactOrder(buyer,0,{status:'queued',payment_status:'success',failure_reason:'supplier_funding_unavailable',
+    paid_at:earlier,submitted_at:null,delivered_at:null});await OrdersStore.createOrder(paid);
+   const add=async(label:string,interval:string)=>{const id=randomUUID();
+    await db.query(`INSERT INTO mysteryhub_notifications.events(id,user_id,order_id,event_key,template_id,label,expanded_at,created_at)
+      VALUES($1,$2,$3,$4,'staff-operational-v1',$5,now(),now()-$6::interval)`,[id,admin,paid.id,'fixture-'+id,label,interval]);return id;};
+   await add('paid_order_failed','45 minutes');await add('supplier_uncertain','1 minute');
+   assert.equal(await collectStaffSmsEscalations(),0);
+   const critical=await add('paid_funding_hold','30 minutes');
+   await db.query('UPDATE mysteryhub_notifications.settings SET paused=true WHERE id');
+   assert.equal(await collectStaffSmsEscalations(),0);
+   await db.query('UPDATE mysteryhub_notifications.settings SET paused=false WHERE id');
+   assert.equal((await Promise.all([collectStaffSmsEscalations(),collectStaffSmsEscalations()])).reduce((a,b)=>a+b,0),1);
+   await add('supplier_uncertain','25 minutes');
+   assert.equal(await collectStaffSmsEscalations(),0);
+   const message=(await db.query("SELECT * FROM mysteryhub_sms.messages WHERE event_key=$1",['staff-alert:'+critical])).rows[0];
+   assert.equal(message.origin,'staff');assert.equal(message.order_id,null);assert.equal(message.estimated_segments,1);
+   let sent=0;
+   // Move the synthetic staff message before other queued test fixtures and send exclusively through a mock.
+   await db.query("UPDATE mysteryhub_sms.messages SET created_at=now()-interval '1 hour' WHERE id=$1",[message.id]);
+   const fixtureApi={...api,send:async(body:string,recipients:string[])=>{
+    sent++;assert.doesNotMatch(body,/\d|MH-/);assert.deepEqual(recipients,['+233245556666']);
+    return [{phone:recipients[0],id:randomUUID(),state:'accepted'}];
+   }};
+   assert.equal((await smsTick({...fixtureApi,balance:async()=>({smsCredits:0,mainBalance:'GHS 0.00',observedAt:new Date().toISOString()})})).idle,true);
+   assert.equal(sent,0);
+   await smsTick(fixtureApi);assert.equal(sent,1);
+   assert.equal((await db.query("SELECT state FROM mysteryhub_sms.messages WHERE id=$1",[message.id])).rows[0].state,'accepted');
+   await db.query('UPDATE mysteryhub_notifications.events SET opened_at=now() WHERE id=$1',[critical]);
+   assert.equal(await collectStaffSmsEscalations(),0);
+   await setStaffSmsConsent(admin,'sms-fixture-session',false,true);
+   assert.equal((await staffSmsReadiness(admin)).enrolled,false);
+   assert.equal(await collectStaffSmsEscalations(),0);
+  });
   const money=(await db.query('SELECT (SELECT count(*)::int FROM finance_ledger) AS ledger,(SELECT count(*)::int FROM order_resolution_events) AS resolutions')).rows[0];assert.equal(money.ledger,0);assert.equal(money.resolutions,0);
  }finally{mock.restoreAll();await getPool()?.end();await observer.end();for(const k of Object.keys(process.env))if(!(k in saved))delete process.env[k];Object.assign(process.env,saved);}
 });

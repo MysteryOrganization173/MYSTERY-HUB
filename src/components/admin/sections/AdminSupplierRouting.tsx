@@ -4,6 +4,8 @@ import {commercialRequest} from '../../../services/commercialApi';
 import {AdminPanel, AdminButton, StatusPill} from '../ui/AdminUi';
 import {isSupplierRoutingOverview, type SupplierRoutingOverview} from '../../../../shared/supplierRouting';
 
+const amount=(minor:string|null|undefined)=>minor==null?'Unavailable':`GH₵${(Number(minor)/100).toFixed(2)}`;
+const time=(at:string|null|undefined)=>at?new Date(at).toLocaleString('en-GH',{timeZone:'Africa/Accra'}):'Unavailable';
 const names = {data: 'Standard Data', airtime: 'Airtime', instant_bundle: 'Instant Bundles'};
 /** Configuration only. This does not request supplier health, change routes or activate providers. */
 export function AdminSupplierRouting({token}: {token: string}) {
@@ -15,12 +17,12 @@ export function AdminSupplierRouting({token}: {token: string}) {
     busy.current = true;
     const id = ++generation.current, request = new AbortController(); controller.current = request;
     const timer = setTimeout(() => request.abort(), 10_000);
-    setLoading(true); setError(''); setData(null);
+    setLoading(true); setError('');
     try {
       const value = await commercialRequest('admin/commercial/supplier-routing', token, undefined, request.signal);
       if (!isSupplierRoutingOverview(value)) throw Error('Invalid routing overview');
       if (id === generation.current && !request.signal.aborted) setData({token, value});
-    } catch { if (id === generation.current) setError('Supplier routing could not be loaded. Refresh to try again.'); }
+    } catch { if (id === generation.current) setError('Supplier routing refresh failed. Any displayed evidence is from the previous check.'); }
     finally { clearTimeout(timer); if (id === generation.current) {busy.current = false; setLoading(false);} }
   }, [token]);
   useEffect(() => {
@@ -47,11 +49,15 @@ export function AdminSupplierRouting({token}: {token: string}) {
           <p className="text-slate-300">{{disabled: 'Admission is disabled.', unavailable: 'Funding records are unavailable. Checkout cannot confirm funding.', awaiting_observation: 'Waiting for a fresh supplier balance.', awaiting_qualification: 'Opening supplier obligations need review. Admission remains blocked.', enforcing: 'Funding admission is enforced.'}[snapshot.funding.state]}</p>
           {snapshot.funding.wallets.map(wallet => <dl key={wallet.provider} className="grid grid-cols-2 gap-x-3 gap-y-1 text-slate-300">
             <dt>Supplier</dt><dd>{snapshot.providers.find(p=>p.id===wallet.provider)?.name || wallet.provider}</dd>
-            <dt>Last balance check</dt><dd>{wallet.observedAt ? new Date(wallet.observedAt).toLocaleString('en-GH', { timeZone: 'Africa/Accra' }) : 'Unavailable'}</dd>
+            <dt>Last balance check</dt><dd>{time(wallet.observedAt)} {wallet.observationFresh===false&&wallet.observedAt&&<StatusPill tone="warning">Stale</StatusPill>}</dd>
+            <dt>Observed wallet balance</dt><dd>{amount(wallet.observedMinor)}</dd>
+            <dt>Opening exposure</dt><dd>{amount(wallet.openingExposureMinor)}</dd>
             <dt>Available funding</dt><dd>{wallet.availableMinor === null ? 'Needs fresh balance or review' : `GH₵${(Number(wallet.availableMinor) / 100).toFixed(2)}`}</dd>
             <dt>Supplier reserve</dt><dd>GH₵{(Number(wallet.reserveMinor) / 100).toFixed(2)}</dd>
             <dt>Open commitments</dt><dd>{wallet.openCount} · GH₵{(Number(wallet.committedMinor) / 100).toFixed(2)}</dd>
             <dt>Debit evidence pending</dt><dd>{wallet.deductionUnconfirmedCount}</dd>
+            {wallet.agedOpenCount!=null&&<><dt>Commitments over 24 hours</dt><dd>{wallet.agedOpenCount}</dd></>}
+            {wallet.oldestOpenAt&&<><dt>Oldest open commitment</dt><dd>{time(wallet.oldestOpenAt)}</dd></>}
           </dl>)}
         </section>}
         <ul className="grid gap-2 text-sm sm:grid-cols-3" aria-label="Effective telecom routes">{snapshot.routes.map(route => <li key={`${route.service}:${route.network}`} className="min-w-0 rounded-lg bg-slate-950 p-3"><span className="block font-medium">{names[route.service]} · {route.network.toUpperCase()}</span><span className="text-slate-400">{snapshot.providers.find(p => p.id === route.providerId)?.name || 'Unknown supplier'}</span></li>)}</ul>

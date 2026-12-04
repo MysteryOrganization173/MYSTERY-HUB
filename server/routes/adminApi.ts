@@ -44,6 +44,7 @@ import { SuccessBizHubProvider } from '../suppliers/successBizHub/provider.js';
 import { isDbConnected } from '../db/connection.js';
 import { parseSupplierAdvertWithAi } from '../services/marketplaceAiImporter.js';
 import { createRateLimiter } from '../middleware/rateLimiter.js';
+import {staffOperationalUnread} from '../services/staffOperationalAlerts.js';
 import type { PaidOrderAlerts } from '../../shared/adminAlerts.js';
 
 // Simple sliding window rate limit map for Admin AI Importer
@@ -58,15 +59,17 @@ adminRouter.use((_req,res,next)=>{res.setHeader('Cache-Control','no-store');next
 adminRouter.use(requireAdmin);
 adminRouter.get('/alerts/paid-orders', createRateLimiter({
   windowMs: 60_000, max: 12, key: req => req.user!.id,
-}), async (_req, res) => {
+}), async (req, res) => {
   try {
     const checkedAt = new Date().toISOString();
-    const { orders, total } = await OrdersStore.searchOrdersAdmin({
-      status: 'needs_attention', paymentStatus: 'success', prioritizePaidAttention: true, page: 1, limit: 5,
-    });
+    const [{orders,total},staffUnread]=await Promise.all([
+      OrdersStore.searchOrdersAdmin({status:'needs_attention',paymentStatus:'success',prioritizePaidAttention:true,page:1,limit:5}),
+      staffOperationalUnread(req.user!.id),
+    ]);
     const alerts: PaidOrderAlerts = {
       checkedAt,
       total,
+      ...(staffUnread!==undefined?{staffUnread}:{}),
       orders: orders.map(order => ({ reference: order.public_reference, reason: paidOrderAlertReason(order), updatedAt: order.updated_at })),
     };
     res.json({ data: alerts });

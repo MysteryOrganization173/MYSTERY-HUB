@@ -25,6 +25,7 @@ export function campaignRefreshDelay(c:any):number|null{
 }
 /** Whether the catalogue on screen came from the server, so derived figures (e.g. "up to X% off") can rely on it. */
 export const directCatalogConfirmed=()=>confirmed;
+export const hasConfirmedAlternativeBundle=(productId:string)=>confirmed&&current.some(bundle=>bundle.id!==productId);
 export const directCampaign=()=>confirmed?campaign:null;
 /** A campaign price is shown only when the server says it applies and it is a genuine reduction. */
 function campaignFields(p:any):Pick<DataBundle,'standardPriceGhc'|'priceCampaign'>{

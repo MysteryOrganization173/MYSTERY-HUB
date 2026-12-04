@@ -1,14 +1,22 @@
-import { TelcoghClient, TelcoghError } from '../server/suppliers/telcogh/client.js';
+import { TelcoghClient, TelcoghError, type TelcoghReadObservation } from '../server/suppliers/telcogh/client.js';
 
-// One operator-run sample. Fail on the first error; never send a purchase or disclose the raw envelope.
-try {
-  const args = process.argv.slice(2);
-  if (args.length && !(args.length === 1 && args[0] === '--x-api-key')) throw Error('Invalid arguments');
-  const client = new TelcoghClient(process.env.TELCOGH_API_KEY || '', fetch, args.length ? 'x-api-key' : 'bearer');
-  const balance = await client.balance();
-  const products = await client.products();
-  console.log(JSON.stringify({observedAt: new Date().toISOString(), balance, products}, null, 2));
-} catch (error) {
-  console.error('TELCOGH discovery stopped:', error instanceof TelcoghError ? error.reason : 'invalid_invocation');
-  process.exitCode = 1;
+const args=process.argv.slice(2);
+if(args.length && !(args.length===1&&args[0]==='--x-api-key')){
+  console.error('Usage: node --import tsx scripts/telcogh-discovery-readonly.ts [--x-api-key]');
+  process.exitCode=1;
+}else{
+  const auth=args.length?'x-api-key':'bearer';
+  const observations:TelcoghReadObservation[]=[];
+  const client=new TelcoghClient(process.env.TELCOGH_API_KEY||'',fetch,auth,entry=>observations.push(entry));
+  const outcomes:Record<string,unknown>={};
+  for(const endpoint of ['balance','products'] as const){
+    try {outcomes[endpoint]={normalized:true,value:await client[endpoint]()};}
+    catch(error){
+      const failure=error instanceof TelcoghError?error.reason:'unavailable';
+      outcomes[endpoint]={normalized:false,failure,schemaIssue:error instanceof TelcoghError?error.schemaIssue:undefined};
+      process.exitCode=1;
+      if(failure==='not_configured'||failure==='rate_limited')break;
+    }
+  }
+  console.log(JSON.stringify({observedAt:new Date().toISOString(),auth,observations,outcomes},null,2));
 }

@@ -328,7 +328,9 @@ export class SupplierFundingStore {
       const result = await (client || db()).query(`SELECT w.provider,w.currency,w.reserve_minor::text,w.opening_exposure_minor::text,w.observed_minor::text,w.observed_at,
         COALESCE(w.observed_at > clock_timestamp()-$1 * interval '1 second',false) AS fresh,
         count(c.order_id)::text AS open_count,COALESCE(sum(c.cost_minor),0)::text AS committed_minor,
-        count(*) FILTER (WHERE c.attempted_at IS NOT NULL AND c.deduction_confirmed_at IS NULL)::text AS deduction_unconfirmed_count
+        count(*) FILTER (WHERE c.attempted_at IS NOT NULL AND c.deduction_confirmed_at IS NULL)::text AS deduction_unconfirmed_count,
+        count(*) FILTER (WHERE c.reserved_at < clock_timestamp() - interval '1 day')::text AS aged_open_count,
+        min(c.reserved_at) AS oldest_open_at
         FROM ${wallets} w LEFT JOIN ${commitments} c ON c.provider=w.provider AND c.currency=w.currency
           AND (c.released_at IS NULL OR c.reacquired_at IS NOT NULL)
           AND c.settled_observed_at IS NULL
@@ -338,6 +340,8 @@ export class SupplierFundingStore {
         reserveMinor: row.reserve_minor as string, openingExposureMinor: row.opening_exposure_minor as string | null, committedMinor: row.committed_minor as string,
         availableMinor: row.fresh && row.opening_exposure_minor != null ? (BigInt(row.observed_minor) - BigInt(row.reserve_minor) - BigInt(row.opening_exposure_minor) - BigInt(row.committed_minor)).toString() : null,
         openCount: row.open_count as string, deductionUnconfirmedCount: row.deduction_unconfirmed_count as string,
+        oldestOpenAt: row.oldest_open_at ? new Date(row.oldest_open_at).toISOString() : null,
+        agedOpenCount: row.aged_open_count as string, observationFresh: row.fresh===true,
       }));
       return { state: !rows.length ? 'awaiting_observation' : rows.some(row => row.openingExposureMinor == null) ? 'awaiting_qualification' : 'enforcing', wallets: rows } as const;
     } catch {

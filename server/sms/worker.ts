@@ -1,3 +1,4 @@
+import {collectStaffSmsEscalations,maySendStaffSms} from './staffEscalation.js';
 import {observeSmsSender} from './providerDiagnostics.js';
 import {cancelObsoleteAutomatic} from './automatic.js';
 import {recordSmsRuntime} from './runtime.js';
@@ -26,6 +27,7 @@ export async function claimSms(credits:number){return smsTransaction(async c=>{
  });}
 async function revalidate(m:any){return smsTransaction(async c=>{const config=arkeselConfig(),s=(await c.query("SELECT paused,auto_enabled,auto_types,cutoff,recipient_updates,signing_fingerprint,balance->'_providerSender' AS sender_evidence FROM mysteryhub_sms.settings WHERE id=true")).rows[0];if(!config.sendAllowed||config.sandbox!==m.sandbox||config.sender!==m.sender||s.paused||senderBlocked(s.sender_evidence,config)||!config.sandbox&&s.signing_fingerprint!==signingFingerprint(config))return false;
  const current=(await c.query("SELECT state,claim FROM mysteryhub_sms.messages WHERE id=$1",[m.id])).rows[0];if(current?.state!=='submission_started'||current.claim!==m.claim)return false;
+ if(m.origin==='staff')return maySendStaffSms(c,m);
  if(m.origin==='manual'){
   const campaign=(await c.query("SELECT ca.*,p.input AS audience_input FROM mysteryhub_sms.campaigns ca JOIN mysteryhub_sms.previews p ON p.id=ca.preview_id JOIN sessions se ON se.token_hash=ca.session_hash AND se.expires_at>now() JOIN users u ON u.id=ca.actor_id AND u.id=se.user_id WHERE ca.id=$1 AND ca.state='queued' AND u.role='admin' AND u.status='active' AND NOT u.must_change_password",[m.campaign_id])).rows[0];if(!campaign)return false;
   const audience=await resolveAudience(c,campaign.audience_input);return audience.body===m.body&&audience.recipients.some(r=>r.phone===m.recipient);
@@ -71,8 +73,12 @@ export async function smsTick(api=new ArkeselClient()){
  await persistSmsOutcome(m,state,id,code);
  return {processed:true,state};
 }
-export function startSmsWorker(){void recordSmsRuntime();const observation=setInterval(()=>void recordSmsRuntime(),30000);observation.unref();if(!arkeselConfig().worker||!arkeselConfig().sendAllowed){void disableStoredSmsPolicy();return ()=>clearInterval(observation);}let busy=false,stopped=false,next=0,nextReports=0,nextPrune=0,nextSenderCheck=0;const api=new ArkeselClient();smsWorkerHealth.running=true;
- const timer=setInterval(async()=>{if(busy||stopped||Date.now()<next)return;busy=true;try{if(Date.now()>nextSenderCheck){await observeSmsSender(api);nextSenderCheck=Date.now()+600000;}await smsTick(api);if(Date.now()>nextPrune){await SmsService.prune();nextPrune=Date.now()+3600000;}if(Date.now()>nextReports){await reconcileSms(api);nextReports=Date.now()+60000;}smsWorkerHealth.lastTick=new Date().toISOString();smsWorkerHealth.lastCode=null;next=Date.now()+5000;}catch{smsWorkerHealth.lastCode='SMS_WORKER_UNAVAILABLE';next=Date.now()+60000;}finally{busy=false;}},5000);timer.unref();return ()=>{stopped=true;clearInterval(observation);clearInterval(timer);smsWorkerHealth.running=false;};}
+export function startSmsWorker(){void recordSmsRuntime();const observation=setInterval(()=>void recordSmsRuntime(),30000);observation.unref();if(!arkeselConfig().worker||!arkeselConfig().sendAllowed){void disableStoredSmsPolicy();return ()=>clearInterval(observation);}let busy=false,stopped=false,next=0,nextReports=0,nextPrune=0,nextSenderCheck=0,nextStaffEscalation=0;const api=new ArkeselClient();smsWorkerHealth.running=true;
+ const timer=setInterval(async()=>{if(busy||stopped||Date.now()<next)return;busy=true;try{if(Date.now()>nextSenderCheck){await observeSmsSender(api);nextSenderCheck=Date.now()+600000;}await smsTick(api);
+ if(Date.now()>=nextStaffEscalation){
+  nextStaffEscalation=Date.now()+60_000;
+  await collectStaffSmsEscalations().catch(()=>console.warn('[SMS] Staff escalation collection deferred.'));
+ }if(Date.now()>nextPrune){await SmsService.prune();nextPrune=Date.now()+3600000;}if(Date.now()>nextReports){await reconcileSms(api);nextReports=Date.now()+60000;}smsWorkerHealth.lastTick=new Date().toISOString();smsWorkerHealth.lastCode=null;next=Date.now()+5000;}catch{smsWorkerHealth.lastCode='SMS_WORKER_UNAVAILABLE';next=Date.now()+60000;}finally{busy=false;}},5000);timer.unref();return ()=>{stopped=true;clearInterval(observation);clearInterval(timer);smsWorkerHealth.running=false;};}
 export async function reconcileSms(api=new ArkeselClient()){
  if(!await smsInstalled())return;
  const rows=await smsTransaction(async c=>(await c.query<{provider_id:string;recipient:string}>(

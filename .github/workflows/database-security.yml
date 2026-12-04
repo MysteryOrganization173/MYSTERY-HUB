@@ -133,6 +133,12 @@ jobs:
           MYSTERY_CONTACT_POSTGRES_URL: postgresql://app_owner:local-owner-only@127.0.0.1:5432/mystery_contact_test
         run: node --import tsx --test server/suppliers/__tests__/contactHubPostgres.test.ts
 
+      - name: Verify durable staff push and customer notification isolation in PostgreSQL
+        env:
+          MYSTERY_NOTIFICATION_PG_TEST: 'true'
+          MYSTERY_NOTIFICATION_PG_TEST_URL: postgresql://postgres:local-test-only@127.0.0.1:5432/postgres
+        run: node --import tsx scripts/runTests.ts server/suppliers/__tests__/notificationsPostgres.test.ts
+
       - name: Verify dormant SMS schema, paid-send crash windows and signed-report isolation
         env:
           MYSTERY_SMS_POSTGRES_URL: postgresql://app_owner:local-owner-only@127.0.0.1:5432/mystery_sms_test

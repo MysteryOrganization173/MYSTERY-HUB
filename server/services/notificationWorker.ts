@@ -5,6 +5,8 @@ import {FinanceError} from '../db/financeStore.js';
 import {NOTIFICATIONS as n,notificationTransaction,pruneExpiredGuests,guestNewsEnabled,announcementPage} from './notificationService.js';
 import {pushConfiguration,decryptSubscription,validateSubscription,renderTemplate,testOpenToken} from './notificationSafety.js';
 
+import {collectStaffOperationalAlerts,maySendStaffOperationalAlert,STAFF_OPERATIONAL_TEMPLATE} from './staffOperationalAlerts.js';
+
 type Sender=(subscription:ReturnType<typeof decryptSubscription>,payload:string)=>Promise<unknown>;
 async function send(subscription:ReturnType<typeof decryptSubscription>,payload:string){const c=pushConfiguration();return webPush.sendNotification(subscription,payload,{TTL:3600,urgency:'normal',timeout:8000,vapidDetails:{subject:c.subject,publicKey:c.publicKey!,privateKey:c.privateKey}});}
 export async function expandNotificationEvents(){
@@ -44,13 +46,13 @@ async function current(job:any){
    WHERE g.id=$1 AND g.binding_version=$2 AND g.expires_at>NOW() AND t.enabled=TRUE AND config.paused=FALSE AND e.created_at>NOW()-interval '24 hours'
    AND e.template_snapshot->>'category'='marketing'`,[job.guest_device_id,job.binding_version,job.event_id])).rows[0];}
  if(!job.device_id||!job.user_id)return undefined;
- return (await getPool()!.query(`SELECT d.encrypted_subscription,e.id AS notification_id,e.template_snapshot,e.destination,e.operator_test FROM ${n}.devices d
+ return (await getPool()!.query(`SELECT d.encrypted_subscription,e.id AS notification_id,e.template_snapshot,e.destination,e.operator_test,e.template_id,e.order_id,e.created_at,e.event_key,e.label FROM ${n}.devices d
  JOIN sessions s ON s.id=d.session_id AND s.user_id=d.user_id JOIN users u ON u.id=d.user_id
  JOIN ${n}.events e ON e.id=$4 AND e.user_id=d.user_id JOIN ${n}.templates t ON t.id=e.template_id
  LEFT JOIN ${n}.preferences p ON p.user_id=d.user_id JOIN ${n}.settings config ON config.id=TRUE
  WHERE d.id=$1 AND d.user_id=$2 AND d.binding_version=$3 AND s.expires_at>NOW() AND u.status='active' AND COALESCE(u.must_change_password,FALSE)=FALSE
  AND t.enabled=TRUE AND e.created_at>NOW()-interval '24 hours'
- AND (e.operator_test OR config.paused=FALSE AND ((e.template_snapshot->>'category'='transactional' AND COALESCE(p.transactional,TRUE)) OR (e.template_snapshot->>'category'='marketing' AND COALESCE(p.marketing,FALSE))))`,[job.device_id,job.user_id,job.binding_version,job.event_id])).rows[0];}
+ AND (e.operator_test OR config.paused=FALSE AND (e.template_id=$5 OR (e.template_snapshot->>'category'='transactional' AND COALESCE(p.transactional,TRUE)) OR (e.template_snapshot->>'category'='marketing' AND COALESCE(p.marketing,FALSE))))`,[job.device_id,job.user_id,job.binding_version,job.event_id,STAFF_OPERATIONAL_TEMPLATE])).rows[0];}
 /** Puts a claimed delivery back in the queue untouched (sending was paused after the claim); the try is noted. */
 async function requeue(job:any){await notificationTransaction(async c=>{
  // Only a delivery that is still queued goes back; one cancelled meanwhile stays cancelled.
@@ -83,7 +85,9 @@ export async function processNotificationBatch(sender:Sender=send,max=10){
   // A pause that lands while a batch is running holds the rest of it: nothing more is claimed for customers.
   if(!paused&&i>0&&await pausedNow())break;
   const job=await claim(paused);if(!job)break;let state='skipped',code='ineligible';
-  const live=await current(job);
+  let live=await current(job);
+  const staff=live?.template_id===STAFF_OPERATIONAL_TEMPLATE;
+  if(staff&&!await maySendStaffOperationalAlert(job,live))live=undefined;
   // Not sendable only because sending was paused after this claim: it goes back in the queue, never dropped.
   if(!live&&!paused&&await pausedNow()){await requeue(job);break;}
   if(live){try{
@@ -93,7 +97,9 @@ export async function processNotificationBatch(sender:Sender=send,max=10){
     // template text, so the phone can say what they are about.
     const fit=(text:string,max:number)=>text.length<=max?text:text.slice(0,max-1).trimEnd()+'…';
     const announcement=live.template_snapshot?.category==='marketing'?renderTemplate(live.template_snapshot,'Service announcement'):null;
-    const payload=JSON.stringify(announcement
+    const payload=JSON.stringify(staff
+     ?{version:1,notificationId:live.notification_id,kind:'staff'}
+     :announcement
      ?{version:1,notificationId:live.notification_id,kind:'announcement',title:fit(announcement.title,80),body:fit(announcement.body,240),url:announcementPage(live.destination),tag:'mh-'+live.notification_id}
      :{version:1,notificationId:live.notification_id,kind:'account',title:'Mystery Hub',body:'An account update is available. Sign in to view it.',tag:'mh-'+live.notification_id,
        // The operator's own test carries a token only this push delivers; opening the test with it is the phone check.
@@ -125,7 +131,12 @@ export async function processNotificationBatch(sender:Sender=send,max=10){
 const workerHealth:{running:boolean;inFlight:boolean;lastCompletedAt:string|null;lastErrorAt:string|null;lastResult:'paused_or_disabled'|'processed'|null}={running:false,inFlight:false,lastCompletedAt:null,lastErrorAt:null,lastResult:null};
 /** Process-local observation only, not proof of provider acceptance or phone receipt. Admin route only. */
 export const notificationWorkerHealth=()=>({...workerHealth,scope:'process_since_start' as const});
-export function startNotificationWorker(){if(!pushConfiguration().enabled)return ()=>{};let busy=false;workerHealth.running=true;
- const tick=async()=>{if(busy)return;busy=true;workerHealth.inFlight=true;try{const result=await processNotificationBatch();workerHealth.lastResult=result.disabled?'paused_or_disabled':'processed';workerHealth.lastCompletedAt=new Date().toISOString();}catch{workerHealth.lastErrorAt=new Date().toISOString();console.warn('[Notifications] Durable queue processing deferred.');}finally{busy=false;workerHealth.inFlight=false;}};
+export function startNotificationWorker(){if(!pushConfiguration().enabled)return ()=>{};let busy=false,nextStaffScan=0;workerHealth.running=true;
+ const tick=async()=>{if(busy)return;busy=true;workerHealth.inFlight=true;try{
+  if(Date.now()>=nextStaffScan){
+   nextStaffScan=Date.now()+60_000;
+   await collectStaffOperationalAlerts().catch(()=>console.warn('[Notifications] Staff alert collection deferred.'));
+  }
+  const result=await processNotificationBatch();workerHealth.lastResult=result.disabled?'paused_or_disabled':'processed';workerHealth.lastCompletedAt=new Date().toISOString();}catch{workerHealth.lastErrorAt=new Date().toISOString();console.warn('[Notifications] Durable queue processing deferred.');}finally{busy=false;workerHealth.inFlight=false;}};
  const timer=setInterval(tick,10000);timer.unref();void tick();return ()=>{clearInterval(timer);workerHealth.running=false;};
 }

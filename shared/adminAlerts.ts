@@ -7,5 +7,6 @@ export interface PaidOrderAlert {
 export interface PaidOrderAlerts {
   checkedAt: string;
   total: number;
+  staffUnread?: number | null;
   orders: PaidOrderAlert[];
 }
