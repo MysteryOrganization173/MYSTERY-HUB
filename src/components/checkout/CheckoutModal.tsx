@@ -539,7 +539,7 @@ export const CheckoutModal: React.FC = () => {
       if(['SERVICE_TEMPORARILY_UNAVAILABLE','PACKAGE_UNAVAILABLE'].includes(details?.code??(error as any)?.code))void refreshServiceStatus(true);
       if(isRegularData&&details?.paymentState==='not_started'&&!knownReference.current&&!recoveryLocked.current){
         const view=checkoutFailurePresentation(details.code);
-        setPreflightIssue({code:details.code,title:view.title,message:view.message,supportingNote:'No payment was taken for this attempt. Check My Orders if you have an earlier Wallet attempt.'});return;
+        setPreflightIssue({code:details.code,title:view.title,message:view.message,supportingNote:'Check My Orders and your Wallet balance before you try again. An earlier request for this purchase may still appear there.'});return;
       }
       setServerError(isConnectivityError(error as Error)?'We couldn’t reach Mystery Hub to confirm this Wallet payment. Check Track Order before trying again; repeating with the same details reuses this request.':(error as Error).message);}finally{if(generation===attemptGeneration.current){submissionPending.current=false;setWalletBusy(false);}}
   };

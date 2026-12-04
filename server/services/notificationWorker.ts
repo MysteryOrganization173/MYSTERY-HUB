@@ -5,7 +5,7 @@ import {FinanceError} from '../db/financeStore.js';
 import {NOTIFICATIONS as n,notificationTransaction,pruneExpiredGuests,guestNewsEnabled,announcementPage} from './notificationService.js';
 import {pushConfiguration,decryptSubscription,validateSubscription,renderTemplate,testOpenToken} from './notificationSafety.js';
 
-import {collectStaffOperationalAlerts,maySendStaffOperationalAlert,STAFF_OPERATIONAL_TEMPLATE} from './staffOperationalAlerts.js';
+import {collectStaffOperationalAlerts,maySendStaffOperationalAlert,staffPushCutoff,STAFF_OPERATIONAL_TEMPLATE} from './staffOperationalAlerts.js';
 
 type Sender=(subscription:ReturnType<typeof decryptSubscription>,payload:string)=>Promise<unknown>;
 async function send(subscription:ReturnType<typeof decryptSubscription>,payload:string){const c=pushConfiguration();return webPush.sendNotification(subscription,payload,{TTL:3600,urgency:'normal',timeout:8000,vapidDetails:{subject:c.subject,publicKey:c.publicKey!,privateKey:c.privateKey}});}
@@ -131,12 +131,12 @@ export async function processNotificationBatch(sender:Sender=send,max=10){
 const workerHealth:{running:boolean;inFlight:boolean;lastCompletedAt:string|null;lastErrorAt:string|null;lastResult:'paused_or_disabled'|'processed'|null}={running:false,inFlight:false,lastCompletedAt:null,lastErrorAt:null,lastResult:null};
 /** Process-local observation only, not proof of provider acceptance or phone receipt. Admin route only. */
 export const notificationWorkerHealth=()=>({...workerHealth,scope:'process_since_start' as const});
-export function startNotificationWorker(){if(!pushConfiguration().enabled)return ()=>{};let busy=false,nextStaffScan=0;workerHealth.running=true;
+export function startNotificationWorker(){if(!pushConfiguration().enabled&&!staffPushCutoff())return ()=>{};let busy=false,nextStaffScan=0;workerHealth.running=true;
  const tick=async()=>{if(busy)return;busy=true;workerHealth.inFlight=true;try{
+  const result=await processNotificationBatch();workerHealth.lastResult=result.disabled?'paused_or_disabled':'processed';workerHealth.lastCompletedAt=new Date().toISOString();
   if(Date.now()>=nextStaffScan){
    nextStaffScan=Date.now()+60_000;
    await collectStaffOperationalAlerts().catch(()=>console.warn('[Notifications] Staff alert collection deferred.'));
-  }
-  const result=await processNotificationBatch();workerHealth.lastResult=result.disabled?'paused_or_disabled':'processed';workerHealth.lastCompletedAt=new Date().toISOString();}catch{workerHealth.lastErrorAt=new Date().toISOString();console.warn('[Notifications] Durable queue processing deferred.');}finally{busy=false;workerHealth.inFlight=false;}};
+  }}catch{workerHealth.lastErrorAt=new Date().toISOString();console.warn('[Notifications] Durable queue processing deferred.');}finally{busy=false;workerHealth.inFlight=false;}};
  const timer=setInterval(tick,10000);timer.unref();void tick();return ()=>{clearInterval(timer);workerHealth.running=false;};
 }

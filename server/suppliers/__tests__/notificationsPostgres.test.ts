@@ -198,6 +198,7 @@ test('PostgreSQL transactional notification lifecycle and operational security',
     assert.equal((await response.json()).devices.find((device:any)=>device.id===staff).enrolled,true);
    }finally{http.closeAllConnections();await new Promise<void>(resolve=>http.close(()=>resolve()));}
 
+   process.env.STAFF_OPERATIONAL_PUSH_START_AT=new Date().toISOString();
    await make('staff-historical','failed',true);
    await pool!.query("UPDATE orders SET updated_at=now()-interval '1 day' WHERE id='staff-historical'");
    await make('staff-funding','queued',true);
@@ -228,6 +229,17 @@ test('PostgreSQL transactional notification lifecycle and operational security',
    for(const msg of staffSends)assert.deepEqual(Object.keys(msg as object).sort(),['kind','notificationId','version']);
    await acknowledgeStaffOperationalAlert('admin',queued.alerts[0].id);
    assert.equal((await staffOperationalRead('admin',tokens.admin)).unacknowledged,0);
+   await make('staff-assisted','failed',false);
+   await make('staff-unverified-assisted','failed',false);
+   await pool!.query("UPDATE orders SET payment_status='recorded',payment_provider='admin_external' WHERE id IN ('staff-assisted','staff-unverified-assisted')");
+   await pool!.query("INSERT INTO admin_assisted_quotes(id,actor_id,snapshot,expires_at) VALUES('staff-quote','admin','{}',now())");
+   await pool!.query(`INSERT INTO admin_assisted_orders(order_id,quote_id,actor_id,source,request_id,input_hash,snapshot)
+    VALUES('staff-assisted','staff-quote','admin','admin_external','staff-auth','fixture','{"externalReceivedMinor":500,"externalReference":"fixture"}')`);
+   assert.equal(await collectStaffOperationalAlerts(),1);
+   const assisted=(await staffOperationalRead('admin',tokens.admin)).alerts.find(a=>a.reference==='staff-assisted');
+   assert.equal(assisted?.payment_basis,'operator_recorded');
+   assert.equal((await staffOperationalRead('admin',tokens.admin)).alerts.some(a=>a.reference==='staff-unverified-assisted'),false);
+   await acknowledgeStaffOperationalAlert('admin',assisted!.id);
    const incident=randomUUID();
    await pool!.query(`INSERT INTO mysteryhub_operations.checkout_incidents
     (id,service,stage,category,first_failure_at,last_failure_at,affected_attempts,blocked_attempts)
@@ -241,12 +253,12 @@ test('PostgreSQL transactional notification lifecycle and operational security',
    assert.equal(overview.alerts.find(alert=>alert.label==='supplier_capacity')?.resolved,true);
    assert.ok(overview.alerts.some(alert=>alert.label==='supplier_recovered'));
    await processNotificationBatch(capture,25);
-   assert.equal(staffSends.length,3);
-   assert.deepEqual((await pool!.query("SELECT id,status,paid_at,payment_status FROM orders WHERE id LIKE 'staff-%' ORDER BY id")).rows,before);
+   assert.equal(staffSends.length,4);
+   assert.deepEqual((await pool!.query("SELECT id,status,paid_at,payment_status FROM orders WHERE id LIKE 'staff-%' AND id NOT IN ('staff-assisted','staff-unverified-assisted') ORDER BY id")).rows,before);
    await make('staff-revoked','failed',true);
    assert.equal(await collectStaffOperationalAlerts(),1);
    await pool!.query("UPDATE users SET role='customer' WHERE id='admin'");
-   try{await processNotificationBatch(capture,25);assert.equal(staffSends.length,3);}
+   try{await processNotificationBatch(capture,25);assert.equal(staffSends.length,4);}
    finally{await pool!.query("UPDATE users SET role='admin' WHERE id='admin'");}
   }finally{
    if(originalCutoff===undefined)delete process.env.STAFF_OPERATIONAL_PUSH_START_AT;else process.env.STAFF_OPERATIONAL_PUSH_START_AT=originalCutoff;

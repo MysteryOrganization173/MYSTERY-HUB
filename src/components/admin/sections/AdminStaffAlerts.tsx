@@ -7,10 +7,10 @@ import {AdminButton,AdminNotice,AdminPanel,ConfirmAction,StatusPill} from '../ui
 
 type StaffAlert = {
  id:string;label:string;created_at:string;acknowledged_at:string|null;
- reference:string|null;resolved:boolean;delivery:string[]|null;
+ reference:string|null;payment_basis?:'verified'|'operator_recorded';resolved:boolean;delivery:string[]|null;
 };
 type StaffRead = {
- installed:boolean;enabled:boolean;paused:boolean;unacknowledged:number;
+ installed:boolean;enabled:boolean;paused:boolean;unacknowledged:number;hasMore:boolean;
  devices:{id:string;enrolled:boolean;updated_at:string}[];alerts:StaffAlert[];
 };
 type StaffSms = {
@@ -46,6 +46,7 @@ export function AdminStaffAlerts({token,onChanged}:{token:string;onChanged?:()=>
  const [smsEdit,setSmsEdit]=useState(false);
  const [smsError,setSmsError]=useState('');
  const [revision,refresh]=useState(0);
+ const [page,setPage]=useState(0);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
@@ -53,7 +54,7 @@ export function AdminStaffAlerts({token,onChanged}:{token:string;onChanged?:()=>
  useEffect(()=>{
   const abort=new AbortController();
   const timer=window.setTimeout(()=>{
-   void request('','GET',undefined,abort.signal).then(value=>{if(!abort.signal.aborted)setData(value);},e=>{
+   void request('?offset='+page*25,'GET',undefined,abort.signal).then(value=>{if(!abort.signal.aborted)setData(value);},e=>{
     if(!abort.signal.aborted)setError(e.message);
    });
    void request('/sms','GET',undefined,abort.signal).then(value=>{if(!abort.signal.aborted){setSms(value);setSmsError('');}},e=>{
@@ -61,7 +62,7 @@ export function AdminStaffAlerts({token,onChanged}:{token:string;onChanged?:()=>
    });
   },0);
   return ()=>{abort.abort();window.clearTimeout(timer);};
- },[token,revision]);
+ },[token,revision,page]);
  const update=async(action:()=>Promise<unknown>,feedback:string)=>{
   setBusy(true);setError('');setMessage('');
   try{await action();setMessage(feedback);refresh(n=>n+1);onChanged?.();}
@@ -121,6 +122,7 @@ export function AdminStaffAlerts({token,onChanged}:{token:string;onChanged?:()=>
      <div className="flex flex-wrap items-center gap-2"><strong className="mr-auto">{eventLabels[alert.label]??'Operational alert'}</strong>
       <StatusPill tone={alert.resolved||alert.acknowledged_at?'neutral':'warning'}>{alert.resolved?'Resolved':alert.acknowledged_at?'Acknowledged':'New'}</StatusPill>
      </div>
+     {alert.payment_basis==='operator_recorded'&&<p className="text-xs text-slate-400">Externally collected payment recorded by Admin</p>}
      <p className="text-slate-400">{new Date(alert.created_at).toLocaleString('en-GH',{timeZone:'Africa/Accra'})}{alert.delivery?.length?` · ${alert.delivery.map(state=>deliveryLabels[state]??'Unknown status').join(', ')}`:''}</p>
      <div className="flex flex-wrap items-center gap-2">
       {alert.label.startsWith('supplier_')&&!alert.reference&&alert.label!=='supplier_uncertain'&&<a href="/admin#system" className="inline-flex min-h-11 items-center text-emerald-300">Open supplier health</a>}
@@ -129,7 +131,11 @@ export function AdminStaffAlerts({token,onChanged}:{token:string;onChanged?:()=>
      </div>
     </li>)}
    </ul>
-   {!data.alerts.length&&<p className="text-sm text-slate-400">No staff alerts have been recorded.</p>}
+   {!data.alerts.length&&<p className="text-sm text-slate-400">{page?'No alerts on this page.':'No staff alerts have been recorded.'}</p>}
+   {(page>0||data.hasMore)&&<div className="mt-3 flex flex-wrap gap-2">
+    <AdminButton disabled={busy||page===0} onClick={()=>setPage(page-1)}>Previous</AdminButton>
+    <AdminButton disabled={busy||!data.hasMore} onClick={()=>setPage(page+1)}>Next</AdminButton>
+   </div>}
   </AdminPanel>}
  </div>;
 }

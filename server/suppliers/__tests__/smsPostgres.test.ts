@@ -1,8 +1,9 @@
 import express from 'express';
-import {smsPublicRouter} from '../../sms/routes.js';
+import {smsPublicRouter,smsAdminRouter} from '../../sms/routes.js';
 import assert from 'node:assert/strict';import {test,mock} from 'node:test';import {readFileSync} from 'node:fs';import {randomUUID,createHmac} from 'node:crypto';import pg from 'pg';
 import {getPool,initDatabase} from '../../db/connection.js';import {assertSafeTestDatabase} from '../../utils/environment.js';import {AuthStore} from '../../db/authStore.js';import {OrdersStore} from '../../db/ordersStore.js';
 import {AdminAuditStore} from '../../db/adminAuditStore.js';
+import {collectStaffOperationalAlerts} from '../../services/staffOperationalAlerts.js';
 import {collectStaffSmsEscalations,setStaffSmsConsent,staffSmsReadiness} from '../../sms/staffEscalation.js';
 import {SmsService,applyReport} from '../../sms/service.js';import {smsInstalled,smsTransaction} from '../../sms/store.js';import {smsTick,claimSms,expandSmsEvents,startSmsWorker,persistSmsOutcome,reconcileSms} from '../../sms/worker.js';import {ArkeselClient,arkeselConfig,canonicalCallback,signingFingerprint} from '../../sms/arkesel.js';import {resolveAudience,digest,suppressed,suppressedNumbers} from '../../sms/policy.js';
 import {contactUser,contactOrder} from './fixtures/contactHub.js';
@@ -169,13 +170,17 @@ test('native SMS storage, approvals, event capture, crash boundaries and financi
    assert.equal(readiness.mask,'•••• 6666');assert.doesNotMatch(JSON.stringify(readiness),/0245556666|233245556666/);
    assert.equal((await staffSmsReadiness(buyer)).configured,false);
    const paid=contactOrder(buyer,0,{status:'queued',payment_status:'success',failure_reason:'supplier_funding_unavailable',
-    paid_at:earlier,submitted_at:null,delivered_at:null});await OrdersStore.createOrder(paid);
+    paid_at:earlier,submitted_at:null,delivered_at:null});await OrdersStore.createOrder({...paid,updated_at:new Date().toISOString()});
    const add=async(label:string,interval:string)=>{const id=randomUUID();
     await db.query(`INSERT INTO mysteryhub_notifications.events(id,user_id,order_id,event_key,template_id,label,expanded_at,created_at)
       VALUES($1,$2,$3,$4,'staff-operational-v1',$5,now(),now()-$6::interval)`,[id,admin,paid.id,'fixture-'+id,label,interval]);return id;};
    await add('paid_order_failed','45 minutes');await add('supplier_uncertain','1 minute');
    assert.equal(await collectStaffSmsEscalations(),0);
-   const critical=await add('paid_funding_hold','30 minutes');
+   assert.ok(await collectStaffOperationalAlerts()>0);
+   const staff=(await db.query("SELECT id FROM mysteryhub_notifications.events WHERE order_id=$1 AND label='paid_funding_hold'",[paid.id])).rows[0];
+   assert.equal((await db.query('SELECT count(*)::int AS n FROM mysteryhub_notifications.deliveries WHERE event_id=$1',[staff.id])).rows[0].n,0);
+   await db.query("UPDATE mysteryhub_notifications.events SET created_at=now()-interval '30 minutes' WHERE id=$1",[staff.id]);
+   const critical=staff.id;
    await db.query('UPDATE mysteryhub_notifications.settings SET paused=true WHERE id');
    assert.equal(await collectStaffSmsEscalations(),0);
    await db.query('UPDATE mysteryhub_notifications.settings SET paused=false WHERE id');
@@ -195,6 +200,14 @@ test('native SMS storage, approvals, event capture, crash boundaries and financi
    assert.equal(sent,0);
    await smsTick(fixtureApi);assert.equal(sent,1);
    assert.equal((await db.query("SELECT state FROM mysteryhub_sms.messages WHERE id=$1",[message.id])).rows[0].state,'accepted');
+   const app=express();app.use(express.json());app.use('/sms-admin',smsAdminRouter);
+   const http=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>http.once('listening',resolve));
+   try{
+    const base=`http://127.0.0.1:${(http.address() as any).port}/sms-admin`,headers={Authorization:'Bearer sms-fixture-session','Content-Type':'application/json'};
+    const byId=await fetch(base+'/messages/'+message.id,{headers});assert.equal(byId.status,404);
+    const history=await fetch(base+'/history',{method:'POST',headers,body:JSON.stringify({origin:'staff'})});
+    assert.equal(history.status,200);assert.deepEqual((await history.json()).rows,[]);
+   }finally{http.closeAllConnections();await new Promise<void>(resolve=>http.close(()=>resolve()));}
    await db.query('UPDATE mysteryhub_notifications.events SET opened_at=now() WHERE id=$1',[critical]);
    assert.equal(await collectStaffSmsEscalations(),0);
    await setStaffSmsConsent(admin,'sms-fixture-session',false,true);
