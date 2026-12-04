@@ -253,7 +253,7 @@ test('native checkout assistance migration and durable payment-safe cases',{skip
    ];
    try{
     for(const {network,product,recipient,userId,count} of groups){
-     const orders=[],attemptKey=randomUUID();
+     const orders:ReturnType<typeof paymentOrder>[]=[],attemptKey=randomUUID();
      for(let i=0;i<count;i++){
       const order=paymentOrder({...(!userId&&i===0?{id:guestCheckoutId(attemptKey)!}:{}),user_id:userId,network,product_id:product,recipient_phone:recipient,
        payment_reference:`MH_PAY_${network.toUpperCase()}_1790000000000_${100000+i}`,
