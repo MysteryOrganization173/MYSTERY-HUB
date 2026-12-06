@@ -1,3 +1,4 @@
+import {PaidDelayedOrder} from './PaidDelayedOrder';
 import {RecipientWatchPanel} from './RecipientWatchPanel';
 import {CheckoutAssistance} from './CheckoutAssistance';
 import {hasConfirmedAlternativeBundle} from '../../hooks/useDirectCatalog';
@@ -774,7 +775,6 @@ export const CheckoutModal: React.FC = () => {
                     {preflightIssue.message}
                   </div>
 
-                  {isRegularData&&preflightIssue.code==='BENEFICIARY_NOT_ELIGIBLE'&&<p className="text-xs text-slate-400">Paid waiting is currently unavailable. Contact support if you need help with this recipient.</p>}
                   {instantAlternative && <p className="text-sm text-slate-300">Instant Bundles may use a different fulfillment process. Availability does not guarantee this recipient will qualify; their own checkout checks still apply.</p>}
                   {preflightIssue.supportingNote && (
                     <p className="text-[11px] text-slate-400 pt-1 leading-relaxed">
@@ -983,6 +983,13 @@ export const CheckoutModal: React.FC = () => {
             <p className="text-xs text-slate-400 leading-relaxed">Delivered orders sent to the wrong number may not be reversible. Keep your reference to Track Order.</p>
           </section>
           </>}
+          {isRegularData&&sessionToken&&user?.role==='customer'&&!attemptRef&&!recoveryOnly&&!knownReference.current&&
+            (preflightIssue?.code==='BENEFICIARY_NOT_ELIGIBLE'||!preflightIssue&&paymentsPaused)&&isCompleteGhanaPhone(phone.trim())&&
+            <PaidDelayedOrder key={'paid-waiting:'+JSON.stringify([sessionToken,checkoutBundle.id,phone])} token={sessionToken}
+              productId={checkoutBundle.id} recipient={phone.trim()} track={reference=>{void lookupOrderOnServer(reference).then(result=>{
+                if(currentToken.current!==sessionToken||!result.success)return;
+                closeCheckout();openOrderStatus(orderRecordFromLookup(result.order));
+              }).catch(()=>showToast('Open Orders and enter '+reference));}} />}
           {isRegularData&&sessionToken&&user?.role==='customer'&&
             (preflightIssue?.code==='BENEFICIARY_NOT_ELIGIBLE'||!preflightIssue&&paymentsPaused&&!attemptRef&&!recoveryOnly)&&
             isCompleteGhanaPhone(phone.trim())&&

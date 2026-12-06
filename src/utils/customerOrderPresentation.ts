@@ -1,3 +1,4 @@
+import {delayedStageLabels} from '../../shared/paidDelayedOrders';
 import type { AuthenticatedCustomerOrderDetails } from '../../server/types/orders';
 import type { OrderRecord } from '../types';
 import { afaStatusLabel } from '../../shared/afa';
@@ -25,7 +26,7 @@ export type CustomerOrderFilter = 'all' | 'active' | 'delivered' | 'attention' |
 
 export interface CustomerOrderStatus { group: CustomerOrderGroup; label: string }
 
-type StatusInput = Pick<OrderRecord, 'serviceType' | 'serverStatus' | 'status' | 'manualReview' | 'customerResolution' | 'paymentBasis' | 'marketplaceStatus'>;
+type StatusInput = Pick<OrderRecord, 'serviceType' | 'serverStatus' | 'status' | 'manualReview' | 'customerResolution' | 'paymentBasis' | 'marketplaceStatus' | 'delayedStatus'>;
 
 const FINAL_RESOLUTIONS = ['refund_confirmed', 'manual_fulfillment', 'external_compensation'];
 const MARKETPLACE_STAGE_LABELS: Record<string, string> = {
@@ -41,6 +42,14 @@ export function effectiveStatus(order: Pick<OrderRecord, 'serverStatus' | 'statu
 }
 
 export function customerOrderStatus(order: StatusInput): CustomerOrderStatus {
+  if(order.delayedStatus){
+    const stage=order.delayedStatus.status;
+    const group:CustomerOrderGroup=stage==='awaiting_collection'?'awaiting_payment':
+      ['collection_review','supplier_uncertain','review'].includes(stage)?'attention':
+      stage==='delivered'?'delivered':stage==='operator_attested_delivery'?'resolved':
+      stage==='refund_pending'?'refund_pending':stage==='refunded'?'refunded':stage==='cancelled'?'cancelled':'in_progress';
+    return {group,label:delayedStageLabels[stage]};
+  }
   const status = effectiveStatus(order);
   const resolution = order.customerResolution;
   const isAfa = order.serviceType === 'afa';
@@ -183,6 +192,7 @@ export function accountOrderRecord(o: AuthenticatedCustomerOrderDetails): OrderR
     serverStatus: o.status,
     customerResolution: o.customer_resolution,
     paymentBasis: o.payment_basis,
+    delayedStatus: o.delayed_status,
     manualReview: o.manual_review,
     commercialPricing: o.commercial_pricing,
     marketplaceStatus: o.marketplace_status,

@@ -9,7 +9,7 @@ import type { OrderRecord } from '../types/orders.js';
 const wallets = 'mysteryhub_operations.supplier_funding_wallets';
 const commitments = 'mysteryhub_operations.supplier_funding_commitments';
 const freshnessSeconds = 30;
-const reserves = { success_biz_hub: 0, telcogh: 1000 } as const;
+const reserves = { success_biz_hub: 0, telcogh: 0 } as const;
 type Provider = keyof typeof reserves;
 type Wallet = { observed_minor: string | null; observed_at: string | null; reserve_minor: string; opening_exposure_minor: string | null; fresh: boolean };
 type Commitment = { provider: string; currency: string; cost_minor: string; offer_ref: string; attempted_at: Date | null; released_at: Date | null; reacquired_at: Date | null };
@@ -242,23 +242,37 @@ export class SupplierFundingStore {
     }
   }
 
+  static async lockForDelayedOrder(client: PoolClient, order: OrderRecord) {
+    if (!supplierFundingEnabled()) throw new SupplierFundingUnavailable();
+    const { provider, cost, offer } = terms(order);
+    const wallet = await lockWallet(client, provider);
+    const commitment = (await client.query<Commitment>(`SELECT * FROM ${commitments} WHERE order_id=$1 FOR UPDATE`,[order.id])).rows[0];
+    if (!commitment || commitment.provider!==provider || Number(commitment.cost_minor)!==cost ||
+        commitment.offer_ref!==offer || commitment.attempted_at || commitment.released_at ||
+        await available(client,provider,wallet)<0n) throw new SupplierFundingUnavailable();
+  }
+
   /** The last write before a chargeable request. The committed marker is never cleared, even on a timeout. */
-  static async beginAttempt(order: OrderRecord, executionCost: number, executionOffer: string): Promise<boolean> {
+  static async beginAttempt(order: OrderRecord, executionCost: number, executionOffer: string, options?: {client: PoolClient; manual: true}, exactTelecomPayment = false, beforeAttempt?: (client: PoolClient) => Promise<void>): Promise<boolean> {
     const { provider, cost, offer } = terms(order);
     if (cost !== executionCost || offer !== executionOffer) throw new SupplierFundingUnavailable();
-    return fundingTransaction(async client => {
+    const begin = async (client: PoolClient) => {
+      await beforeAttempt?.(client);
       const wallet = await lockWallet(client, provider);
       const commitment = (await client.query<Commitment>(`SELECT * FROM ${commitments} WHERE order_id=$1 FOR UPDATE`, [order.id])).rows[0];
       if (!commitment || commitment.provider !== provider || Number(commitment.cost_minor) !== cost || commitment.offer_ref !== offer) throw new SupplierFundingUnavailable();
       if (commitment.attempted_at) return false;
       const current = await client.query(`SELECT 1 FROM public.orders WHERE id=$1 AND supplier_provider=$2 AND currency='GHS'
-        AND supplier_order_id IS NULL AND submitted_at IS NULL AND status='queued' AND resolution_json IS NULL
-        AND NOT COALESCE(manual_review,false) AND supplier_offer_ref=$3
+        AND supplier_order_id IS NULL AND submitted_at IS NULL AND resolution_json IS NULL
+        AND ((NOT $9::boolean AND status='queued' AND NOT COALESCE(manual_review,false))
+          OR ($9 AND status='paid' AND payment_provider='admin_external' AND payment_status='recorded'
+            AND failure_reason='delayed_manual_claimed')) AND supplier_offer_ref=$3
         AND CASE WHEN service_type='airtime' THEN face_value_minor ELSE supplier_cost_minor END=$4
         AND product_id=$5 AND network=$6 AND recipient_phone=$7 AND payment_reference=$8
         AND ((payment_status='success' AND paid_at IS NOT NULL) OR (payment_provider='complimentary' AND payment_status='not_required')
-          OR (payment_provider='admin_external' AND payment_status='recorded')) FOR UPDATE`, [order.id, provider, offer, cost, order.product_id, order.network, order.recipient_phone, order.payment_reference]);
+          OR (payment_provider='admin_external' AND payment_status='recorded')) FOR UPDATE`, [order.id, provider, offer, cost, order.product_id, order.network, order.recipient_phone, order.payment_reference, !!options]);
       if (!current.rowCount) return false;
+      if (exactTelecomPayment && !await this.exactTelecomPayment(client,order)) return false;
       const released = !!commitment.released_at && !commitment.reacquired_at;
       if (await available(client, provider, wallet) < BigInt(released ? cost : 0)) throw new SupplierFundingUnavailable();
       await client.query(`UPDATE ${commitments} SET attempted_at=clock_timestamp(),attempt_balance_minor=$2,attempt_observed_at=$3,
@@ -268,9 +282,34 @@ export class SupplierFundingStore {
         admin_note=COALESCE(admin_note,'Supplier request started. Reconcile original acceptance if the outcome is unavailable.'),updated_at=clock_timestamp()
         WHERE id=$1`, [order.id]);
       return true;
-    });
+    };
+    return options ? begin(options.client) : fundingTransaction(begin);
   }
 
+
+  static async exactTelecomPayment(client: PoolClient, order: OrderRecord) {
+    if (order.payment_provider==='paystack') {
+      // Its canonical success is written by the existing server verification path.
+      return Boolean(order.paid_at && order.payment_status==='success' && /^sk_live_/.test(process.env.PAYSTACK_SECRET_KEY?.trim()??'') &&
+        ['mtn','telecel'].includes(order.network) && order.payment_reference.startsWith('MH_PAY_'+order.network.toUpperCase()+'_') &&
+        /^MH_PAY_(MTN|TELECEL)_\d+_\d{6}$/.test(order.payment_reference));
+    }
+    if (order.payment_provider==='wallet') {
+      return !!(await client.query(`SELECT 1 FROM public.finance_operations f
+        JOIN public.finance_ledger l ON l.operation_id=f.id AND l.user_id=f.user_id
+        WHERE f.user_id=$1 AND f.kind='purchase' AND f.state='completed' AND f.amount_minor=$3
+          AND f.payload->>'orderId'=$2 AND f.payload->>'productId'=$4 AND f.payload->>'recipient'=$5
+          AND f.payload->>'service'='data' AND l.bucket='wallet' AND l.delta_minor=-$3::bigint
+        LIMIT 1`,[order.user_id,order.id,order.amount,order.product_id,order.recipient_phone])).rowCount;
+    }
+    if (order.payment_provider==='admin_external') {
+      return !!(await client.query(`SELECT 1 FROM public.admin_assisted_orders a WHERE a.order_id=$1 AND a.source='admin_external'
+        AND a.snapshot->>'externalReceivedMinor'=$2 AND a.snapshot->>'recipient'=$3
+        AND a.snapshot->'product'->>'id'=$4 AND nullif(btrim(a.snapshot->>'externalReference'),'') IS NOT NULL`,
+      [order.id,String(order.amount),order.recipient_phone,order.product_id])).rowCount;
+    }
+    return false;
+  }
 
   /** Internal boundary for a qualified adapter with authenticated debit evidence AND read-after-debit wallet consistency.
    * SBH's currently qualified responses have neither guarantee, so no current supplier callback calls this function.

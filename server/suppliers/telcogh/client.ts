@@ -36,7 +36,7 @@ async function readJson(response: Response): Promise<ObjectRow> {
 
 export type DataNetwork = 'mtn' | 'telecel';
 export interface TelcoghProduct {
-  productId: number; network: DataNetwork; size: string; name: string; validity: string; costMinor: number; supplierSize?: string; networkSizeAmbiguous?: true;
+  productId: number; network: DataNetwork; size: string; name: string; validity: string | null; costMinor: number; supplierSize?: string; networkSizeAmbiguous?: true;
 }
 export interface TelcoghCatalogueEntry {
   productId: number;
@@ -58,13 +58,14 @@ export interface TelcoghMapping extends Omit<TelcoghProduct, 'costMinor'> {
   statusParameter: 'order_reference' | 'reference';
   submissionSelector: 'product_id' | 'network_size';
   statuses: QualifiedStatuses;
+  supplierStatedValidityDays?: 90;
 }
 export const qualifiedTelcoghMappings: readonly TelcoghMapping[] = Object.freeze([]);
 
 export function matchTelcoghProduct(products: readonly TelcoghProduct[], mapping: TelcoghMapping) {
   const matches = products.filter(p => p.productId === mapping.productId);
   const p = matches[0];
-  if (matches.length !== 1 || !mapping.validity.trim() || (mapping.submissionSelector === 'network_size' &&
+  if (matches.length !== 1 || !(mapping.validity?.trim() || mapping.validity === null && mapping.supplierStatedValidityDays === 90) || (mapping.submissionSelector === 'network_size' &&
       (p.networkSizeAmbiguous || products.filter(other => other.network === mapping.network && other.size === mapping.size).length !== 1)) || p.network !== mapping.network || p.size !== mapping.size ||
       p.name !== mapping.name || p.validity !== mapping.validity || (p.supplierSize??p.size)!==(mapping.supplierSize??mapping.size)) throw new TelcoghError('unqualified_product');
   return p;
@@ -76,17 +77,26 @@ const networkOf = (v: unknown) => typeof v === 'string' ? v.toLowerCase() : '';
 const sizeOf = (v: unknown) => typeof v === 'string' ? v.trim().replaceAll(' ', '').toUpperCase() : '';
 const phoneOf = (v: unknown) => typeof v === 'string' ? validateAndNormalizeGhanaPhone(v).formattedLocal : null;
 
-export interface TelcoghOrderEvidence { reference: string; recipient: string; size: string; network: DataNetwork; costMinor: number }
+export interface TelcoghOrderEvidence { reference: string; recipient: string; size: string; network: DataNetwork; costMinor: number; notBefore?:string|Date }
 export interface QualifiedStatuses { processing: readonly string[]; delivered: readonly string[]; failed: readonly string[] }
+export const telcoghCompletedStatuses: QualifiedStatuses = {processing:[],delivered:['completed'],failed:[]};
 const noTerminals: QualifiedStatuses = {processing:[],delivered:[],failed:[]};
 export function telcoghStatus(status: unknown, contract = noTerminals, completedAt?:unknown) {
-  if (status === 'PAID') return 'accepted' as const;
   if (typeof status !== 'string') return 'unknown' as const;
-  const matches = (['processing','delivered','failed'] as const).filter(k => contract[k].includes(status));
+  const normalized = status.trim().toLowerCase();
+  if (normalized === 'paid') return 'accepted' as const;
+  const matches = (['processing','delivered','failed'] as const).filter(k => contract[k].some(value=>value.trim().toLowerCase()===normalized));
   if (matches.length !== 1) return 'unknown' as const;
   if (matches[0] === 'delivered' && (typeof completedAt !== 'string' || !Number.isFinite(Date.parse(completedAt)) ||
       Date.parse(completedAt) > Date.now())) return 'unknown' as const;
   return matches[0];
+}
+
+function happenedSince(value:unknown,notBefore:string|Date) {
+  if(typeof value!=='string'||!/T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[-+]\d{2}:\d{2})$/.test(value))return false;
+  const observed=Date.parse(value),start=new Date(notBefore).getTime();
+  // Provider timestamps may be truncated to whole seconds.
+  return Number.isFinite(observed)&&Number.isFinite(start)&&observed>=Math.floor(start/1000)*1000&&observed<=Date.now();
 }
 
 const rootFields=['status','code','data','count','balance','currency','available','enabled','services','products','message'];
@@ -111,6 +121,8 @@ function catalogShape(data:unknown[]) {
 }
 
 export class TelcoghClient {
+  static qualifications() { return qualifiedTelcoghMappings; }
+
   constructor(private readonly key: string, private readonly request = fetch,
     private readonly auth: 'bearer' | 'x-api-key' = 'bearer',
     private readonly observeRead?: (data:TelcoghReadObservation)=>void) {}
@@ -235,7 +247,7 @@ export class TelcoghClient {
     return {entries,rejected,unsupported};
   }
 
-  async products(): Promise<TelcoghProduct[]> {
+  async products(allowBlankValidityIds:readonly number[]=[]): Promise<TelcoghProduct[]> {
     const catalogue = await this.catalogue();
     // A bad row in an executable network may conflict with a route using network+size.
     const unresolved = catalogue.rejected.find(p=>p.network!=='airteltigo');
@@ -245,48 +257,66 @@ export class TelcoghClient {
       const key=item.network+':'+item.size;
       sizes.set(key,(sizes.get(key)??0)+1);
     }
-    return catalogue.entries.flatMap(p=>p.network==='airteltigo'||p.availability==='unavailable'||!p.validity
+    return catalogue.entries.flatMap(p=>p.network==='airteltigo'||p.availability==='unavailable'||!p.validity&&!allowBlankValidityIds.includes(p.productId)
       ? [] : [{productId:p.productId,network:p.network,size:p.size,name:p.name,validity:p.validity,costMinor:p.costMinor,
         ...(p.supplierSize!==p.size?{supplierSize:p.supplierSize}:{}),
         ...((sizes.get(p.network+':'+p.size)??0)>1?{networkSizeAmbiguous:true as const}:{})}]);
   }
 
-  async status(order: TelcoghOrderEvidence, parameter: 'order_reference' | 'reference' = 'order_reference', contract = noTerminals) {
+  async status(order: TelcoghOrderEvidence, parameter: 'order_reference' | 'reference' = 'order_reference', contract = noTerminals, verifyTerminalInHistory = false) {
     if (!referenceOk(order.reference) || !phoneOf(order.recipient)) return invalid();
     const data = row((await this.call('status?' + parameter + '=' + encodeURIComponent(order.reference))).data);
     if (data.order_reference !== order.reference || phoneOf(data.customer_phone) !== phoneOf(order.recipient) ||
         sizeOf(data.package_size) !== order.size) return invalid();
-    return telcoghStatus(data.order_status,contract,data.completed_at);
+    const status=telcoghStatus(data.order_status,contract,data.completed_at);
+    if (('network' in data && networkOf(data.network)!==order.network) ||
+        ('total_amount' in data && minor(data.total_amount)!==order.costMinor)) return invalid();
+    // A status response without the network cannot verify a terminal outcome.
+    if(status==='delivered'||status==='failed'){
+      if(order.notBefore&&!happenedSince(data.completed_at,order.notBefore))return 'unknown';
+      if(!('network' in data))return verifyTerminalInHistory?this.history(order,contract):'unknown';
+    }
+    return status;
   }
 
   async history(order: TelcoghOrderEvidence, contract = noTerminals) {
+    return (await this.historyReceipt(order,contract))?.state??'unknown';
+  }
+
+  async historyReceipt(order: TelcoghOrderEvidence, contract = noTerminals) {
     if (!referenceOk(order.reference) || !phoneOf(order.recipient)) return invalid();
     const result = await this.call('orders?limit=20');
     if (!Array.isArray(result.data) || result.count !== result.data.length || result.data.length > 20) return invalid();
     const matches = result.data.map(row).filter(o => o.order_reference === order.reference);
-    if (!matches.length) return 'unknown' as const;
+    if (!matches.length) return null;
     const o = matches[0];
     if (matches.length !== 1 || networkOf(o.network) !== order.network || sizeOf(o.package_size) !== order.size ||
         phoneOf(o.recipient) !== phoneOf(order.recipient) || minor(o.total_amount) !== order.costMinor) return invalid();
-    return telcoghStatus(o.order_status,contract,o.completed_at);
+    let state=telcoghStatus(o.order_status,contract,o.completed_at);
+    if(order.notBefore&&(!happenedSince(o.created_at,order.notBefore)||
+        ['delivered','failed'].includes(state)&&!happenedSince(o.completed_at,order.notBefore)))state='unknown';
+    return {reference:order.reference,state,orderAmountMinor:order.costMinor,observedAt:new Date().toISOString()};
+
   }
 
   /** Only for the funded fulfillment boundary. The latch must commit before the single external POST. */
-  async submit(order: OrderRecord, products: readonly TelcoghProduct[], mapping:TelcoghMapping) {
+  async submit(order: OrderRecord, products: readonly TelcoghProduct[], mapping:TelcoghMapping, beforeAttempt?: (client: import('pg').PoolClient) => Promise<void>) {
     const product = matchTelcoghProduct(products,mapping);
     const phone = phoneOf(order.recipient_phone);
-    if (mapping.auth !== this.auth || !process.env.PAYSTACK_SECRET_KEY?.trim().startsWith('sk_live_') ||
+    if (mapping.auth !== this.auth || order.payment_provider==='paystack' && !process.env.PAYSTACK_SECRET_KEY?.trim().startsWith('sk_live_') ||
         mapping.hubProductId !== order.product_id || !supplierFundingEnabled() || order.supplier_provider !== 'telcogh' || order.service_type !== 'data' ||
-        order.store_context || order.marketplace_context || order.payment_status !== 'success' || !order.paid_at ||
-        !['wallet','paystack'].includes(order.payment_provider) || order.network !== product.network ||
+        order.store_context || order.marketplace_context || order.payment_provider==='admin_external'&&!beforeAttempt ||
+        !(order.payment_provider==='admin_external' ? order.payment_status==='recorded' :
+          ['wallet','paystack'].includes(order.payment_provider) && order.payment_status==='success' && order.paid_at) ||
+        order.network !== product.network ||
         order.bundle_size_snapshot !== product.size || order.supplier_offer_ref !== String(product.productId) ||
         order.supplier_cost_minor !== product.costMinor) throw new TelcoghError('unqualified_product');
     if (!phone || !Number.isSafeInteger(product.productId) || product.productId <= 0 ||
         !['mtn','telecel'].includes(product.network)) throw new TelcoghError('unqualified_product');
-    if (!await SupplierFundingStore.beginAttempt(order,product.costMinor,String(product.productId))) throw new TelcoghError('uncertain_submission');
+    if (!await SupplierFundingStore.beginAttempt(order,product.costMinor,String(product.productId),undefined,true,beforeAttempt)) throw new TelcoghError('uncertain_submission');
     // Use exactly the account-qualified request form. Never retry with the other selector.
     const payload = mapping.submissionSelector === 'product_id' ? {product_id:product.productId,phone}
-      : {network:product.network.toUpperCase(),recipient:phone,package_size:product.supplierSize??product.size};
+      : {network:product.network.toUpperCase(),recipient:phone,package_size:product.size};
     const receipt = await this.call('data',payload);
     let charged: number;
     try { charged = minor(receipt.amount); } catch { throw new TelcoghError('uncertain_submission'); }

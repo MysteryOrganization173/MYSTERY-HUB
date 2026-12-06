@@ -1,3 +1,5 @@
+import {telcoghCapacityIncidents,telcoghCapacityStorage} from '../db/telcoghCapacityIncidents.js';
+import {supplierFundingEnabled} from '../db/supplierFundingStore.js';
 import type {PoolClient} from 'pg';
 import {getPool} from '../db/connection.js';
 import {FinanceError} from '../db/financeStore.js';
@@ -12,12 +14,18 @@ const recordedAssistedCollection=`(o.payment_provider='admin_external' AND o.pay
  SELECT 1 FROM public.admin_assisted_orders a WHERE a.order_id=o.id AND a.source='admin_external'
    AND a.snapshot->>'externalReceivedMinor'=o.amount::text AND nullif(btrim(a.snapshot->>'externalReference'),'') IS NOT NULL
 ))`;
+const reviewAt="CASE WHEN o.commercial_context ? 'paidWaiting' THEN (to_jsonb(o)->>'delayed_review_at')::timestamptz END";
+const delayedOverdue=`(o.commercial_context ? 'paidWaiting' AND (${reviewAt})<=now()
+ AND o.failure_reason IS DISTINCT FROM 'delayed_operator_delivered')`;
+const orderAlertObservedAt=`CASE WHEN (${delayedOverdue}) THEN greatest(o.updated_at,${reviewAt}) ELSE o.updated_at END`;
 export const staffOrderNeedsAttention=`(${verifiedCollection} OR ${recordedAssistedCollection})
  AND o.service_type='data' AND o.store_context IS NULL AND o.marketplace_context IS NULL
  AND o.archived_at IS NULL AND (
    o.resolution_json->>'supplierInvestigation'='open' OR (
     coalesce(o.resolution_json->>'stage','')<>'resolved' AND o.status NOT IN ('delivered','refunded') AND (
-     o.failure_reason IN ('supplier_funding_unavailable','supplier_submission_uncertain')
+     o.failure_reason IN ('supplier_funding_unavailable','supplier_submission_uncertain','delayed_waiting_eligibility',
+       'delayed_ready_manual','delayed_funding_hold','delayed_review')
+     OR ${delayedOverdue}
      OR o.status IN ('failed','refund_pending','cancelled','expired'))))`;
 const openIncident=`i.recovered_at IS NULL AND i.blocked_attempts>0 AND i.service='data'
  AND i.stage IN ('services','catalog','wallet') AND i.category NOT IN ('internal_error','application_error')`;
@@ -26,11 +34,14 @@ const validBinding=`x.device_id=d.id AND x.user_id=d.user_id AND x.binding_versi
  AND s.user_id=d.user_id AND s.expires_at>now() AND u.role='admin' AND u.status='active' AND NOT coalesce(u.must_change_password,false)`;
 export const staffOrderCategory=`CASE WHEN o.failure_reason='supplier_submission_uncertain'
     OR o.resolution_json->>'supplierInvestigation'='open' THEN 'supplier_uncertain'
-  WHEN o.failure_reason='supplier_funding_unavailable' THEN 'paid_funding_hold'
   WHEN o.status='refund_pending'
     OR (o.payment_provider='paystack' AND o.manual_review AND o.status IN ('cancelled','expired')) THEN 'reconciliation_required'
+  WHEN ${delayedOverdue} THEN 'delayed_review_due'
+  WHEN o.failure_reason IN ('supplier_funding_unavailable','delayed_funding_hold') THEN 'paid_funding_hold'
+  WHEN o.failure_reason='delayed_ready_manual' THEN 'delayed_manual_ready'
+  WHEN o.failure_reason='delayed_waiting_eligibility' THEN 'delayed_payment_recorded'
   ELSE 'paid_order_failed' END`;
-export const staffAlertIsCritical="e.label IN ('paid_funding_hold','supplier_uncertain','reconciliation_required')";
+export const staffAlertIsCritical="e.label IN ('paid_funding_hold','supplier_uncertain','reconciliation_required','delayed_review_due')";
 export const staffPushCutoff=()=>{
  const cutoff=process.env.STAFF_OPERATIONAL_PUSH_START_AT;
  return process.env.STAFF_OPERATIONAL_PUSH_ENABLED==='true'&&cutoff&&
@@ -45,17 +56,27 @@ export async function collectStaffOperationalAlerts(){
  if(!cutoff||!getPool())return 0;
  return notificationTransaction(async c=>{
    if(!await installed(c))return 0;
+   const telcogh=supplierFundingEnabled()&&await telcoghCapacityStorage(c);
+   const capacityEvents=telcogh?`UNION ALL
+        SELECT NULL,a.user_id,'telcogh_paused',i.paused_at,'staff-v1:telcogh-pause:'||i.id||':'||a.user_id
+        FROM ${telcoghCapacityIncidents} i CROSS JOIN admins a
+        WHERE i.recovered_at IS NULL AND i.paused_at>=$1::timestamptz AND i.paused_at>now()-interval '24 hours'
+        UNION ALL
+        SELECT NULL,a.user_id,'telcogh_recovered',i.recovered_at,'staff-v1:telcogh-recovery:'||i.id||':'||a.user_id
+        FROM ${telcoghCapacityIncidents} i CROSS JOIN admins a
+        WHERE i.recovered_at>=$1::timestamptz AND i.recovered_at>now()-interval '24 hours'
+          AND EXISTS(SELECT 1 FROM ${n}.events e WHERE e.event_key='staff-v1:telcogh-pause:'||i.id||':'||a.user_id)`:'';
    // A read-only observation of durable business state. Concurrent workers never enqueue the same owner/order alert twice.
    const inserted=await c.query(`WITH admins AS (
        SELECT id AS user_id FROM public.users WHERE role='admin' AND status='active'
          AND NOT coalesce(must_change_password,false)
      ), candidates AS (
        SELECT * FROM (
-        SELECT o.id AS order_id,a.user_id,${staffOrderCategory} AS label,o.updated_at AS observed_at,
+        SELECT o.id AS order_id,a.user_id,${staffOrderCategory} AS label,${orderAlertObservedAt} AS observed_at,
           'staff-v1:order:'||md5(o.id||':'||a.user_id)||':'||(${staffOrderCategory}) AS event_key
         FROM public.orders o CROSS JOIN admins a
-        WHERE ${staffOrderNeedsAttention} AND o.updated_at >= $1::timestamptz
-          AND o.updated_at>now()-interval '24 hours'
+        WHERE ${staffOrderNeedsAttention} AND (${orderAlertObservedAt}) >= $1::timestamptz
+          AND (${orderAlertObservedAt})>now()-interval '24 hours'
           AND NOT EXISTS (SELECT 1 FROM public.order_test_fixtures f WHERE f.order_id=o.id)
         UNION ALL
         SELECT NULL,a.user_id,CASE WHEN i.category='wallet_low' THEN 'supplier_capacity' ELSE 'supplier_incident' END,i.first_failure_at,
@@ -68,6 +89,7 @@ export async function collectStaffOperationalAlerts(){
         FROM ${incidents} i CROSS JOIN admins a
         WHERE i.recovered_at>=$1::timestamptz AND i.recovered_at>now()-interval '24 hours'
           AND EXISTS (SELECT 1 FROM ${n}.events e WHERE e.event_key='staff-v1:incident:'||i.id||':'||a.user_id)
+        ${capacityEvents}
        ) observations
        WHERE NOT EXISTS (SELECT 1 FROM ${n}.events e WHERE e.event_key=observations.event_key)
        ORDER BY observed_at,event_key LIMIT 20
@@ -91,6 +113,10 @@ export async function collectStaffOperationalAlerts(){
 export async function maySendStaffOperationalAlert(job:{device_id:string;user_id:string;binding_version:number}, alert:{order_id:string|null;created_at:Date;event_key:string;label:string}){
  const cutoff=staffPushCutoff(),db=getPool();
  if(!cutoff||!db||alert.created_at.getTime()<Date.parse(cutoff)||!await installed(db))return false;
+   const telcogh=alert.label==='telcogh_paused'||alert.label==='telcogh_recovered';
+   const capacity=telcogh&&await telcoghCapacityStorage(db)?`OR EXISTS (
+     SELECT 1 FROM ${telcoghCapacityIncidents} i WHERE i.id::text=split_part($6,':',3)
+      AND CASE WHEN $5='telcogh_recovered' THEN i.recovered_at IS NOT NULL ELSE i.recovered_at IS NULL END)`:'';
    return !!(await db.query(`SELECT 1 FROM ${n}.staff_devices x JOIN ${n}.devices d ON d.id=x.device_id
      JOIN public.sessions s ON s.id=d.session_id JOIN public.users u ON u.id=d.user_id
      JOIN ${n}.settings settings ON settings.id AND NOT settings.paused
@@ -99,15 +125,25 @@ export async function maySendStaffOperationalAlert(job:{device_id:string;user_id
          OR ($5 IN ('supplier_incident','supplier_capacity','supplier_recovered') AND EXISTS (
           SELECT 1 FROM ${incidents} i WHERE i.id::text=split_part($6,':',3)
            AND CASE WHEN $5='supplier_recovered' THEN i.recovered_at IS NOT NULL ELSE (${openIncident}) END
-         )))`,
+         )) ${capacity})`,
      [job.device_id,job.user_id,job.binding_version,alert.order_id,alert.label,alert.event_key])).rowCount;
 }
 
+async function capacityJoin(db:NonNullable<ReturnType<typeof getPool>>) {
+ const present=supplierFundingEnabled()&&await telcoghCapacityStorage(db);
+ return {
+  join:present?`LEFT JOIN ${telcoghCapacityIncidents} tc ON e.label='telcogh_paused' AND tc.id::text=split_part(e.event_key,':',3)`:'',
+  open:present?"OR (tc.id IS NOT NULL AND tc.recovered_at IS NULL) OR e.label='telcogh_recovered'":'',
+  resolved:present?"WHEN e.label='telcogh_paused' THEN tc.recovered_at IS NOT NULL":'',
+ };
+}
 async function unreadCount(db:NonNullable<ReturnType<typeof getPool>>,actor:string) {
+ const capacity=await capacityJoin(db);
  const result=await db.query(`SELECT count(*)::int AS n FROM ${n}.events e LEFT JOIN public.orders o ON o.id=e.order_id
     LEFT JOIN ${incidents} i ON e.label IN ('supplier_incident','supplier_capacity') AND i.id::text=split_part(e.event_key,':',3)
+    ${capacity.join}
     WHERE e.user_id=$1 AND e.template_id=$2 AND e.opened_at IS NULL
-     AND (((${staffOrderNeedsAttention}) AND e.label=(${staffOrderCategory})) OR (i.id IS NOT NULL AND ${openIncident}) OR e.label='supplier_recovered')`,[actor,STAFF_OPERATIONAL_TEMPLATE]);
+     AND (((${staffOrderNeedsAttention}) AND e.label=(${staffOrderCategory})) OR (i.id IS NOT NULL AND ${openIncident}) OR e.label='supplier_recovered' ${capacity.open})`,[actor,STAFF_OPERATIONAL_TEMPLATE]);
  return Number(result.rows[0]?.n??0);
 }
 
@@ -121,6 +157,7 @@ export async function staffOperationalUnread(actor:string):Promise<number|null|u
 export async function staffOperationalRead(actor:string,token:string,offset=0){
  const db=getPool();
  if(!db||!await installed(db))return {installed:false,enabled:false,paused:true,devices:[],alerts:[],unacknowledged:0,hasMore:false};
+ const capacity=await capacityJoin(db);
  const [devices,alerts,count,policy]=await Promise.all([
   db.query(`SELECT d.id,(x.binding_version=d.binding_version AND x.user_id=d.user_id) IS TRUE AS enrolled,d.updated_at
     FROM ${n}.devices d JOIN sessions s ON s.id=d.session_id AND s.user_id=d.user_id
@@ -130,10 +167,11 @@ export async function staffOperationalRead(actor:string,token:string,offset=0){
     CASE WHEN o.id IS NOT NULL AND ${staffOrderNeedsAttention} AND e.label=(${staffOrderCategory}) THEN o.public_reference END AS reference,
     CASE WHEN o.payment_provider='admin_external' THEN 'operator_recorded' WHEN o.id IS NOT NULL THEN 'verified' END AS payment_basis,
     CASE WHEN e.order_id IS NOT NULL THEN NOT coalesce((${staffOrderNeedsAttention}) AND e.label=(${staffOrderCategory}),false)
-      WHEN e.label IN ('supplier_incident','supplier_capacity') THEN i.recovered_at IS NOT NULL ELSE false END AS resolved,
+      WHEN e.label IN ('supplier_incident','supplier_capacity') THEN i.recovered_at IS NOT NULL ${capacity.resolved} ELSE false END AS resolved,
     (SELECT array_agg(DISTINCT q.state) FROM ${n}.deliveries q WHERE q.event_id=e.id) AS delivery
     FROM ${n}.events e LEFT JOIN public.orders o ON o.id=e.order_id
     LEFT JOIN ${incidents} i ON e.label IN ('supplier_incident','supplier_capacity') AND i.id::text=split_part(e.event_key,':',3)
+    ${capacity.join}
     WHERE e.user_id=$1 AND e.template_id=$2
     ORDER BY resolved,(e.opened_at IS NOT NULL),(${staffAlertIsCritical}) DESC,e.created_at DESC,e.id DESC
     LIMIT 26 OFFSET $3`,[actor,STAFF_OPERATIONAL_TEMPLATE,offset]),

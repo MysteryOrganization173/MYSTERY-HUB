@@ -15,6 +15,7 @@ export async function checkAutomaticAssistedConflict(client:PoolClient,order:Ord
   await lockAssistedRecipient(client,order.product_id,order.recipient_phone);
   const active=await client.query(`SELECT 1 FROM orders WHERE product_id=$1 AND recipient_phone=ANY($2::text[])
     AND payment_provider='admin_external' AND (status IN ('paid','queued','submitted','processing','refund_pending')
+      OR (status='pending_payment' AND commercial_context ? 'paidWaiting')
       OR manual_review OR created_at>now()-interval '5 minutes') LIMIT 1`,
   [order.product_id,getGhanaPhoneLookupVariants(order.recipient_phone)]);
   if(active.rowCount)throw new FinanceError('An assisted order for this bundle and recipient already exists. Contact support before paying again.',409);

@@ -1,3 +1,4 @@
+import {paidDelayedStage,type DelayedCustomerStatus} from '../../shared/paidDelayedOrders.js';
 import {isUnpaidFailedAttempt} from '../services/orderManagementPolicy.js';
 /**
  * Controlled Order Status Types & Core Server Domain Model
@@ -19,6 +20,7 @@ export type OrderStatus =
 export interface OrderRecord {
   archived_at?: string | null;
   resolution_json?: import('./orderResolution.js').OrderResolution | null;
+  delayed_review_at?: string | null;
   commercial_context?: import('../../shared/directPricing.js').CommercialSnapshot | null;
   campaign_context?: import('../../shared/campaigns.js').CampaignSnapshot|null;
   store_context?: import('../../shared/storeEconomics.js').StoreSnapshot | null;
@@ -90,6 +92,7 @@ export type SafePublicOrderDetails = Pick<
 > & {
   classification?: 'unpaid_attempt'|'order';
   payment_basis?: 'complimentary'|'operator_recorded';
+  delayed_status?: DelayedCustomerStatus;
   commercial_pricing?: {regularMinor:number;discountMinor:number;paidMinor:number};
   customer_resolution?: import('./orderResolution.js').CustomerResolution;
   amount_ghc: number;
@@ -189,8 +192,9 @@ export function toSafePublicOrder(order: OrderRecord): SafePublicOrderDetails {
 
   return {
     public_reference: order.public_reference,
-    ...(['complimentary','admin_external'].includes(order.payment_provider)?{payment_basis:order.payment_provider==='complimentary'?'complimentary' as const:'operator_recorded' as const}:{}),
+    ...((order.payment_provider==='complimentary'||order.payment_provider==='admin_external'&&order.payment_status==='recorded')?{payment_basis:order.payment_provider==='complimentary'?'complimentary' as const:'operator_recorded' as const}:{}),
     ...(order.resolution_json?.outcome ? {customer_resolution: order.resolution_json.stage==='resolved'?(order.resolution_json.outcome==='manual_fulfillment'?'manual_fulfillment' as const:order.resolution_json.outcome==='external_compensation'?'external_compensation' as const:'refund_confirmed' as const):order.resolution_json.stage==='refund_pending'?'refund_pending' as const:'review' as const} : ['refund_pending','failed','refunded','cancelled','expired'].includes(order.status)&&order.payment_status==='success'?{customer_resolution:'review' as const}:{}),
+    ...(order.commercial_context?.paidWaiting?{delayed_status:{status:paidDelayedStage(order),updatedAt:order.updated_at,reviewAt:order.delayed_review_at}}:{}),
     manual_review: Boolean(order.manual_review),
     recipient_phone: maskOrderRecipient(order.recipient_phone),
     network: order.network,
