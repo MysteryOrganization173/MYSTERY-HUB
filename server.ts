@@ -1,3 +1,4 @@
+import {paidDelayedOrdersRouter,adminPaidDelayedOrdersRouter} from './server/routes/paidDelayedOrdersApi.js';
 import {recipientWatchRouter,adminRecipientWatchRouter} from './server/routes/recipientWatchApi.js';
 import {enforceOperatingMode} from './server/middleware/operatingMode.js';
 import {operatingStatus} from './server/services/operatingMode.js';
@@ -102,6 +103,8 @@ app.use('/api/admin/analytics',adminGrowthAnalyticsRouter);
 // Mount Core Payments & Orders API Router
 app.use('/api/sms',smsPublicRouter);
 app.use('/api/admin/sms',smsAdminRouter);
+app.use('/api/paid-delayed-orders',paidDelayedOrdersRouter);
+app.use('/api/admin/paid-delayed-orders',adminPaidDelayedOrdersRouter);
 app.use('/api/recipient-watches',recipientWatchRouter);
 app.use('/api/admin/recipient-watches',adminRecipientWatchRouter);
 app.use('/api/notifications',notificationRouter);

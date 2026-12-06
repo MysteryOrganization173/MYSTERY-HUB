@@ -89,6 +89,7 @@ export function orderRecordFromLookup(order: import('../services/apiClient').Loo
     serverStatus: status,
     customerResolution: order.customer_resolution,
     paymentBasis: order.payment_basis,
+    delayedStatus: order.delayed_status,
     serviceType: order.service_type,
     manualReview: order.manual_review,
     commercialPricing: order.commercial_pricing,

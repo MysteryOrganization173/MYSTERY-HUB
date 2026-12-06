@@ -185,7 +185,7 @@ const reconcilable=(o:OrderRecord)=>closedUnpaid(o)&&isDirectDataCheckout(o)&&
 
 /** Verify outside the SQL transaction, then pin the exact historical rows under lock at authorization. */
 export async function ensureNoConflictingPayment(productId:string,recipient:string,client?:PoolClient,authorizedOriginalId?:string|null,
-    reconciled?:readonly ReconciledAssistedPayment[]):Promise<ReconciledAssistedPayment[]> {
+    reconciled?:readonly ReconciledAssistedPayment[], delayedCollectionOrderId?:string):Promise<ReconciledAssistedPayment[]> {
   const variants=getGhanaPhoneLookupVariants(recipient);
   const db=client??getPool();
   const attempts=db?(await db.query<OrderRecord>(`SELECT * FROM orders WHERE product_id=$1 AND recipient_phone=ANY($2::text[])
@@ -208,8 +208,11 @@ export async function ensureNoConflictingPayment(productId:string,recipient:stri
         ['success','recorded'].includes(o.payment_status)&&Date.parse(o.created_at)>Date.now()-300000||
         o.payment_provider==='admin_external'&&o.status==='failed'));
   const conflict=()=>new FinanceError('An existing payment attempt for this bundle needs review. Paystack must confirm any closed attempt is unpaid before another order can be authorized.',409);
-  const unresolved=attempts.filter(o=>!(o.id===authorizedOriginalId&&closedUnpaid(o)&&
-    o.failure_reason==='supplier_funding_initialization_never_started'));
+  const unresolved=attempts.filter(o=>!(o.payment_provider==='admin_external'&&o.commercial_context?.paidWaiting&&closedUnpaid(o)&&
+    o.failure_reason==='delayed_collection_never_offered')&&!(o.id===authorizedOriginalId&&closedUnpaid(o)&&
+    o.failure_reason==='supplier_funding_initialization_never_started') &&
+    !(o.id===delayedCollectionOrderId && o.payment_provider==='admin_external' && ['pending_payment','paid','queued'].includes(o.status) &&
+      ['pending','recorded'].includes(o.payment_status) && o.commercial_context?.paidWaiting && !o.supplier_order_id && !o.paid_at));
   if(unresolved.some(o=>!reconcilable(o)))throw conflict();
   const matches=(o:OrderRecord,e:ReconciledAssistedPayment)=>e.orderId===o.id&&e.reference===o.payment_reference&&
     e.amountMinor===o.amount&&e.currency===o.currency&&Date.now()-Date.parse(e.checkedAt)<60_000;

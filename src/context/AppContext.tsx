@@ -55,6 +55,7 @@ export type AccountSection = 'notifications';
  * owner details, so a masked public lookup can update an account order without overwriting what the owner may see.
  */
 export interface OrderStatusUpdate {
+  delayedStatus?: OrderRecord['delayedStatus'];
   serverStatus?: string;
   statusMessage?: string;
   manualReview?: boolean;
@@ -383,6 +384,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       statusMessage: extra && 'statusMessage' in extra ? extra.statusMessage : order.statusMessage,
       manualReview: extra?.manualReview ?? order.manualReview,
       customerResolution: extra && 'customerResolution' in extra ? extra.customerResolution : order.customerResolution,
+      delayedStatus: extra && 'delayedStatus' in extra ? extra.delayedStatus : order.delayedStatus,
       paymentBasis: extra && 'paymentBasis' in extra ? extra.paymentBasis : order.paymentBasis,
       marketplaceStatus: extra && 'marketplaceStatus' in extra ? extra.marketplaceStatus : order.marketplaceStatus,
       updatedAt: new Date().toISOString(),

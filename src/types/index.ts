@@ -66,6 +66,7 @@ export interface OrderRecord {
   manualReview?: boolean;
   customerResolution?:import('../../server/types/orderResolution').CustomerResolution;
   paymentBasis?:'complimentary'|'operator_recorded';
+  delayedStatus?:import('../../shared/paidDelayedOrders').DelayedCustomerStatus;
   marketplaceStatus?: string | null; // Presentation only: Marketplace fulfilment stage from the server.
   deliveredAt?: string | null; // Server delivery time, when reported.
   serverStatus?: string; // Raw backend status e.g. 'refund_pending', 'delivered'

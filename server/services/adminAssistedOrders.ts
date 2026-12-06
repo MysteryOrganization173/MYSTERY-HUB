@@ -17,7 +17,7 @@ import {getGhanaPhoneLookupVariants,validateAndNormalizeGhanaPhone} from '../uti
 import {resolveSupplierPackage} from '../suppliers/successBizHub/catalogResolver.js';
 import {toAdminOrderDetails,type OrderRecord} from '../types/orders.js';
 import type {AssistedProduct,AssistedQuote,AssistedDecision,AssistedSource,AssistedCheck} from '../../shared/adminAssistedOrders.js';
-const collectionSetting='assisted-momo-collection';
+export const collectionSetting='assisted-momo-collection';
 const text=(value:unknown,label:string,min=2,max=1000)=>{if(typeof value!=='string'||value.trim().length<min||value.trim().length>max||/[<>\x00-\x1f]|sk_(live|test)_|Bearer\s/i.test(value))throw new FinanceError(`Provide ${label} without secrets.`);return value.trim();};
 const canonical=(value:any):any=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])])):value;
 const digest=(value:unknown)=>createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');

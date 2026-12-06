@@ -488,7 +488,7 @@ export class FulfilmentService {
     }
 
     if (claimedOrder.supplier_provider === 'telcogh' && qualifiedTelcoghMappings.some(m => m.hubProductId === claimedOrder.product_id)) {
-      if (!supplierFundingEnabled() || this.isTestPaymentEnvironment() || assisted || claimedOrder.store_context ||
+      if (!supplierFundingEnabled() || claimedOrder.payment_provider==='paystack'&&this.isTestPaymentEnvironment() || assisted || claimedOrder.store_context ||
           claimedOrder.marketplace_context || claimedOrder.service_type !== 'data') throw new FinanceError('Original supplier execution is unavailable.',503);
       if (claimedOrder.network === 'mtn') {
         const active = await OrdersStore.findActiveMtnOrder(claimedOrder.recipient_phone);
@@ -931,6 +931,10 @@ export class FulfilmentService {
    * Can be forced by Admin manual refresh.
    */
   static async refreshOrderStatusIfDue(order: OrderRecord, force = false): Promise<OrderRecord> {
+    if(order.commercial_context?.paidWaiting){
+      if(force)throw new FinanceError('Check the original supplier outcome from the paid delayed orders queue.',409);
+      return order;
+    }
     if (order.service_type === 'marketplace') return order;
     if (order.supplier_provider === 'telcogh' && qualifiedTelcoghMappings.some(m => m.hubProductId === order.product_id)) {
       try { return await refreshTelcogh(order,force); }

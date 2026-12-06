@@ -1,3 +1,4 @@
+import {OwnerPaidWaitingCollection,PaidWaitingSummary} from './PaidDelayedOrder';
 import {useOperatingMode} from '../../context/OperatingMode';
 import './receipt.css';
 import { OrderShield } from './OrderShield';
@@ -136,6 +137,7 @@ export const OrderStatusModal: React.FC = () => {
             res.order.manual_review !== shown.manualReview ||
             res.order.customer_resolution !== shown.customerResolution ||
             res.order.payment_basis !== shown.paymentBasis ||
+            res.order.delayed_status?.updatedAt !== shown.delayedStatus?.updatedAt ||
             marketplaceStatus !== (shown.marketplaceStatus ?? null) ||
             statusMessage !== shown.statusMessage
           ) {
@@ -144,6 +146,7 @@ export const OrderStatusModal: React.FC = () => {
               manualReview: res.order.manual_review,
               customerResolution:res.order.customer_resolution,
               paymentBasis:res.order.payment_basis,
+              delayedStatus:res.order.delayed_status,
               marketplaceStatus,
               statusMessage,
             });
@@ -241,17 +244,21 @@ export const OrderStatusModal: React.FC = () => {
 
           {/* One live region that stays mounted, so a change of status (delivered, needs attention, refund) is announced. */}
           <p role="status" aria-live="polite" className="sr-only">{`${view.title}. Current status: ${view.label}.`}</p>
-          <section key={view.group} className="mh-rc-status" aria-labelledby={titleId}>
+          {activeOrder.delayedStatus&&lookupReference?<div className="space-y-3">
+            <PaidWaitingSummary status={activeOrder.delayedStatus} reference={lookupReference}/>
+            {sessionToken&&activeOrder.delayedStatus.status==='awaiting_collection'&&
+              <OwnerPaidWaitingCollection key={sessionToken+lookupReference} token={sessionToken} reference={lookupReference}/>}
+          </div>:<section key={view.group} className="mh-rc-status" aria-labelledby={titleId}>
             <span className={`mh-rc-seal${justDelivered ? ' is-fresh' : ''}`} aria-hidden="true" {...(view.tone === 'progress' ? { 'data-breathe': '' } : {})}>
               <Seal />
             </span>
             <h2 id={titleId} className="mh-rc-title">{view.title}</h2>
             <p className="mh-rc-chip"><i aria-hidden="true" /><span className="sr-only">Current status: </span>{view.label}</p>
             <p className="mh-rc-next">{view.next}</p>
-          </section>
+          </section>}
 
           {/* Only verified server states advance the journey; no percentage, timer or estimate. */}
-          {view.journeyKind !== 'closed' && (
+          {!activeOrder.delayedStatus&&view.journeyKind !== 'closed' && (
             <div className="mh-rc-journey" aria-label={view.journeyKind === 'resolution' ? 'Resolution steps' : 'Order journey'} role="group">
               <ol className="mh-rc-steps">
                 {view.steps.map((step, index) => (

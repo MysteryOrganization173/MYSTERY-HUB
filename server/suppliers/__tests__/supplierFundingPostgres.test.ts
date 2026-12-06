@@ -138,7 +138,7 @@ test('native PostgreSQL supplier funding and late-payment safety', { skip: !url 
       await Funding.observe('telcogh',async()=>({currency:'GHS',balancePesewas:1390}));
       await observer.query(`UPDATE ${wallet} SET opening_exposure_minor=0,qualification_reference='fixture' WHERE provider='telcogh'`);
       const budgets=(await Funding.snapshot()).wallets;
-      assert.equal(budgets.find(w=>w.provider==='telcogh')?.availableMinor,'390');
+      assert.equal(budgets.find(w=>w.provider==='telcogh')?.availableMinor,'1390');
       assert.equal(budgets.find(w=>w.provider===provider)?.availableMinor,'19610');
       policy.networks.mtn.paused=[provider];
       await saveDirectRoutePolicy(admin,{policy,confirmed:true});

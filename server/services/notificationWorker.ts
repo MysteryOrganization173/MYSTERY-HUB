@@ -1,3 +1,4 @@
+import {processPaidDelayedOrders} from './paidDelayedOrders.js';
 import {randomUUID} from 'node:crypto';
 import webPush from 'web-push';
 import {getPool} from '../db/connection.js';
@@ -138,7 +139,8 @@ export function startNotificationWorker(){if(!pushConfiguration().enabled&&!staf
  const tick=async()=>{
   if(watchFlags().checks&&!checkingRecipients&&Date.now()>=nextRecipientScan){
    nextRecipientScan=Date.now()+60_000;checkingRecipients=true;
-   void processRecipientWatches().catch(()=>console.warn('[Notifications] Recipient eligibility checks deferred.')).finally(()=>{checkingRecipients=false;});
+   void processPaidDelayedOrders().catch(()=>console.warn('[Notifications] Paid eligibility checks deferred.'))
+    .then(()=>processRecipientWatches()).catch(()=>console.warn('[Notifications] Recipient eligibility checks deferred.')).finally(()=>{checkingRecipients=false;});
   }
 if(busy)return;busy=true;workerHealth.inFlight=true;try{
   const result=await processNotificationBatch();workerHealth.lastResult=result.disabled?'paused_or_disabled':'processed';workerHealth.lastCompletedAt=new Date().toISOString();

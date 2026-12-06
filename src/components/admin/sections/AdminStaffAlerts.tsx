@@ -28,6 +28,11 @@ const eventLabels:Record<string,string>={
  paid_funding_hold:'Paid order waiting for supplier funding',
  supplier_uncertain:'Original supplier submission needs investigation',
  reconciliation_required:'Payment or refund needs reconciliation',
+ telcogh_paused:'TELCOGH reports a low-float pause',
+ telcogh_recovered:'TELCOGH balance and API access verified',
+ delayed_review_due:'Paid order review is due',
+ delayed_manual_ready:'Paid order ready for manual fulfillment',
+ delayed_payment_recorded:'Delayed order collection recorded',
  paid_order_failed:'Paid order needs attention',
  supplier_capacity:'Supplier capacity is affecting checkout',
  supplier_incident:'Supplier service incident',
@@ -134,7 +139,7 @@ export function AdminStaffAlerts({token,onChanged}:{token:string;onChanged?:()=>
      {alert.payment_basis==='operator_recorded'&&<p className="text-xs text-slate-400">Externally collected payment recorded by Admin</p>}
      <p className="text-slate-400">{new Date(alert.created_at).toLocaleString('en-GH',{timeZone:'Africa/Accra'})}{alert.delivery?.length?` · ${alert.delivery.map(state=>deliveryLabels[state]??'Unknown status').join(', ')}`:''}</p>
      <div className="flex flex-wrap items-center gap-2">
-      {alert.label.startsWith('supplier_')&&!alert.reference&&alert.label!=='supplier_uncertain'&&<a href="/admin#system" className="inline-flex min-h-11 items-center text-emerald-300">Open supplier health</a>}
+      {(alert.label.startsWith('supplier_')||alert.label.startsWith('telcogh_'))&&!alert.reference&&alert.label!=='supplier_uncertain'&&<a href="/admin#system" className="inline-flex min-h-11 items-center text-emerald-300">Open supplier health</a>}
       {alert.reference&&<a href={'/admin#orders/ref/'+encodeURIComponent(alert.reference)} className="inline-flex min-h-11 items-center text-emerald-300">Open order</a>}
       {!alert.resolved&&!alert.acknowledged_at&&<AdminButton disabled={busy} onClick={()=>void update(()=>request('/alerts/'+alert.id+'/ack','PUT',{}),'Alert acknowledged.')}>Acknowledge</AdminButton>}
      </div>

@@ -14,6 +14,7 @@ export const DIRECT_RETAIL_MINOR: Record<string, number> = {
 };
 export interface CommercialSnapshot {
   referralSuspended?: true;
+  paidWaiting?: {version:string};
   afaCostConfirmed?: true;
   routeDecision?: import('./directRoutePolicy.js').DirectRouteSnapshot;
   regularMinor:number; discountMinor:number; paidMinor:number; pricingRevision:string;
