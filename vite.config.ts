@@ -80,8 +80,12 @@ function appSharePage(): Plugin {
 
 export default defineConfig(({mode}) => {
   const env=loadEnv(mode,process.cwd(),'VITE_');
+  const provisional=env.VITE_DATABASE_PROVISIONAL_RECOVERY;
+  if (provisional!==undefined&&provisional!=='true'&&provisional!=='false') {
+    throw new Error('Invalid provisional recovery frontend configuration.');
+  }
   return {
-    plugins: [react(), tailwindcss(), ...(env.VITE_DATABASE_PROVISIONAL_RECOVERY==='true'?[]:[startupHints(env.VITE_API_BASE_URL || '')]), appSharePage()],
+    plugins: [react(), tailwindcss(), ...(provisional==='true'?[]:[startupHints(env.VITE_API_BASE_URL || '')]), appSharePage()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
