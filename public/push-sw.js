@@ -31,11 +31,15 @@ self.addEventListener('push',event=>{
 self.addEventListener('notificationclick',event=>{
  event.notification.close();const id=event.notification.data?.notificationId;if(typeof id!=='string'||!ID.test(id))return;
  const kind=event.notification.data?.kind;
- const target=kind==='staff'?new URL('/admin#notifications/staff',self.location.origin):kind==='announcement'?new URL(page(event.notification.data?.url),self.location.origin):new URL('/orders',self.location.origin);
+ const target=kind==='staff'?new URL('/admin#notifications/staff/'+id,self.location.origin):kind==='announcement'?new URL(page(event.notification.data?.url),self.location.origin):new URL('/orders',self.location.origin);
  if(kind!=='announcement'&&kind!=='staff'){target.searchParams.set('notification',id);if(event.notification.data?.open)target.searchParams.set('open',event.notification.data.open);}
  event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async clients=>{
   const existing=clients.find(c=>new URL(c.url).origin===target.origin&&!new URL(c.url).pathname.startsWith('/sites/'));
-  if(existing){await existing.navigate(target.href);return existing.focus();}return self.clients.openWindow(target.href);
+  if(existing){
+   const navigated=await existing.navigate(target.href).catch(()=>null);
+   if(navigated)return navigated.focus();
+  }
+  return self.clients.openWindow(target.href);
  }));
 });
 self.addEventListener('message',event=>{if(event.data?.type==='CLEAR_ACCOUNT_NOTIFICATIONS')event.waitUntil(self.registration.getNotifications().then(items=>items.filter(n=>n.tag.startsWith('mh-')&&n.data?.kind!=='announcement').forEach(n=>n.close())));});

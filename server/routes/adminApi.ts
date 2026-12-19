@@ -45,6 +45,7 @@ import { isDbConnected } from '../db/connection.js';
 import { parseSupplierAdvertWithAi } from '../services/marketplaceAiImporter.js';
 import { createRateLimiter } from '../middleware/rateLimiter.js';
 import {staffOperationalUnread} from '../services/staffOperationalAlerts.js';
+import {assistanceAttention} from '../services/checkoutAssistance.js';
 import type { PaidOrderAlerts } from '../../shared/adminAlerts.js';
 
 // Simple sliding window rate limit map for Admin AI Importer
@@ -62,14 +63,16 @@ adminRouter.get('/alerts/paid-orders', createRateLimiter({
 }), async (req, res) => {
   try {
     const checkedAt = new Date().toISOString();
-    const [{orders,total},staffUnread]=await Promise.all([
+    const [{orders,total},staffUnread,assistance]=await Promise.all([
       OrdersStore.searchOrdersAdmin({status:'needs_attention',paymentStatus:'success',prioritizePaidAttention:true,page:1,limit:5}),
       staffOperationalUnread(req.user!.id),
+      assistanceAttention(),
     ]);
     const alerts: PaidOrderAlerts = {
       checkedAt,
       total,
       ...(staffUnread!==undefined?{staffUnread}:{}),
+      assistance,
       orders: orders.map(order => ({ reference: order.public_reference, reason: paidOrderAlertReason(order), updatedAt: order.updated_at })),
     };
     res.json({ data: alerts });

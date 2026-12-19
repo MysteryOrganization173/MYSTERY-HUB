@@ -3,11 +3,12 @@ import {subscribeThisDevice} from '../../../pwa/push';
 import {notificationPermissionState} from '../../../pwa/notifications';
 import {httpCustomerNotificationsClient} from '../../../services/customerNotifications';
 import {notificationHttp} from '../../../services/notificationHttp';
-import {AdminButton,AdminNotice,AdminPanel,ConfirmAction,StatusPill} from '../ui/AdminUi';
+import {AdminButton,AdminError,AdminLoading,AdminNotice,AdminPanel,ConfirmAction,StatusPill} from '../ui/AdminUi';
 
 type StaffAlert = {
  id:string;label:string;created_at:string;acknowledged_at:string|null;
- reference:string|null;payment_basis?:'verified'|'operator_recorded';resolved:boolean;delivery:string[]|null;
+ reference:string|null;assistance_reference:string|null;payment_basis?:'verified'|'operator_recorded';resolved:boolean;
+ delivery:string[]|null;delivery_codes?:string[]|null;
 };
 type StaffRead = {
  installed:boolean;enabled:boolean;paused:boolean;unacknowledged:number;hasMore:boolean;
@@ -25,6 +26,7 @@ const smsStates:Record<string,string>={
 };
 const eventLabels:Record<string,string>={
  test:'Staff push test',
+ checkout_assistance:'Checkout assistance requested',
  paid_funding_hold:'Paid order waiting for supplier funding',
  supplier_uncertain:'Original supplier submission needs investigation',
  reconciliation_required:'Payment or refund needs reconciliation',
@@ -42,6 +44,60 @@ const deliveryLabels:Record<string,string>={
  queued:'Queued',retry:'Waiting to retry',provider_accepted:'Accepted by push service',
  invalid:'Device subscription expired',failed:'Failed',skipped:'Skipped',
 };
+const deliveryProblems:Record<string,string>={
+ endpoint_expired:'Enroll the device again',subscription_invalid:'Enroll the device again',
+ ineligible:'Check the current case and device enrollment',provider_rate_limit:'Push service rate limit',
+ provider_unavailable:'Push service temporarily unavailable',provider_rejected:'Push service rejected the request',
+ retry_exhausted:'Retry limit reached',
+};
+
+function StaffAlertCard({alert,busy,onAcknowledge}:{alert:StaffAlert;busy:boolean;onAcknowledge:()=>void}) {
+ const problems=[...new Set((alert.delivery_codes??[]).map(code=>deliveryProblems[code]).filter(Boolean))];
+ return <div className="space-y-2 rounded-xl border border-slate-800 p-3 text-sm">
+  <div className="flex flex-wrap items-center gap-2"><strong className="mr-auto">{eventLabels[alert.label]??'Operational alert'}</strong>
+   <StatusPill tone={alert.resolved||alert.acknowledged_at?'neutral':'warning'}>{alert.resolved?(alert.assistance_reference?'Request no longer open':'Resolved'):alert.acknowledged_at?'Acknowledged':'New'}</StatusPill>
+  </div>
+  {alert.payment_basis==='operator_recorded'&&<p className="text-xs text-slate-400">Externally collected payment recorded by Admin</p>}
+  <p className="text-slate-400">{new Date(alert.created_at).toLocaleString('en-GH',{timeZone:'Africa/Accra'})} · {alert.delivery?.length?alert.delivery.map(state=>deliveryLabels[state]??'Unknown status').join(', '):'No push queued'}</p>
+  {!!problems.length&&<p className="text-xs text-slate-400">{problems.join(' · ')}</p>}
+  <div className="flex flex-wrap items-center gap-2">
+   {(alert.label.startsWith('supplier_')||alert.label.startsWith('telcogh_'))&&!alert.reference&&alert.label!=='supplier_uncertain'&&<a href="/admin#system" className="inline-flex min-h-11 items-center text-emerald-300">Open supplier health</a>}
+   {alert.reference&&<a href={'/admin#orders/ref/'+encodeURIComponent(alert.reference)} className="inline-flex min-h-11 items-center text-emerald-300">Open order</a>}
+   {alert.assistance_reference&&<a href={'/admin#orders/assistance/'+encodeURIComponent(alert.assistance_reference)} className="inline-flex min-h-11 items-center text-emerald-300">Open assistance request</a>}
+   {!alert.resolved&&!alert.acknowledged_at&&<AdminButton disabled={busy} onClick={onAcknowledge}>Acknowledge</AdminButton>}
+  </div>
+ </div>;
+}
+
+export function AdminStaffAlertDetail({token,id,onChanged}:{token:string;id:string;onChanged?:()=>void}) {
+ const [alert,setAlert]=useState<StaffAlert|null>(null);
+ const [error,setError]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [revision,refresh]=useState(0);
+ const path='admin/notifications/staff/alerts/'+encodeURIComponent(id);
+ useEffect(()=>{
+  const abort=new AbortController();
+  void notificationHttp(token,path,'GET',undefined,abort.signal).then(value=>{
+   if(!abort.signal.aborted)setAlert(value.alert);
+  },e=>{
+   if(!abort.signal.aborted){setAlert(null);setError(e.message);}
+  });
+  return ()=>abort.abort();
+ },[token,path,revision]);
+ async function acknowledge(){
+  setBusy(true);setError('');
+  try{
+   await notificationHttp(token,path+'/ack','PUT',{});
+   setAlert(current=>current?{...current,acknowledged_at:new Date().toISOString()}:null);
+   refresh(n=>n+1);onChanged?.();
+  }catch(e){setError((e as Error).message);}
+  finally{setBusy(false);}
+ }
+ return <AdminPanel title="Staff operational alert" actions={<a href="/admin#notifications/staff" className="inline-flex min-h-11 items-center text-sm text-emerald-300">Staff alert history</a>}>
+  {error&&<AdminError message={error} onRetry={()=>{setError('');refresh(n=>n+1);}}/>}
+  {alert?<StaffAlertCard alert={alert} busy={busy} onAcknowledge={()=>void acknowledge()}/>:!error&&<AdminLoading label="Loading staff alert…"/>}
+ </AdminPanel>;
+}
 
 export function AdminStaffAlerts({token,onChanged}:{token:string;onChanged?:()=>void}){
  const request=(path='',method='GET',body?:unknown,signal?:AbortSignal)=>
@@ -97,7 +153,7 @@ export function AdminStaffAlerts({token,onChanged}:{token:string;onChanged?:()=>
  return <div className="space-y-4">
   <AdminPanel title="Staff operational alerts">
    <div className="space-y-3 text-sm text-slate-300">
-    <p>Get important order alerts on an enrolled Admin device. Order details are available after you sign in.</p>
+    <p>Get checkout assistance and other operational alerts on an enrolled Admin device.</p>
     <div className="flex flex-wrap gap-2">
      <StatusPill tone={data?.enabled&&!data.paused?'success':'warning'}>{!data?'Checking setup':!data.installed?'Storage not installed':!data.enabled?'Push disabled':data.paused?'Global push paused':'Push ready'}</StatusPill>
      <StatusPill tone={permission==='granted'?'success':'neutral'}>{permission==='granted'?'Browser permission granted':permission==='denied'?'Browser permission blocked':'Browser permission pending'}</StatusPill>
@@ -132,18 +188,8 @@ export function AdminStaffAlerts({token,onChanged}:{token:string;onChanged?:()=>
     onClose={()=>setSmsEdit(false)} onConfirm={()=>{setSmsEdit(false);void update(()=>request('/sms','PUT',{enabled:!sms.enrolled,confirmed:true}),'Staff SMS permission saved.');}} />}
   {data?.installed&&<AdminPanel title={`Operational history · ${data.unacknowledged} unacknowledged`}>
    <ul className="space-y-3">
-    {data.alerts.map(alert=><li key={alert.id} className="space-y-2 rounded-xl border border-slate-800 p-3 text-sm">
-     <div className="flex flex-wrap items-center gap-2"><strong className="mr-auto">{eventLabels[alert.label]??'Operational alert'}</strong>
-      <StatusPill tone={alert.resolved||alert.acknowledged_at?'neutral':'warning'}>{alert.resolved?'Resolved':alert.acknowledged_at?'Acknowledged':'New'}</StatusPill>
-     </div>
-     {alert.payment_basis==='operator_recorded'&&<p className="text-xs text-slate-400">Externally collected payment recorded by Admin</p>}
-     <p className="text-slate-400">{new Date(alert.created_at).toLocaleString('en-GH',{timeZone:'Africa/Accra'})}{alert.delivery?.length?` · ${alert.delivery.map(state=>deliveryLabels[state]??'Unknown status').join(', ')}`:''}</p>
-     <div className="flex flex-wrap items-center gap-2">
-      {(alert.label.startsWith('supplier_')||alert.label.startsWith('telcogh_'))&&!alert.reference&&alert.label!=='supplier_uncertain'&&<a href="/admin#system" className="inline-flex min-h-11 items-center text-emerald-300">Open supplier health</a>}
-      {alert.reference&&<a href={'/admin#orders/ref/'+encodeURIComponent(alert.reference)} className="inline-flex min-h-11 items-center text-emerald-300">Open order</a>}
-      {!alert.resolved&&!alert.acknowledged_at&&<AdminButton disabled={busy} onClick={()=>void update(()=>request('/alerts/'+alert.id+'/ack','PUT',{}),'Alert acknowledged.')}>Acknowledge</AdminButton>}
-     </div>
-    </li>)}
+    {data.alerts.map(alert=><li key={alert.id}><StaffAlertCard alert={alert} busy={busy}
+      onAcknowledge={()=>void update(()=>request('/alerts/'+alert.id+'/ack','PUT',{}),'Alert acknowledged.')}/></li>)}
    </ul>
    {!data.alerts.length&&<p className="text-sm text-slate-400">{page?'No alerts on this page.':'No staff alerts have been recorded.'}</p>}
    {(page>0||data.hasMore)&&<div className="mt-3 flex flex-wrap gap-2">

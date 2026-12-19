@@ -20,6 +20,7 @@ export function AdminOperationsAlerts({ alerts, supplier, navigate }: {
 }) {
   if (alerts.denied) return <p role="alert" className="text-sm text-amber-200">Staff access could not be verified. Sign in again to review alerts.</p>;
   const orders = [...(alerts.orders?.orders ?? [])].sort((a, b) => Number(a.reason === 'flagged') - Number(b.reason === 'flagged'));
+  const assistance = alerts.orders?.assistance;
   const sources = ['ultra', 'marketplace'] as const;
   const openLead = (source: typeof sources[number], reference: string) => {
     const { tab, param } = leadDestination(source, reference);
@@ -28,10 +29,28 @@ export function AdminOperationsAlerts({ alerts, supplier, navigate }: {
 
   return <div className="min-w-0 space-y-4 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-xs text-slate-400">{alerts.loading ? 'Checking alerts…' : 'Order and enquiry checks update once a minute while Admin is visible.'}</p>
+      <p className="text-xs text-slate-400">{alerts.loading ? 'Checking alerts…' : 'Alerts refresh once a minute while Admin is visible.'}</p>
       <AdminButton disabled={alerts.refreshing} onClick={alerts.refresh}>{alerts.refreshing ? 'Refreshing alerts…' : 'Refresh alerts'}</AdminButton>
     </div>
-    <section aria-label="Paid orders">
+    <section aria-label="Checkout assistance">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold text-white">Checkout assistance</h3>
+        <AdminButton variant="ghost" onClick={() => navigate('orders','assistance')}>Open assistance queue</AdminButton>
+      </div>
+      {alerts.orderError||assistance===null
+        ? <p role="status" className="text-xs text-amber-200">{assistance?'Showing the last successful assistance check.':'Assistance check unavailable. Open the queue or refresh alerts.'}</p>
+        : assistance&&!assistance.requests.length&&<p className="text-slate-400">No open requests at the last check.</p>}
+      {!!assistance?.requests.length&&<ul className="divide-y divide-slate-800">{assistance.requests.map(row=><li key={row.reference}>
+        <button type="button" className="flex min-h-11 w-full flex-wrap items-center justify-between gap-2 rounded-lg py-2 text-left hover:bg-slate-800/50 focus-visible:bg-slate-800/50"
+          onClick={()=>navigate('orders','assistance/'+row.reference)}>
+          <span className="break-all font-mono text-xs text-slate-200">{row.reference}</span>
+          <time className="text-xs text-slate-400" dateTime={row.createdAt}>{new Date(row.createdAt).toLocaleString('en-GH',{timeZone:'Africa/Accra'})}</time>
+          <StatusPill tone={row.state==='new'?'warning':'neutral'}>{row.state==='new'?'New':'Follow-up'}</StatusPill>
+        </button>
+      </li>)}</ul>}
+      {assistance?.hasMore&&<p className="text-xs text-slate-400">Showing the five newest open requests.</p>}
+    </section>
+    <section aria-label="Paid orders" className="border-t border-slate-800 pt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold text-white">Paid orders needing attention{alerts.orders ? ` · ${alerts.orders.total}` : ''}</h3>
         <Freshness at={alerts.orders?.checkedAt} prefix="Checked" />
