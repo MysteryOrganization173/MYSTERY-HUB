@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { ExperienceStore } from '../../db/experienceStore.js';
 import { greetingInput } from '../../services/experienceValidation.js';
 import assert from 'node:assert/strict';
@@ -255,6 +255,28 @@ test('PostgreSQL 17 archive restores and reverses the complete app, and rejects 
       assert.equal(invalid.code,1);
       assert.match(invalid.stderr,/read-only snapshot test/);
       assert.deepEqual(readdirSync(dir),[]);
+    });
+
+    await t.test('historical backup verifies archive, inventory and metadata without writing a destination',async()=>{
+      const result=await runMigration('db-standby-clone',source!,target,dir,['--archive-source']);
+      assert.equal(result.code,0,result.stderr);
+      assert.match(result.stdout,/Archive created and decoded/);
+      const [folder]=readdirSync(dir);
+      const archive=join(dir,folder);
+      try {
+        const files=readdirSync(archive).sort();
+        assert.deepEqual(files,['SHA256SUMS','application.dump','inventory.txt','metadata.json']);
+        const proof=readFileSync(join(archive,'SHA256SUMS'),'utf8');
+        for(const name of files.filter(name=>name!=='SHA256SUMS')){
+          const digest=createHash('sha256').update(readFileSync(join(archive,name))).digest('hex');
+          assert.ok(proof.includes(digest+'  '+name));
+          assert.equal(statSync(join(archive,name)).mode&0o777,0o600);
+        }
+        const metadata=readFileSync(join(archive,'metadata.json'),'utf8');
+        assert.equal(JSON.parse(metadata).sourceDatabase,'mh_source_test');
+        assert.doesNotMatch(metadata,/standby@example|synthetic-standby-passphrase|local-owner-only/);
+        assert.equal((await dest.query("SELECT to_regclass('public.orders') AS existing")).rows[0].existing,null);
+      } finally { rmSync(archive,{recursive:true,force:true}); }
     });
 
     const poolerUrl=process.env.MYSTERY_STANDBY_TEST_POOLER_URL;

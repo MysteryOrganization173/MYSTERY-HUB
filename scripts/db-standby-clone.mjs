@@ -240,7 +240,7 @@ async function main() {
   if (!args.length) await cloneStandby();
   else if (args.length===1 && args[0]==='--probe-source') await probeSnapshot();
   else if (args.length===1 && args[0]==='--archive-source') await archiveHistoricalSource();
-  else throw new StandbyError('Use --archive-source for a historical backup, --probe-source for a snapshot test, or no arguments for an isolated clone.');
+  else throw new StandbyError('Use --archive-source for a historical backup, --probe-source for a read-only snapshot test, or no arguments for an isolated clone.');
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) main().catch(displayError);
