@@ -1,11 +1,12 @@
 import { OperatingModeContext } from './context/OperatingMode';
-import { dataPublicPage, restrictedStatus, servicePausedMessage, type OperatingStatus } from '../shared/operatingMode';
+import { dataPublicPage, provisionalStatus, restrictedStatus, servicePausedMessage, type OperatingStatus } from '../shared/operatingMode';
 import { API_BASE_URL } from './services/apiClient';
 import {captureCampaignToken} from './utils/campaignTracking';
 import {createRoot} from 'react-dom/client';
 import type {ReactElement} from 'react';
 import './index.css';
 import {captureInstallPrompt} from './pwa/installPrompt';
+import {ProvisionalRecoveryPage} from './components/common/ProvisionalRecoveryPage';
 
 /**
  * Each surface downloads only its own code: a customer opening a business website at /sites/:slug never
@@ -19,10 +20,13 @@ const siteSlug = window.location.pathname.match(/^\/sites\/([^/?#]+)/)?.[1];
 captureInstallPrompt();
 
 async function readOperatingStatus(): Promise<OperatingStatus> {
+  if (import.meta.env.VITE_DATABASE_PROVISIONAL_RECOVERY==='true' ||
+      document.querySelector('meta[name="mysteryhub-provisional-recovery"][content="true"]')) return provisionalStatus;
   try {
     const response = await fetch(`${API_BASE_URL}/api/operating-mode`, { cache:'no-store', signal:AbortSignal.timeout(5000) });
     if (!response.ok) return restrictedStatus;
     const status = await response.json();
+    if (status.provisionalRecovery===true) return provisionalStatus;
     if ((status.mode === 'DATA_ONLY' || status.mode === 'FULL_PLATFORM') &&
         typeof status.revision === 'string' && typeof status.newPaystackPayments === 'boolean') return status;
   } catch { /* Start with the minimum public surface when status cannot be verified. */ }
@@ -32,13 +36,26 @@ async function readOperatingStatus(): Promise<OperatingStatus> {
 async function boot() {
   const status = await readOperatingStatus();
   const root = createRoot(document.getElementById('root')!);
+  let checkingStatus=false;
   const updateOnFocus = async () => {
-    if (document.visibilityState !== 'visible') return;
-    const current = await readOperatingStatus();
-    if (current.mode !== status.mode || current.newPaystackPayments !== status.newPaystackPayments) window.location.reload();
+    if (document.visibilityState !== 'visible'||checkingStatus) return;
+    checkingStatus=true;
+    try {
+      const current = await readOperatingStatus();
+      if (current.provisionalRecovery&&!status.provisionalRecovery) root.render(<ProvisionalRecoveryPage />);
+      if (current.provisionalRecovery!==status.provisionalRecovery ||
+          current.mode !== status.mode || current.newPaystackPayments !== status.newPaystackPayments) window.location.reload();
+    } finally {
+      checkingStatus=false;
+    }
   };
   window.addEventListener('focus', updateOnFocus);
+  document.addEventListener('visibilitychange',updateOnFocus);
   window.addEventListener('pageshow', event => { if (event.persisted) void updateOnFocus(); });
+  if (status.provisionalRecovery) {
+    root.render(<ProvisionalRecoveryPage />);
+    return;
+  }
   if (status.mode === 'DATA_ONLY' && !dataPublicPage(window.location.pathname,params)) {
     document.title = 'Service temporarily unavailable | Mystery Hub';
     const robots = document.createElement('meta'); robots.name = 'robots'; robots.content = 'noindex, nofollow'; document.head.append(robots);

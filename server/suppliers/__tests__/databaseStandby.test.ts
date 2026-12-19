@@ -19,6 +19,7 @@ import { OrdersStore } from '../../db/ordersStore.js';
 import { hashSessionToken, hashPassword, verifyPassword } from '../../utils/crypto.js';
 import { assertSafeTestDatabase } from '../../utils/environment.js';
 import { opsOrder } from './adminOperationsFixtures.js';
+import { createPublicHtmlRouter } from '../../routes/publicHtml.js';
 
 const sourceAddress = 'postgresql://operator:synthetic@'+SUPABASE_HOST+'/postgres';
 const neonAddress = 'postgresql://operator:synthetic@'+NEON_HOST+'/mysteryhub_standby_icu?sslmode=require';
@@ -117,6 +118,66 @@ test('maintenance refuses HTTP callbacks and checkout while exposing sanitized d
     assert.equal(hook.headers.get('retry-after'),'60');
     assert.equal(handlerCalls,0);
   } finally { await new Promise<void>(resolve=>server.close(()=>resolve())); }
+});
+
+test('provisional recovery protects historical data and serves only a recovery shell and metadata',async()=>{
+  assert.throws(()=>databaseMode({DATABASE_PROVISIONAL_RECOVERY:'true',DATABASE_EXPECTED_NAME:'postgres'}),/requires database maintenance/);
+  assert.throws(()=>databaseMode({DATABASE_PROVISIONAL_RECOVERY:'maybe'}),/Invalid provisional/);
+  const flags={
+    NODE_ENV:'production',DATABASE_PROVISIONAL_RECOVERY:'true',DATABASE_MAINTENANCE:'true',
+    DATABASE_EXPECTED_NAME:'postgres',
+  };
+  assert.doesNotThrow(()=>databaseMode({...flags,DATABASE_URL:sourceAddress+'?sslmode=verify-full'}));
+  for(const url of [sourceAddress.replace(SUPABASE_HOST,'db.unrelated.supabase.co'),sourceAddress.replace('/postgres',':6543/postgres')]){
+    assert.throws(()=>databaseMode({...flags,DATABASE_URL:url+'?sslmode=verify-full'}),/verified Mystery Hub Supabase/);
+  }
+  const app=express();
+  const dist=mkdtempSync(join(tmpdir(),'mh-provisional-html-'));
+  (await import('node:fs')).writeFileSync(join(dist,'index.html'),'<!doctype html><html><head></head><body><div id="root"></div></body></html>');
+  let probes=0,applicationCalls=0;
+  mountDatabaseMode(app,databaseMode({...flags,NODE_ENV:'test'}),async name=>{
+    assert.equal(name,'postgres');
+    probes++;
+    return true;
+  });
+  app.use(createPublicHtmlRouter(dist));
+  app.use((_req,res)=>{applicationCalls++;res.sendStatus(200);});
+  const http=app.listen(0,'127.0.0.1');
+  try{
+    await once(http,'listening');
+    const address=http.address();
+    assert.ok(address&&typeof address!=='string');
+    const base='http://127.0.0.1:'+address.port;
+    const ready=await fetch(base+'/ready');
+    assert.deepEqual(await ready.json(),{status:'database_reachable',maintenance:true,provisionalRecovery:true});
+    await fetch(base+'/ready');
+    assert.equal(probes,1);
+    const mode=await fetch(base+'/api/operating-mode');
+    assert.equal(mode.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await mode.json(),{mode:'DATA_ONLY',revision:'provisional-recovery',newPaystackPayments:false,provisionalRecovery:true});
+    for(const path of ['/','/data','/help','/orders','/admin','/sites/example?owner_preview=1']){
+      const shell=await fetch(base+path);
+      assert.equal(shell.status,200);
+      assert.equal(shell.headers.get('x-robots-tag'),'noindex, nofollow');
+      assert.match(await shell.text(),/name="mysteryhub-provisional-recovery"/);
+    }
+    for(const [method,path] of [
+      ['GET','/api/auth/me'],['POST','/api/auth/login'],['POST','/api/auth/register'],
+      ['GET','/api/orders/lookup/MH-FIXTURE'],['GET','/api/payments/verify/fixture'],
+      ['POST','/api/payments/initialize'],['POST','/api/webhooks/paystack'],
+      ['POST','/api/webhooks/success-biz-hub'],['GET','/api/sms/arkesel/callback'],
+      ['GET','/api/admin/operations/assistance'],['POST','/api/checkout-assistance'],['POST','/admin'],
+    ]){
+      const blocked=await fetch(base+path,{method});
+      assert.equal(blocked.status,503,method+' '+path);
+      assert.equal(blocked.headers.get('retry-after'),'60');
+      assert.equal((await blocked.json()).code,'PROVISIONAL_RECOVERY');
+    }
+    assert.equal(applicationCalls,0);
+  } finally {
+    await new Promise<void>(resolve=>http.close(()=>resolve()));
+    rmSync(dist,{recursive:true,force:true});
+  }
 });
 
 const source=process.env.MYSTERY_PORTABILITY_POSTGRES_URL;

@@ -49,6 +49,9 @@ app.get('/health', (_req, res) => {
 });
 
 mountDatabaseMode(app, database);
+if (database.provisionalRecovery) {
+  app.use(createPublicHtmlRouter(path.resolve(__dirname, 'dist')));
+}
 app.get('/api/operating-mode', async (_req,res) => {
   res.set('Cache-Control','no-store').json(await operatingStatus());
 });
@@ -124,7 +127,9 @@ app.use('/api/mystery-ai/feedback', mysteryAiFeedbackRouter);
 // Setup Vite in development or static serving in production
 async function startServer() {
   if (database.maintenance) {
-    app.listen(PORT, () => console.log('Mystery Hub is running in database maintenance mode.'));
+    app.listen(PORT, () => console.log(database.provisionalRecovery
+      ? 'Mystery Hub is serving provisional recovery without account access or workers.'
+      : 'Mystery Hub is running in database maintenance mode.'));
     return;
   }
   await requireRestoredDatabase(database.expectedName);

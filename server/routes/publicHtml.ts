@@ -29,8 +29,12 @@ export function createPublicHtmlRouter(distDirectory: string, readers: PublicMet
       const page = dataPage==='results-checkers' ? 'orders' : dataPage==='data'||dataPage==='help'||dataPage==='orders'||dataPage==='admin' ? dataPage : 'home';
       const { head, status, customerSite } = res.locals.operatingStatus?.mode==='DATA_ONLY' ?
         {head:dataOnlySocialHead(page),status:200,customerSite:false} : await resolvePublicSocialMetadata(req.originalUrl, readers);
-      if (head.noindex) res.set('X-Robots-Tag', 'noindex, nofollow');
-      res.status(status).type('html').send(injectSocialHead(index, head, customerSite));
+      const provisional=res.locals.operatingStatus?.provisionalRecovery===true;
+      if (head.noindex||provisional) res.set('X-Robots-Tag', 'noindex, nofollow');
+      const html=injectSocialHead(index, head, customerSite);
+      res.status(status).type('html').send(provisional
+        ?html.replace('<head>','<head><meta name="mysteryhub-provisional-recovery" content="true">')
+        :html);
     } catch {
       // Never serve stale owner/product metadata or leak internal errors/PII in responses or logs.
       res.status(503).set('Retry-After', '30').type('html').send('<!doctype html><html><head><meta name="robots" content="noindex"><title>Page temporarily unavailable</title></head><body>Please try again shortly.</body></html>');

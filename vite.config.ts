@@ -79,8 +79,9 @@ function appSharePage(): Plugin {
 }
 
 export default defineConfig(({mode}) => {
+  const env=loadEnv(mode,process.cwd(),'VITE_');
   return {
-    plugins: [react(), tailwindcss(), startupHints(loadEnv(mode, process.cwd(), 'VITE_').VITE_API_BASE_URL || ''), appSharePage()],
+    plugins: [react(), tailwindcss(), ...(env.VITE_DATABASE_PROVISIONAL_RECOVERY==='true'?[]:[startupHints(env.VITE_API_BASE_URL || '')]), appSharePage()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

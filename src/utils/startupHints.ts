@@ -59,6 +59,7 @@ export function startupHintsScript({ app, seasons, serifHref, apiBase }: Startup
   const base = apiBase.replace(/\/$/, '');
   // Written as plain ES5 so it runs in every browser that can open the page, before anything else.
   return `(function(){var p=location.pathname,q=location.search;`
+    + `if(document.querySelector&&document.querySelector('meta[name="mysteryhub-provisional-recovery"][content="true"]'))return;`
     + `if(${NO_APP_PATHS.sites}.test(p)||${NO_APP_PATHS.greeting}.test(p)||${NO_APP_PATHS.creator}.test(p)||${NO_APP_PATHS.countdown}.test(p)||${NO_APP_PATHS.templatePreview}.test(q))return;`
     + `var h=document.head,seen={};`
     + `function add(rel,href,as,cors){if(seen[rel+href])return;seen[rel+href]=1;var l=document.createElement('link');l.rel=rel;if(as)l.as=as;if(cors)l.crossOrigin='';l.href=href;h.appendChild(l)}`
