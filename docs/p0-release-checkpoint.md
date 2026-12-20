@@ -1,0 +1,10 @@
+# P0 release checkpoint
+
+Objective is to recover a safe production database path, release staff assistance notifications, and keep the Android customer launch and Admin shortcut distinct.
+
+- Last production check. Render was serving main at `63b5004`. API liveness returned 200. Database readiness and checkout-assistance settings returned 503. Operating mode was DATA_ONLY with new Paystack payments disabled.
+- Data authority. The quota-blocked Neon database `mysteryhub_standby_cutover_20261123` retains the newer production history. Supabase project `fcvydpuuwbciuulrvizk` is healthy and contains the historical copy. The live catalog and isolated restore evidence are in the [recovery runbook](https://github.com/MysteryOrganization173/MYSTERY-HUB/blob/422befbaa4a5197e901d44f458782d0b64d72b36/docs/supabase-provisional-recovery.md).
+- Recovery release. PR #176 on `codex/3.9-p05-provisional-recovery` at `422befb` passed CI. The 85-table synthetic archive was checked and restored. No live backup or restore evidence has been supplied. No Render changes or production migrations have been made.
+- Notification release. PR #175 on `codex/3.9-p0-staff-operational-reliability` at `2a1c431` passed CI and remains open. It implements durable staff events, delivery and acknowledgement, per-device authorizations, and a separate Android Admin shortcut.
+- Current implementation. Recover still-open uncollected assistance cases from 24 hours to seven days old through a separate bounded inbox scan. Push still follows the 24-hour lifetime. No schema or environment additions. See the [staff runbook](staff-operational-reliability-39.md) and verify this revision's actual CI on PR #175.
+- Resume. Recheck the actual remote PR heads, production readiness and database authority. For database work, obtain the historical archive capture time, verified checksum, table count and isolated restore result from the encrypted host. Use secure Render credential entry and confirm the maintenance writer drain before any production reconnection. Keep #175 held until the operational backend and staff storage are safe. Samsung Galaxy A07 acceptance is pending.

@@ -10,6 +10,7 @@ import {pushConfiguration} from './notificationSafety.js';
 import {assistanceTable} from './checkoutAssistance.js';
 
 export const STAFF_OPERATIONAL_TEMPLATE='staff-operational-v1';
+export const ASSISTANCE_STAFF_ALERT_BATCH_SIZE=20;
 const assistanceLabel='checkout_assistance';
 const assistanceOpen="r.state IN ('new','follow_up') AND r.created_at>now()-interval '7 days'";
 const assistanceInstalled=async(c:PoolClient|NonNullable<ReturnType<typeof getPool>>)=>
@@ -116,20 +117,22 @@ export async function collectStaffOperationalAlerts(){
 }
 
 /** The committed assistance row is the source of truth. Events and delivery jobs commit together in one statement. */
-export async function collectAssistanceStaffAlerts(){
+export async function collectAssistanceStaffAlerts(window:'recent'|'catch-up'='recent'){
  const db=getPool();
  if(!db)return 0;
  const storage=(await db.query(`SELECT to_regclass($1) IS NOT NULL
    AND to_regclass('${n}.staff_devices') IS NOT NULL AS present`,[assistanceTable])).rows[0]?.present;
  if(!storage)return 0;
+ const recent="r.created_at>now()-interval '24 hours'";
+ const range=window==='recent'?recent:"r.created_at>now()-interval '7 days' AND r.created_at<=now()-interval '24 hours'";
  const cutoff=staffPushCutoff();
  const result=await db.query(`WITH candidates AS (
      SELECT r.created_at,u.id AS user_id,'staff-v1:assistance:'||r.id||':'||u.id AS event_key
      FROM ${assistanceTable} r CROSS JOIN public.users u
-     WHERE r.created_at>now()-interval '24 hours' AND r.state IN ('new','follow_up')
+     WHERE ${range} AND r.state IN ('new','follow_up')
        AND u.role='admin' AND u.status='active' AND NOT coalesce(u.must_change_password,false)
        AND NOT EXISTS (SELECT 1 FROM ${n}.events e WHERE e.event_key='staff-v1:assistance:'||r.id||':'||u.id)
-     ORDER BY r.created_at,r.id,u.id LIMIT 20
+     ORDER BY r.created_at,r.id,u.id LIMIT ${ASSISTANCE_STAFF_ALERT_BATCH_SIZE}
    ), new_events AS (
      INSERT INTO ${n}.events(user_id,event_key,template_id,label,created_at,expanded_at)
      SELECT user_id,event_key,$2,$3,created_at,now() FROM candidates
@@ -140,7 +143,8 @@ export async function collectAssistanceStaffAlerts(){
      JOIN ${n}.devices d ON d.user_id=e.user_id
      JOIN ${n}.staff_devices x ON x.device_id=d.id JOIN public.sessions s ON s.id=d.session_id
      JOIN public.users u ON u.id=d.user_id JOIN ${n}.settings policy ON policy.id AND NOT policy.paused
-     WHERE e.created_at >= $1::timestamptz AND x.opted_in_at<=e.created_at AND ${validBinding}
+     WHERE e.created_at>now()-interval '24 hours' AND e.created_at >= $1::timestamptz
+       AND x.opted_in_at<=e.created_at AND ${validBinding}
      ON CONFLICT(event_id,device_id) DO NOTHING
    ) SELECT count(*)::int AS created FROM new_events`,[cutoff,STAFF_OPERATIONAL_TEMPLATE,assistanceLabel]);
  return Number(result.rows[0]?.created??0);

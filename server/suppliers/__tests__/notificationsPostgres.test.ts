@@ -383,6 +383,29 @@ test('PostgreSQL transactional notification lifecycle and operational security',
    const staffSubscription={...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/ASSISTANCE-FIXTURE'};
    const device=(await service.subscribe('admin',tokens.admin,{subscription:staffSubscription})).deviceId;
    await setStaffOperationalDevice('admin',tokens.admin,device,true);
+   const missed=await save({requestKey:randomUUID()});
+   const expired=await save({requestKey:randomUUID()});
+   const closedBeforeCatchUp=await save({requestKey:randomUUID()});
+   assert.equal((await request('/admin/operations/assistance/'+closedBeforeCatchUp,tokens.admin,'POST',{state:'closed'})).status,200);
+   await db.query(`UPDATE ${assistance} SET created_at=now()-CASE WHEN reference=$1 THEN interval '8 days' ELSE interval '2 days' END
+     WHERE reference=ANY($2::text[])`,[expired,[missed,expired,closedBeforeCatchUp]]);
+   // A device already opted in and a valid cutoff alone must never create a stale lock-screen push.
+   await db.query(`UPDATE ${n}.staff_devices SET opted_in_at=now()-interval '3 days' WHERE device_id=$1`,[device]);
+   Object.assign(process.env,{STAFF_OPERATIONAL_PUSH_ENABLED:'true',STAFF_OPERATIONAL_PUSH_START_AT:new Date(Date.now()-3*86400000).toISOString()});
+   assert.equal(await collectAssistanceStaffAlerts(),0);
+   const catchUp=await Promise.all([collectAssistanceStaffAlerts('catch-up'),collectAssistanceStaffAlerts('catch-up')]);
+   assert.equal(catchUp[0]+catchUp[1],2);
+   const caughtUp=await ownAlerts();
+   const missedAlert=caughtUp.find((row:any)=>row.assistance_reference===missed);
+   assert.ok(missedAlert);
+   assert.equal(missedAlert.acknowledged_at,null);
+   assert.equal(missedAlert.resolved,false);
+   assert.deepEqual(await jobs(missedAlert.id),[]);
+   assert.ok(!caughtUp.some((row:any)=>[expired,closedBeforeCatchUp].includes(row.assistance_reference)));
+   assert.equal(await collectAssistanceStaffAlerts('catch-up'),0);
+   await db.query(`UPDATE ${n}.staff_devices SET opted_in_at=now() WHERE device_id=$1`,[device]);
+   assert.deepEqual(await counts(),initial);
+
    Object.assign(process.env,{STAFF_OPERATIONAL_PUSH_ENABLED:'true',STAFF_OPERATIONAL_PUSH_START_AT:new Date(Date.now()-60_000).toISOString()});
    const older=await save({requestKey:randomUUID()});
    await db.query(`UPDATE ${assistance} SET created_at=now()-interval '2 hours' WHERE reference=$1`,[older]);
