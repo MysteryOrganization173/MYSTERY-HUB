@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, CircleHelp, Home, LayoutDashboard, LogOut, Mail, Menu, MessageCircle, PackageSearch, ReceiptText, User as UserIcon, Wifi, X, type LucideIcon } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { useApp, ROUTE_PATH_MAP } from '../../context/AppContext';
-import { useOperatingMode } from '../../context/OperatingMode';
+import { useDatabaseAvailable, useOperatingMode } from '../../context/OperatingMode';
 import { Seasonal, SeasonalShell } from '../../seasonal/Seasonal';
 import { BUSINESS_CONFIG } from '../../config/business';
 import { useOverlayLock } from '../../utils/overlayStack';
@@ -30,6 +30,7 @@ const DESTINATIONS: Destination[] = [
 /** `page` is the page App renders (a suspended address shows Home), so the current-page mark always matches it. */
 export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
   const { setActivePage, user, openAuth, openAccount, logoutUser } = useApp();
+  const databaseAvailable = useDatabaseAvailable();
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
@@ -146,7 +147,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
                 </div>
               )}
             </div>
-          ) : (
+          ) : databaseAvailable && (
             <>
               <button type="button" onClick={() => openAuth('login')} className="mh-login hidden min-h-11 items-center px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:text-white sm:inline-flex">Sign In</button>
               <button type="button" onClick={() => openAuth('signup')} className="mh-signup min-h-11 whitespace-nowrap rounded-xl bg-[#00c365] px-3 py-1.5 text-xs font-semibold text-black shadow-[0_0_15px_rgba(0,195,101,0.25)] transition-all hover:bg-[#00e575] active:scale-95 sm:px-4 sm:py-2">Create Account</button>
@@ -200,7 +201,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
                   </ul>
                 </section>
               </div>
-              {!user && (
+              {databaseAvailable && !user && (
                 <div className="mh-menu-auth flex gap-2 border-t border-slate-800 pt-3">
                   <button type="button" onClick={() => { setMenuOpen(false); openAuth('login'); }} className="mh-login min-h-11 flex-1 rounded-xl bg-slate-900 text-center text-sm font-medium text-slate-200">Sign In</button>
                   <button type="button" onClick={() => { setMenuOpen(false); openAuth('signup'); }} className="mh-signup min-h-11 flex-1 rounded-xl bg-[#00c365] text-center text-sm font-semibold text-black">Create Account</button>

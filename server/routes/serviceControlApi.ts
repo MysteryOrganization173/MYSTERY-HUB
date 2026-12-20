@@ -1,3 +1,4 @@
+import {adminWebsitePresentation, saveWebsitePresentation} from '../services/websitePresentation.js';
 import {operatingStatus, saveOperatingMode} from '../services/operatingMode.js';
 import {requireAdmin} from '../middleware/authMiddleware.js';
 import { Router } from 'express';
@@ -38,6 +39,9 @@ export const adminServiceControlRouter = Router();
 adminServiceControlRouter.get('/', handle(() => ServiceControlService.admin()));
 adminServiceControlRouter.post('/control', createRateLimiter({ windowMs: 60_000, max: 20 }), handle((req) => ServiceControlService.saveControl(req.user.id, req.body)));
 adminServiceControlRouter.post('/announcement', createRateLimiter({ windowMs: 60_000, max: 30 }), handle((req) => ServiceControlService.saveAnnouncement(req.user.id, req.body)));
+
+adminServiceControlRouter.get('/website-presentation', requireAdmin, handle(() => adminWebsitePresentation()));
+adminServiceControlRouter.post('/website-presentation', requireAdmin, createRateLimiter({windowMs:60_000,max:10}), handle(req => saveWebsitePresentation(req.user.id, req.body)));
 
 adminServiceControlRouter.get('/operating-mode', requireAdmin, handle(() => operatingStatus()));
 adminServiceControlRouter.post('/operating-mode', requireAdmin, createRateLimiter({windowMs:60_000,max:10}), handle(req => saveOperatingMode(req.user.id, req.body)));

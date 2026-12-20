@@ -58,11 +58,12 @@ export async function requireRestoredDatabase(expectedName: string | undefined) 
 
 /** Register before application routes so maintenance cannot acknowledge callbacks or start writes. */
 export function mountDatabaseMode(app: Express, mode: Config, probe = restoredDatabase) {
+  let ready = async () => !mode.maintenance;
   if (mode.expectedName) {
     const expectedName = mode.expectedName;
     let snapshot = { ready:false, expires:0 };
     let inFlight: Promise<boolean> | undefined;
-    app.get('/ready', async (_request, response) => {
+    ready = async () => {
       if (snapshot.expires<=Date.now()) {
         inFlight ??= Promise.resolve().then(()=>probe(expectedName)).catch(()=>false).then(ready=>{
           snapshot={ready,expires:Date.now()+2000};
@@ -71,12 +72,17 @@ export function mountDatabaseMode(app: Express, mode: Config, probe = restoredDa
         });
         await inFlight;
       }
-      response.set('Cache-Control','no-store').status(snapshot.ready?200:503).json({
-        status:snapshot.ready?'ready':'unavailable', maintenance:mode.maintenance,
+      return snapshot.ready;
+    };
+    app.get('/ready', async (_request, response) => {
+      const available = await ready();
+      response.set('Cache-Control','no-store').status(available?200:503).json({
+        status:available?'ready':'unavailable', maintenance:mode.maintenance,
       });
     });
   }
   if (mode.maintenance) app.use((_request,response)=>{
     response.set({'Cache-Control':'no-store','Retry-After':'60'}).status(503).json({error:'Mystery Hub is temporarily in maintenance.'});
   });
+  return ready;
 }

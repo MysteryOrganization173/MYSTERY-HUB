@@ -1,4 +1,5 @@
-import {useOperatingMode} from './OperatingMode';
+import {useWebsitePresentation} from './WebsitePresentation';
+import {useDatabaseAvailable, useOperatingMode} from './OperatingMode';
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { MarketplaceOverlay, MarketplaceOverlayKind, transitionMarketplaceOverlay, closeMarketplaceOverlayState } from '../utils/marketplaceOverlay';
 import {
@@ -157,6 +158,8 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const databaseAvailable = useDatabaseAvailable();
+  const presentation = useWebsitePresentation();
   // Initialize route from current browser URL
   const [activePage, setActivePageState] = useState<ActivePage>(() => {
     if (typeof window !== 'undefined') {
@@ -165,7 +168,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return 'home';
   });
 
-  const [dataProductMode, setDataProductMode] = useState<'data' | 'instant' | 'airtime'>('data');
+  const [dataProductMode, setDataProductMode] = useState<'data' | 'instant' | 'airtime'>(() => typeof window !== 'undefined' && /^\/airtime(?:\/|$)/i.test(window.location.pathname) ? 'airtime' : 'data');
   // 3.6.3: while MTN Data is paused the Data page opens on every network (MTN still explains itself when chosen).
   const [dataNetwork, setDataNetwork] = useState<NetworkId | 'all'>(() => (purchasePaused('data', 'mtn') ? 'all' : 'mtn'));
 
@@ -173,11 +176,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     mode: 'data' | 'instant' | 'airtime' = 'data',
     network?: NetworkId | 'all'
   ) => {
-    setDataProductMode(mode);
+    if (mode === 'airtime' && (!databaseAvailable || operatingMode !== 'FULL_PLATFORM')) {
+      window.history.pushState({ page: 'data' }, '', '/airtime');
+      setDataProductMode('airtime');
+      setActivePage('data', false);
+      return;
+    }
     if (network) {
       setDataNetwork(network);
     }
     setActivePage('data');
+    setDataProductMode(mode);
   };
 
   const [checkoutBundle, setCheckoutBundle] = useState<DataBundle | null>(null);
@@ -186,6 +195,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Production customer orders (starts empty - no fake demo orders)
   const [orders, setOrders] = useState<OrderRecord[]>(() => {
+    if (!databaseAvailable) return [];
     try {
       const saved = localStorage.getItem('mystery_hub_orders');
       if (saved) return JSON.parse(saved);
@@ -202,7 +212,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isAccountOpen, setAccountOpen] = useState(false);
   const [accountSection, setAccountSection] = useState<AccountSection | null>(null);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
-  const [authBootstrap] = useState(readAuthBootstrap);
+  const [authBootstrap] = useState(() => databaseAvailable ? readAuthBootstrap() : { token: null, user: null });
   const [sessionToken, setSessionToken] = useState<string | null>(authBootstrap.token);
   const [user, setUser] = useState<SafeUserProfile | null>(authBootstrap.user);
   // A known cached identity renders immediately while /me validates in the background.
@@ -238,9 +248,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const {mode: operatingMode} = useOperatingMode();
   // Initialize and capture referral URL context across any landing route
   useEffect(() => {
-    if (operatingMode === 'DATA_ONLY') return;
+    if (operatingMode === 'DATA_ONLY' || presentation === 'DATA_ONLY_WEBSITE') return;
     return observeReferralNavigation(() => { void initReferralCapture(sessionToken); });
-  }, [sessionToken, operatingMode]);
+  }, [sessionToken, operatingMode, presentation]);
 
   const [selectedTemplatePreview, setSelectedTemplatePreview] = useState<WebsiteTemplate | null>(null);
   const [marketplaceOverlay, setMarketplaceOverlay] = useState<MarketplaceOverlay>({kind:'none'});
@@ -267,6 +277,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const handlePopState = () => {
       const page = getPageFromPath(window.location.pathname);
       setActivePageState(page);
+      if (page === 'data') setDataProductMode(/^\/airtime(?:\/|$)/i.test(window.location.pathname) ? 'airtime' : 'data');
     };
 
     window.addEventListener('popstate', handlePopState);
@@ -274,17 +285,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   useEffect(() => {
+    if (!databaseAvailable) return;
     try {
       localStorage.setItem('mystery_hub_orders', JSON.stringify(orders));
     } catch {
       // ignore
     }
-  }, [orders]);
+  }, [databaseAvailable, orders]);
 
   const setActivePage = (page: ActivePage, pushHistory = true) => {
     setActivePageState(page);
 
     if (pushHistory && typeof window !== 'undefined') {
+      if (page === 'data' && /^\/airtime(?:\/|$)/i.test(window.location.pathname)) setDataProductMode('data');
       const targetPath = ROUTE_PATH_MAP[page] || '/';
       if (window.location.pathname !== targetPath) {
         window.history.pushState({ page }, '', targetPath);

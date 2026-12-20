@@ -1,3 +1,4 @@
+import {websitePresentation} from './server/services/websitePresentation.js';
 import {paidDelayedOrdersRouter,adminPaidDelayedOrdersRouter} from './server/routes/paidDelayedOrdersApi.js';
 import {recipientWatchRouter,adminRecipientWatchRouter} from './server/routes/recipientWatchApi.js';
 import {enforceOperatingMode} from './server/middleware/operatingMode.js';
@@ -48,9 +49,12 @@ app.get('/health', (_req, res) => {
   });
 });
 
-mountDatabaseMode(app, database);
+const databaseReady = mountDatabaseMode(app, database);
 app.get('/api/operating-mode', async (_req,res) => {
-  res.set('Cache-Control','no-store').json(await operatingStatus());
+  const status = await operatingStatus();
+  const databaseAvailable = status.revision !== 'unavailable' && await databaseReady();
+  const presentation = await websitePresentation(databaseAvailable);
+  res.set('Cache-Control','no-store').json({ ...status, presentation, databaseAvailable });
 });
 app.use(enforceOperatingMode);
 app.use(campaignShortRouter);

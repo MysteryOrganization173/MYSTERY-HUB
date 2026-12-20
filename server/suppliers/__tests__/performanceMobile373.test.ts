@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { EARLY_SEASON_KEY, NO_APP_PATHS, earlySeasonAnswer, startupHintsScript, type StartupHintsInput } from '../../../src/utils/startupHints.js';
+import { EARLY_OPERATING_KEY, EARLY_SEASON_KEY, NO_APP_PATHS, earlySeasonAnswer, startupHintsScript, type StartupHintsInput } from '../../../src/utils/startupHints.js';
 import { getPageFromPath } from '../../../src/utils/routing.js';
 import { CLOSED_PAYMENT_MAX_MS, OPEN_ORDER_CHECK_MS, closedPaymentDelay, isClosedPayment, startReceiptChecks } from '../../../src/utils/receiptChecks.js';
 import { SEASONAL_SERIF_HREF } from '../../../src/seasonal/christmas/font.js';
@@ -35,17 +35,19 @@ const INPUT: StartupHintsInput = {
 
 interface Link { rel: string; href: string; as?: string; crossOrigin?: string }
 type SignedIn = boolean | 'session' | 'blocked';
-function runHints(url: string, { signedIn = false, answer, ok = true, noFetch = false }: { signedIn?: SignedIn; answer?: unknown; ok?: boolean; noFetch?: boolean } = {}) {
+function runHints(url: string, { signedIn = false, answer, ok = true, noFetch = false, databaseAvailable = true }: { signedIn?: SignedIn; answer?: unknown; ok?: boolean; noFetch?: boolean; databaseAvailable?: boolean } = {}) {
   const { pathname, search } = new URL(url, 'https://www.example.test');
   const links: Link[] = [], requests: { url: string; init: unknown }[] = [];
   const sandbox: Record<string, unknown> = {
     location: { pathname, search },
+    AbortSignal,
     document: { head: { appendChild: (l: Link) => { links.push(l); } }, createElement: () => ({}) },
     // "Remember me" keeps the session in localStorage, otherwise in sessionStorage (AppContext); storage can also throw.
     localStorage: { getItem: (key: string) => { if (signedIn === 'blocked') throw new Error('SecurityError'); return signedIn === true && key === 'mystery_hub_session_token' ? 'token' : null; } },
     sessionStorage: { getItem: (key: string) => { if (signedIn === 'blocked') throw new Error('SecurityError'); return signedIn === 'session' && key === 'mystery_hub_session_token' ? 'token' : null; } },
   };
-  if (!noFetch) sandbox.fetch = (u: string, init: unknown) => { requests.push({ url: u, init }); return Promise.resolve({ ok, json: async () => answer }); };
+  if (!noFetch) sandbox.fetch = (u: string, init: unknown) => { requests.push({ url: u, init }); return Promise.resolve({ ok, json: async () => u.endsWith('/api/operating-mode')
+    ? { mode: 'FULL_PLATFORM', revision: 'fixture', newPaystackPayments: false, databaseAvailable } : answer }); };
   sandbox.window = sandbox;
   vm.runInNewContext(startupHintsScript(INPUT), sandbox);
   return { links, requests, sandbox, done: async () => { await (sandbox[EARLY_SEASON_KEY] as Promise<unknown> | undefined); await flush(); } };
@@ -80,7 +82,7 @@ test('head script: only the homepage asks for the season early; other app pages 
   for (const url of ['/', '/index.html', '/INDEX.HTML', '/index.html/', '/?ref=MH-123']) {
     assert.equal(getPageFromPath(new URL(url, 'https://x.test').pathname), 'home', url);
     const run = runHints(url, { answer: ACTIVE }); await run.done();
-    assert.equal(run.requests.length, 1, url);
+    assert.equal(run.requests.length, 2, url);
     assert.ok(run.links.length > 3, `${url}: the seasonal homepage is warmed`);
   }
   // Elsewhere the page asks for itself, as before, so its own download keeps the connection (see the release document).
@@ -100,9 +102,15 @@ test('head script: on app pages it downloads the app (crossorigin, like Vite\'s 
     { rel: 'preload', as: 'style', href: '/assets/App-c.css', crossOrigin: '' },
   ]);
   assert.equal(run.requests.length, 1);
-  assert.equal(run.requests[0].url, 'https://api.example.test/api/seasonal/status', 'the same URL the app asks (so the app\'s own check is served from it)');
-  assert.deepEqual(JSON.parse(JSON.stringify(run.requests[0].init)), { headers: { Accept: 'application/json' } });
+  assert.equal(run.requests[0].url, 'https://api.example.test/api/operating-mode');
+  assert.equal(typeof (run.sandbox[EARLY_OPERATING_KEY] as Promise<unknown>).then, 'function');
   await run.done();
+  assert.equal(run.requests[1].url, 'https://api.example.test/api/seasonal/status');
+  assert.deepEqual(JSON.parse(JSON.stringify(run.requests[1].init)), { headers: { Accept: 'application/json' } });
+  const outage = runHints('/', { answer: ACTIVE, databaseAvailable: false });
+  await outage.done();
+  assert.equal(outage.requests.length, 1, 'the outage skips the seasonal request');
+  assert.equal(outage.links.length, 3, 'the outage skips the seasonal chunks and font');
   // No pack today: nothing seasonal is downloaded, but the answer is kept for SeasonProvider.
   assert.equal(run.links.length, 3);
   const kept = run.sandbox[EARLY_SEASON_KEY + 'Answer'] as { data: unknown; at: number };

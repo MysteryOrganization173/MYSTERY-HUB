@@ -36,6 +36,7 @@ export function serviceStatusLabel(service: DigitalService, availability: Servic
 /** What a card's action says. Every available service goes straight to its working page. */
 export function serviceActionLabel(service: DigitalService, availability: ServiceAvailability) {
   if (availability === 'coming_soon') return 'Preview';
+  if (availability === 'unavailable') return 'Learn more';
   const labels: Record<string, string> = {
     'srv-data': 'Buy data',
     'srv-airtime': 'Top up airtime',
@@ -51,6 +52,7 @@ export function serviceActionLabel(service: DigitalService, availability: Servic
 
 /** Canonical address of each available service (used as the link href; clicks go through the app router). */
 export function serviceHref(service: DigitalService) {
+  if (service.dataMode === 'airtime') return '/airtime';
   const paths: Record<string, string> = { data: '/data', website: '/website-builder', marketplace: '/marketplace', creative: '/creative-studio', afa: '/afa', earn: '/earn', wallet: '/wallet' };
   return service.status === 'coming_soon' || !service.targetPage ? servicesHref({ service: serviceSlug(service) }) : paths[service.targetPage] || '/services';
 }

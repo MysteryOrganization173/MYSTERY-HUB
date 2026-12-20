@@ -9,15 +9,16 @@ import { Laptop, Mic, Cpu, Store, ArrowRight, FileQuestion, ShoppingBag } from '
 import { ProductPhoto } from '../marketplace/MarketplaceMedia';
 import { PATH_LABELS, categoryIconKey, marketplaceHref, openMarketplaceAt, productPath, productPriceText } from '../../utils/marketplaceBrowse';
 
-export const HomeMarketplaceSection: React.FC = () => {
+export const HomeMarketplaceSection: React.FC<{readOnly?: boolean; showLink?: boolean}> = ({readOnly = false, showLink = true}) => {
   const { setActivePage, openMarketplaceInquiry } = useApp();
   const [featuredProducts, setFeaturedProducts] = useState<MarketplaceProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const [activeCategories, setActiveCategories] = useState<ManagedCategory[] | null>(null);
-  useEffect(() => { let on = true; marketplaceControlRequest('categories').then(d => { if (on) setActiveCategories(d.categories || []); }).catch(() => {}); return () => { on = false; }; }, []);
+  useEffect(() => { if (readOnly) return; let on = true; marketplaceControlRequest('categories').then(d => { if (on) setActiveCategories(d.categories || []); }).catch(() => {}); return () => { on = false; }; }, [readOnly]);
   useEffect(() => {
+    if (readOnly) return;
     let mounted = true;
     setLoading(true); setFailed(false);
     getPublicMarketplaceProducts({ featured: true }).then(res => {
@@ -25,7 +26,7 @@ export const HomeMarketplaceSection: React.FC = () => {
       if (mounted) setFeaturedProducts((res.products || []).slice(0, 4));
     }).catch(() => { if (mounted) setFailed(true); }).finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
-  }, [retry]);
+  }, [readOnly, retry]);
 
   const categories = [
     // Each shortcut opens its matching admin category in the Marketplace, not the unfiltered feed.
@@ -37,11 +38,14 @@ export const HomeMarketplaceSection: React.FC = () => {
   const go = (e: React.MouseEvent, params: { category?: string; product?: string }) => { e.preventDefault(); openMarketplaceAt(setActivePage, params); };
   // Hide shortcuts the admin has retired; if categories cannot load, keep them all.
   const shortcuts = activeCategories ? categories.filter(c => activeCategories.some(a => a.slug === c.slug && a.active !== false)) : categories;
-  const shortcutRow = shortcuts.length > 0 && (
+  const shortcutRow = shortcuts.length > 0 && (readOnly && !showLink
+    ? <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Marketplace categories">{shortcuts.map(({icon: Icon, slug, title, desc}) =>
+      <li key={slug} className="rounded-xl border border-slate-800 p-4"><Icon className="mb-2 h-5 w-5 text-emerald-300" aria-hidden="true" /><strong>{title}</strong><p className="text-sm text-slate-300">{desc}</p></li>)}</ul>
+    : (
     <div className="home-marketplace-categories" aria-label="Marketplace categories">{shortcuts.map(({ icon: Icon, slug, title, desc }) => (
       <a key={slug} href={marketplaceHref({ category: slug })} onClick={e => go(e, { category: slug })}><Icon className="w-5 h-5" /><span><strong>{title}</strong><span>{desc}</span></span><ArrowRight className="w-4 h-4" /></a>
     ))}</div>
-  );
+  ));
   return (
     <section className="home-container home-marketplace" aria-labelledby="marketplace-heading">
       <div className="home-marketplace-panel">
@@ -51,12 +55,12 @@ export const HomeMarketplaceSection: React.FC = () => {
         <div className="home-marketplace-intro">
           <p className="home-eyebrow">Tech & Digital Marketplace</p>
           <h2 id="marketplace-heading">Find your next <span>work companion.</span></h2>
-          <p>Browse technology and digital tools. Send an enquiry about price, availability or delivery.</p>
-          <a href="/marketplace" onClick={(e) => { e.preventDefault(); setActivePage('marketplace'); }} className="mh-button-secondary">Browse Marketplace<ArrowRight className="w-4 h-4" /></a>
+          <p>{readOnly ? 'Explore our technology categories. Listings and enquiries are temporarily unavailable.' : 'Browse technology and digital tools. Send an enquiry about price, availability or delivery.'}</p>
+          {showLink && <a href="/marketplace" onClick={(e) => { e.preventDefault(); setActivePage('marketplace'); }} className="mh-button-secondary">Browse Marketplace<ArrowRight className="w-4 h-4" /></a>}
         </div>
       </div>
-      <div aria-busy={loading} className="home-marketplace-items">
-        {loading ? <div className="home-marketplace-loading" role="status">Loading featured items…</div> : featuredProducts.length > 0 ? (
+      <div aria-busy={!readOnly && loading} className="home-marketplace-items">
+        {readOnly ? shortcutRow : loading ? <div className="home-marketplace-loading" role="status">Loading featured items…</div> : featuredProducts.length > 0 ? (
           <>
           <div className="home-product-grid">{featuredProducts.map(p => (
             <article key={p.id} className="home-product">

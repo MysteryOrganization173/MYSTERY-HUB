@@ -1,3 +1,4 @@
+import { useDatabaseAvailable, useFullOperations } from '../../context/OperatingMode';
 import React, { useState, useEffect, useRef } from 'react';
 import { useOverlayLock } from '../../utils/overlayStack';
 import { ShareAppButton } from '../app/ShareAppButton';
@@ -40,6 +41,8 @@ interface MenuEntry { key: string; label: string; Icon: LucideIcon; onSelect: ()
 
 export const Navbar: React.FC = () => {
   const { activePage, setActivePage, openAuth, openMysteryAi, user, logoutUser, openAccount, sessionToken } = useApp();
+  const databaseAvailable = useDatabaseAvailable();
+  const fullOperations = useFullOperations();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -118,7 +121,7 @@ export const Navbar: React.FC = () => {
   const closeMenus = () => { setMobileMenuOpen(false); setAccountDropdownOpen(false); };
   const handleNavClick = (pageId: ActivePage) => {
     // V7.2.1: an owner's Website is My Business (the Builder redirects too; this skips that step).
-    setActivePage(pageId === 'website' && ownerHasWebsite(sessionToken) ? 'business' : pageId);
+    setActivePage(fullOperations && pageId === 'website' && ownerHasWebsite(sessionToken) ? 'business' : pageId);
     setMobileMenuOpen(false);
     setAccountDropdownOpen(false);
   };
@@ -170,7 +173,7 @@ export const Navbar: React.FC = () => {
     { key: 'wallet', label: 'Wallet', Icon: Wallet, onSelect: () => handleNavClick('wallet'), current: activePage === 'wallet' },
     { key: 'business', label: 'My Business', Icon: Briefcase, onSelect: () => handleNavClick('business'), current: activePage === 'business' },
     { key: 'earn', label: 'Earn', Icon: Gift, onSelect: () => handleNavClick('earn'), current: activePage === 'earn' },
-  ] : [];
+  ].filter(entry => fullOperations || entry.key === 'orders' || entry.key === 'earn') : [];
   const explore: MenuEntry[] = [
     { key: 'home', label: 'Home', Icon: Home, onSelect: () => handleNavClick('home'), current: activePage === 'home', wide: true, href: ROUTE_PATH_MAP.home },
     { key: 'data', label: 'Data & Airtime', Icon: Wifi, onSelect: () => handleNavClick('data'), current: activePage === 'data', wide: true, href: ROUTE_PATH_MAP.data },
@@ -188,9 +191,9 @@ export const Navbar: React.FC = () => {
   const help: MenuEntry[] = [
     ...(user ? [{ key: 'account', label: 'My Account', Icon: UserIcon, onSelect: () => showAccount(menuTrigger) }] : []),
     { key: 'help', label: 'Help & FAQs', Icon: CircleHelp, onSelect: () => handleNavClick('help'), current: activePage === 'help', href: ROUTE_PATH_MAP.help },
-    { key: 'ai', label: 'Ask Mystery AI', Icon: MessageCircle, onSelect: () => { setMobileMenuOpen(false); openMysteryAi(); }, className: 'mh-menu-ai' },
+    ...(fullOperations ? [{ key: 'ai', label: 'Ask Mystery AI', Icon: MessageCircle, onSelect: () => { setMobileMenuOpen(false); openMysteryAi(); }, className: 'mh-menu-ai' }] : []),
     // Visitors manage news for this browser here; members manage notifications in My Account.
-    ...(!user ? [{ key: 'notifications', label: 'Notifications', Icon: Bell, onSelect: () => { setMobileMenuOpen(false); openNotificationSettings(); } }] : []),
+    ...(fullOperations && !user ? [{ key: 'notifications', label: 'Notifications', Icon: Bell, onSelect: () => { setMobileMenuOpen(false); openNotificationSettings(); } }] : []),
   ];
   const renderEntry = (entry: MenuEntry) => {
     const { current } = entry;
@@ -287,8 +290,8 @@ export const Navbar: React.FC = () => {
           </div>
 
           {/* Labelled shortcuts from 768px; on phones the menu and bottom nav carry them. */}
-          {user&&<button onClick={()=>handleNavClick('wallet')} className="hidden md:flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800" aria-label="Mystery Wallet" title="Mystery Wallet"><Wallet className="w-4 h-4"/></button>}
-          <button type="button" onClick={() => openMysteryAi()} className="hidden md:flex min-h-11 min-w-11 items-center justify-center text-slate-300 hover:text-[#00c365] hover:bg-slate-800/60 rounded-lg" aria-label="Open Mystery AI Assistant" title="Ask Mystery AI"><MessageCircle className="w-4 h-4" /></button>
+          {fullOperations && user && <button onClick={()=>handleNavClick('wallet')} className="hidden md:flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800" aria-label="Mystery Wallet" title="Mystery Wallet"><Wallet className="w-4 h-4"/></button>}
+          {fullOperations && <button type="button" onClick={() => openMysteryAi()} className="hidden md:flex min-h-11 min-w-11 items-center justify-center text-slate-300 hover:text-[#00c365] hover:bg-slate-800/60 rounded-lg" aria-label="Open Mystery AI Assistant" title="Ask Mystery AI"><MessageCircle className="w-4 h-4" /></button>}
           {/* Mystery Earn Shortcut */}
           <button
             onClick={() => handleNavClick('earn')}
@@ -297,13 +300,13 @@ export const Navbar: React.FC = () => {
             aria-label="Mystery Earn"
           >
             <Gift className="w-4 h-4 text-[#00c365]" />
-            <span className="absolute top-1.5 right-1.5 flex h-2 w-2" aria-hidden="true">
+            {fullOperations && <span className="absolute top-1.5 right-1.5 flex h-2 w-2" aria-hidden="true">
               <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00c365]" />
-            </span>
+            </span>}
           </button>
 
           {/* 3.4.1: the Notification Center, for members at every width. No count: nothing here knows what was read. */}
-          {user && <button type="button" onClick={() => { closeMenus(); setSearchOpen(false); openNotificationCenter(); }} aria-haspopup="dialog" aria-expanded={centerOpen}
+          {fullOperations && user && <button type="button" onClick={() => { closeMenus(); setSearchOpen(false); openNotificationCenter(); }} aria-haspopup="dialog" aria-expanded={centerOpen}
             className="min-h-11 min-w-11 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/60 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00c365]"
             aria-label="Notifications" title="Notifications"><Bell className="w-[18px] h-[18px]" aria-hidden="true" /></button>}
 
@@ -336,13 +339,13 @@ export const Navbar: React.FC = () => {
                   </div>
                   <ul className="py-1">
                     <li><button onClick={() => handleNavClick('orders')} aria-current={activePage === 'orders' ? 'page' : undefined} className="w-full min-h-11 text-left px-4 flex items-center gap-3 hover:bg-slate-800/80 hover:text-white aria-[current=page]:text-[#00c365]"><ReceiptText className="w-4 h-4 text-sky-400" aria-hidden="true" />My Orders</button></li>
-                    <li><button onClick={() => handleNavClick('wallet')} aria-current={activePage === 'wallet' ? 'page' : undefined} className="w-full min-h-11 text-left px-4 flex items-center gap-3 hover:bg-slate-800/80 hover:text-white aria-[current=page]:text-[#00c365]"><Wallet className="w-4 h-4 text-slate-300" aria-hidden="true" />Mystery Wallet</button></li>
-                    <li><button onClick={() => handleNavClick('business')} aria-current={activePage === 'business' ? 'page' : undefined} className="w-full min-h-11 text-left px-4 flex items-center gap-3 hover:bg-slate-800/80 hover:text-white aria-[current=page]:text-[#00c365]"><Briefcase className="w-4 h-4 text-emerald-300" aria-hidden="true" />My Business</button></li>
+                    {fullOperations && <><li><button onClick={() => handleNavClick('wallet')} aria-current={activePage === 'wallet' ? 'page' : undefined} className="w-full min-h-11 text-left px-4 flex items-center gap-3 hover:bg-slate-800/80 hover:text-white aria-[current=page]:text-[#00c365]"><Wallet className="w-4 h-4 text-slate-300" aria-hidden="true" />Mystery Wallet</button></li>
+                    <li><button onClick={() => handleNavClick('business')} aria-current={activePage === 'business' ? 'page' : undefined} className="w-full min-h-11 text-left px-4 flex items-center gap-3 hover:bg-slate-800/80 hover:text-white aria-[current=page]:text-[#00c365]"><Briefcase className="w-4 h-4 text-emerald-300" aria-hidden="true" />My Business</button></li></>}
                     {/* The header link takes owners to My Business; this opens the design gallery itself. */}
                     <li><button onClick={openDesigns} className="w-full min-h-11 text-left px-4 flex items-center gap-3 hover:bg-slate-800/80 hover:text-white"><Globe className="w-4 h-4 text-purple-400" aria-hidden="true" />Website Builder</button></li>
                     <li><button onClick={() => handleNavClick('earn')} aria-current={activePage === 'earn' ? 'page' : undefined} className="w-full min-h-11 text-left px-4 flex items-center justify-between gap-3 hover:bg-slate-800/80 hover:text-white aria-[current=page]:text-[#00c365]">
                       <span className="flex items-center gap-3"><Gift className="w-4 h-4 text-[#00c365]" aria-hidden="true" />Mystery Earn</span>
-                      <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 bg-[#00c365]/10 text-[#00c365] rounded border border-[#00c365]/20">Live</span>
+                      {fullOperations && <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 bg-[#00c365]/10 text-[#00c365] rounded border border-[#00c365]/20">Live</span>}
                     </button></li>
                   </ul>
                   <ul className="py-1 border-t border-slate-800">
@@ -364,7 +367,7 @@ export const Navbar: React.FC = () => {
                 </div>
               )}
             </div>
-          ) : (
+          ) : databaseAvailable && (
             <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 onClick={() => openAuth('login')}
@@ -453,7 +456,7 @@ export const Navbar: React.FC = () => {
               </section>
             </div>
 
-            {!user && (
+            {databaseAvailable && !user && (
               <div className="mh-menu-auth pt-3 border-t border-slate-800 flex gap-2">
                 <button
                   onClick={() => {

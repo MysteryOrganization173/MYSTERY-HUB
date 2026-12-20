@@ -15,7 +15,7 @@ import {SEASONAL_SERIF_HREF} from './src/seasonal/christmas/font';
  * sooner; Greetings pages no longer download the app; and on the homepage, when a
  * seasonal pack applies, the seasonal homepage starts downloading as soon as the server says so.
  */
-function startupHints(apiBase: string): Plugin {
+function startupHints(env: Record<string, string>): Plugin {
   return {
     name: 'mh-startup-hints',
     apply: 'build',
@@ -51,7 +51,7 @@ function startupHints(apiBase: string): Plugin {
           const chunk = entryOf(file);
           if (chunk) christmas[part] = closure(chunk, known);
         }
-        const script = `<script>${startupHintsScript({ app, seasons: { 'christmas-2026': christmas }, serifHref: SEASONAL_SERIF_HREF, apiBase })}</script>\n    `;
+        const script = `<script>${startupHintsScript({ app, seasons: { 'christmas-2026': christmas }, serifHref: SEASONAL_SERIF_HREF, apiBase: env.VITE_API_BASE_URL || '', provisionalRecovery: env.VITE_DATABASE_PROVISIONAL_RECOVERY === 'true', presentationOverride: env.VITE_WEBSITE_PRESENTATION })}</script>\n    `;
         // Before the first stylesheet, so nothing holds it up.
         const at = html.search(/<link\b[^>]*\brel=["']?stylesheet\b/i);
         return at < 0 ? html.replace('</head>', `${script}</head>`) : html.slice(0, at) + script + html.slice(at);
@@ -80,7 +80,7 @@ function appSharePage(): Plugin {
 
 export default defineConfig(({mode}) => {
   return {
-    plugins: [react(), tailwindcss(), startupHints(loadEnv(mode, process.cwd(), 'VITE_').VITE_API_BASE_URL || ''), appSharePage()],
+    plugins: [react(), tailwindcss(), startupHints(loadEnv(mode, process.cwd(), 'VITE_')), appSharePage()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

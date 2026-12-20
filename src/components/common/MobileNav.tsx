@@ -1,3 +1,4 @@
+import { useFullOperations } from '../../context/OperatingMode';
 import React from 'react';
 import { useApp, ROUTE_PATH_MAP } from '../../context/AppContext';
 import { ActivePage } from '../../types';
@@ -11,6 +12,7 @@ import { ownerHasWebsite } from '../../hooks/useOwnerWebsites';
 export const MobileNav: React.FC = () => {
   const { activePage, setActivePage, sessionToken, activeEditorSite, isMysteryAiOpen, isCheckoutOpen, isStatusModalOpen, isAuthModalOpen, selectedTemplatePreview, marketplaceInquiryProduct, waitlistInfo, isAccountOpen } = useApp();
 
+  const fullOperations = useFullOperations();
   const navItems: { id: ActivePage; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number; 'aria-hidden'?: boolean }> }[] = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'data', label: 'Data', icon: Wifi },
@@ -41,7 +43,7 @@ export const MobileNav: React.FC = () => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                 e.preventDefault();
                 // V7.2.1: an owner's Website is My Business (the Builder redirects too; this skips that step).
-                setActivePage(item.id === 'website' && ownerHasWebsite(sessionToken) ? 'business' : item.id);
+                setActivePage(fullOperations && item.id === 'website' && ownerHasWebsite(sessionToken) ? 'business' : item.id);
               }}
               className="mh-bottom-nav-item"
             >
