@@ -6,7 +6,7 @@ import { Eye, Check, ArrowRight, Plus } from 'lucide-react';
 
 interface TemplateCardPreviewProps {
   template: WebsiteTemplate;
-  onPreview: () => void;
+  onPreview?: () => void;
   onUseTemplate?: () => void;
   compact?: boolean;
 }
@@ -84,7 +84,7 @@ export const TemplateCardPreview: React.FC<TemplateCardPreviewProps> = ({
               {!live && <span className="template-card-sample-name">{t.demoBusinessName}</span>}
               {!live && <span className="template-card-sample-line">{t.demoHeroTagline}</span>}
             </span>
-            <span className="template-card-hover" aria-hidden="true"><Eye className="w-4 h-4" />Preview on phone and desktop</span>
+            {open && <span className="template-card-hover" aria-hidden="true"><Eye className="w-4 h-4" />Preview on phone and desktop</span>}
           </>
         )}
       </div>
@@ -96,14 +96,14 @@ export const TemplateCardPreview: React.FC<TemplateCardPreviewProps> = ({
         <p className="template-card-free"><Check className="w-3.5 h-3.5" aria-hidden="true" />Included in Free</p>
       </div>
 
-      <div className="template-card-actions">
+      {open && <div className="template-card-actions">
         {isStartBlank ? (
           <button type="button" className="template-card-use" onClick={(e) => { e.stopPropagation(); open(); }}>
             <Plus className="w-4 h-4" aria-hidden="true" />Start blank
           </button>
         ) : (
           <>
-            <button type="button" className="template-card-preview" aria-label={`Preview the ${name} design`} onClick={(e) => { e.stopPropagation(); onPreview(); }}>
+            <button type="button" className="template-card-preview" aria-label={`Preview the ${name} design`} onClick={(e) => { e.stopPropagation(); onPreview?.(); }}>
               <Eye className="w-4 h-4" aria-hidden="true" />Preview
             </button>
             {onUseTemplate && (
@@ -113,7 +113,7 @@ export const TemplateCardPreview: React.FC<TemplateCardPreviewProps> = ({
             )}
           </>
         )}
-      </div>
+      </div>}
     </article>
   );
 };

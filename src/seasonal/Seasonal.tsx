@@ -9,7 +9,7 @@ import type { ShellSlotName } from './christmas/shell/ChristmasShell';
 import type { SeasonPage } from './christmas/copy';
 import type { MemberHomeViewProps } from '../components/home/MemberHomeView';
 import type { DataOnlyMemberProps } from '../components/home/dataOnlyContent';
-import { useOperatingMode } from '../context/OperatingMode';
+import { useWebsitePresentation } from '../context/WebsitePresentation';
 
 /**
  * A place in the site where the active seasonal pack may draw. When no season is active it renders nothing and
@@ -170,7 +170,7 @@ export function SeasonalShellLayer({ page }: { page?: string }) {
   const season = useSeason();
   const { isAuthModalOpen } = useApp();
   // In the Data-only operating mode the homepages are the Data-only compositions, never the full-platform ones.
-  const dataOnly = useOperatingMode().mode === 'DATA_ONLY';
+  const dataOnly = useWebsitePresentation() === 'DATA_ONLY_WEBSITE';
   useEffect(() => { if (season.shellActive) void loadShell().catch(() => undefined); }, [season.shellActive]);
   useEffect(() => { if (season.active || season.memberActive) void loadChristmas().catch(() => undefined); }, [season.active, season.memberActive]);
   useEffect(() => { if (season.active && page === 'home') void (dataOnly ? loadDataOnlyHome : loadChristmasHome)().catch(() => undefined); }, [season.active, page, dataOnly]);

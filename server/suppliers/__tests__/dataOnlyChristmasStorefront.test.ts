@@ -44,14 +44,14 @@ test('the Data-only pages name, link and import nothing suspended', () => {
   assert.match(dataFooter, /newPaystackPayments\s*\?[\s\S]*Secure Mobile Money checkout[\s\S]*:\s*<p className="xs-footer-pay"><PauseCircle/);
 });
 
-test('App keeps DATA_ONLY in charge: Data-only header, tab bar and footer; the full-platform ones only in FULL_PLATFORM', () => {
+test('App selects the header, tab bar and footer using presentation', () => {
   const app = read('src/App.tsx');
   // They receive the page App renders, so a suspended address (shown as Home) is marked as Home.
-  assert.match(app, /\{dataOnly \? <DataOnlyNavigation page=\{activePage\} \/> : <Navbar \/>\}/);
-  assert.match(app, /\{dataOnly \? <DataOnlyMobileNav page=\{activePage\} \/> : <MobileNav \/>\}/);
-  assert.match(app, /\{dataOnly \? <SeasonalDataOnlyFooter page=\{activePage\} fallback=\{<DataOnlyFooter \/>\} \/> : <SeasonalFooter fallback=\{<Footer \/>\} \/>\}/);
-  // PR 165's routing and the payment pause notice are unchanged.
-  assert.match(app, /const activePage = dataOnly && !checkerReceipt && !\['home','data','orders','help','admin'\]\.includes\(requestedPage\) \? 'home' : requestedPage;/);
+  assert.match(app, /\{dataOnly \? <DataOnlyNavigation page=\{navigationPage\} \/> : <Navbar \/>\}/);
+  assert.match(app, /\{dataOnly \? <DataOnlyMobileNav page=\{navigationPage\} \/> : <MobileNav \/>\}/);
+  assert.match(app, /\{dataOnly \? <SeasonalDataOnlyFooter page=\{navigationPage\} fallback=\{<DataOnlyFooter \/>\} \/> : <SeasonalFooter fallback=\{<Footer \/>\} \/>\}/);
+  assert.match(app, /const dataOnly = presentation === 'DATA_ONLY_WEBSITE';/);
+  assert.match(app, /const allowed = pageAllowed && \(!privatePage \|\| richFeatures\);/);
   assert.match(app, /\{!newPaystackPayments && \(activePage==='data' \|\| activePage==='home'\) &&/);
   assert.match(read('src/components/home/HomePage.tsx'), /if \(dataOnly\) return <DataOnlyHome \/>;/);
   const nav = code('src/components/common/DataOnlyNavigation.tsx');

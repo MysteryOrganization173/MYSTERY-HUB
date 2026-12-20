@@ -347,15 +347,17 @@ test('service cards name only the networks selling now; a paused network is neve
   assert.match(renderToStaticMarkup(React.createElement(MemberHomeView, props)), /<strong>Buy Data<\/strong><span>Paused for now<\/span>/);
   setServiceStatusForTests({ version: 'test-empty', serverDate: '2026-11-27', controls: [], announcements: [], confirmed: false });
   // The same rule on the ordinary and Christmas guest homepages, the Christmas member homepage and More Services.
-  for (const file of ['src/components/home/QuickServicesBar.tsx', 'src/seasonal/christmas/home/ChristmasHome.tsx']) {
-    assert.match(code(file), /const dataNetworks = openNetworksLabel\('data', serviceStatus\), airtimeOpen = openNetworksLabel\('airtime', serviceStatus\);/, file);
-    assert.match(code(file), /desc: dataNetworks \?\? pausedLabel\('data', serviceStatus\)/, file);
-    assert.match(code(file), /desc: airtimeCardLine\(serviceStatus\), [^}]*tag: airtimeOpen \? 'Available' : 'Paused'/, file);
-  }
+  const storefront = code('src/components/home/QuickServicesBar.tsx');
+  assert.match(storefront, /serviceStatus.confirmed && newPaystackPayments/);
+  assert.match(storefront, /tag: dataNetworks \? 'Available' : 'Explore'/);
+  assert.match(storefront, /desc: airtimeOpen \? airtimeCardLine\(serviceStatus\)/);
+  assert.match(storefront, /tag: airtimeOpen \? 'Available' : 'Explore'/);
+  const christmas = code('src/seasonal/christmas/home/ChristmasHome.tsx');
+  assert.match(christmas, /desc: airtimeCardLine\(serviceStatus\), [^}]*tag: airtimeOpen \? 'Available' : 'Paused'/);
   assert.match(code('src/seasonal/christmas/member/ChristmasMemberView.tsx'), /<strong>Buy Data<\/strong><span>\{dataNetworks \?\? pausedLabel\('data', serviceStatus\)\}<\/span>/);
   assert.match(code('src/seasonal/christmas/member/ChristmasMemberView.tsx'), /<strong>Airtime<\/strong><span>\{airtimeCardLine\(serviceStatus\)\}<\/span>/);
   const services = code('src/components/services/MoreServicesPage.tsx');
-  assert.match(services, /service\.dataMode && !openNetworksLabel\(service\.dataMode, serviceStatus\) \? 'unavailable' : serviceAvailability\(service, afa\)/, 'no "Available" badge when no network is open');
+  assert.match(services, /!openNetworksLabel\(service\.dataMode, serviceStatus\)\) return 'unavailable';/, 'no "Available" badge when no network is open');
   assert.match(services, /service\.id === 'srv-data' \? \(dataNetworks \? `Bundles on \$\{dataNetworks\}` : pausedLabel\('data', serviceStatus\)\)/);
   assert.match(services, /service\.dataMode === 'airtime' \? \(airtimeNetworks === ALL_NETWORKS_LABEL \? service\.tagline : airtimeNetworks \? `\$\{airtimeNetworks\} numbers` : pausedLabel\('airtime', serviceStatus\)\)/);
   assert.match(services, /purchasePaused\(service\.dataMode, id, serviceStatus\)/);

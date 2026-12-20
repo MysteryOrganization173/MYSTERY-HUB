@@ -1,3 +1,4 @@
+import {adminWebsitePresentation, saveWebsitePresentation, websitePresentation} from '../../services/websitePresentation.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import pg from 'pg';
@@ -71,6 +72,32 @@ test('native PostgreSQL Service Control Center: shipped default, concurrent save
       assert.deepEqual((await observer.query("SELECT value FROM finance_config WHERE id='service-controls'")).rows[0].value, before);
       assert.equal(await audits(), count);
       assert.equal(await S.purchaseBlock('data', 'airteltigo'), null);
+    });
+
+    await t.test('website presentation serializes concurrent saves and only updates settings and audit', async () => {
+      const accounts = async () => (await observer.query('SELECT count(*)::int AS n FROM finance_accounts')).rows[0].n;
+      const before = await accounts();
+      const selected = await adminWebsitePresentation();
+      assert.equal(selected.presentation, 'FULL_WEBSITE');
+      const change = {presentation: 'DATA_ONLY_WEBSITE', confirmation: 'DATA_ONLY_WEBSITE', expectedRevision: selected.revision};
+      const results = await Promise.allSettled(['svc-admin-a','svc-admin-b'].map(actor => saveWebsitePresentation(actor, change)));
+      assert.deepEqual(results.map(result => result.status).sort(), ['fulfilled','rejected']);
+      const rejected = results.find(result => result.status === 'rejected') as PromiseRejectedResult;
+      assert.equal(rejected.reason.status, 409);
+      const saved = await adminWebsitePresentation();
+      assert.equal(await websitePresentation(), 'DATA_ONLY_WEBSITE');
+      assert.equal(await accounts(), before);
+      const auditCount = async () => (await observer.query("SELECT count(*)::int AS n FROM admin_audit_log WHERE action='website_presentation_changed'")).rows[0].n;
+      assert.equal(await auditCount(), 1);
+      AdminAuditStore.record = async () => { throw new Error('synthetic audit failure'); };
+      try {
+        await assert.rejects(saveWebsitePresentation('svc-admin-a', {
+          presentation: 'FULL_WEBSITE', confirmation: 'FULL_WEBSITE', expectedRevision: saved.revision,
+        }), /synthetic audit failure/);
+      } finally { AdminAuditStore.record = record; }
+      assert.deepEqual(await adminWebsitePresentation(), saved);
+      assert.equal(await auditCount(), 1);
+      assert.equal((await observer.query("SELECT count(*)::int AS n FROM finance_config WHERE id='platform-operating-mode'")).rows[0].n, 0);
     });
 
     await t.test('announcements: concurrent edits from one reviewed version, one wins; the public status reads the saved list', async () => {

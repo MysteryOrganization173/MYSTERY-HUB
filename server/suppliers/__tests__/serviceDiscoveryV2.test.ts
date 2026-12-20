@@ -43,7 +43,7 @@ test('available services route to their working pages; Airtime opens Airtime mod
   assert.equal(byId('srv-data').dataMode, 'data');
   assert.equal(byId('srv-rewards').targetPage, 'earn');
   const hrefs = Object.fromEntries(DIGITAL_SERVICES.map(s => [s.id, serviceHref(s)]));
-  assert.equal(hrefs['srv-data'], '/data'); assert.equal(hrefs['srv-airtime'], '/data');
+  assert.equal(hrefs['srv-data'], '/data'); assert.equal(hrefs['srv-airtime'], '/airtime');
   assert.equal(hrefs['srv-website'], '/website-builder'); assert.equal(hrefs['srv-marketplace'], '/marketplace');
   assert.equal(hrefs['srv-afa'], '/afa'); assert.equal(hrefs['srv-rewards'], '/earn'); assert.equal(hrefs['srv-wallet'], '/wallet');
   assert.equal(hrefs['srv-ecg'], '/services?service=ecg');

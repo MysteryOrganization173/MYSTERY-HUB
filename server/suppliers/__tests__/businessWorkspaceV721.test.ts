@@ -47,8 +47,8 @@ test('Create → Editor → My Business: a website made just now leaves its edit
 test('the Website tab goes straight to My Business when this session already knows the account owns a website',()=>{
   const hook=source('src/hooks/useOwnerWebsites.ts');
   assert.match(hook,/return token && cache\?\.token === token \? cache\.sites\.length > 0 : null;/,'per account only; unknown is null, never a guess');
-  assert.match(source('src/components/common/MobileNav.tsx'),/setActivePage\(item\.id === 'website' && ownerHasWebsite\(sessionToken\) \? 'business' : item\.id\)/);
-  assert.match(source('src/components/common/Navbar.tsx'),/setActivePage\(pageId === 'website' && ownerHasWebsite\(sessionToken\) \? 'business' : pageId\)/);
+  assert.match(source('src/components/common/MobileNav.tsx'),/setActivePage\(fullOperations && item\.id === 'website' && ownerHasWebsite\(sessionToken\) \? 'business' : item\.id\)/);
+  assert.match(source('src/components/common/Navbar.tsx'),/setActivePage\(fullOperations && pageId === 'website' && ownerHasWebsite\(sessionToken\) \? 'business' : pageId\)/);
   assert.match(source('src/components/home/MemberHome.tsx'),/primeOwnerWebsites\(sessionToken,sites\)/);
   // The account menu keeps both: My Business, and the Website Builder gallery itself.
   assert.match(source('src/components/common/Navbar.tsx'),/onClick=\{openDesigns\}/);

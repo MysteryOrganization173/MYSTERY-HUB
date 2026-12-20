@@ -1,5 +1,9 @@
+import { EARLY_OPERATING_KEY } from './utils/startupHints';
 import { OperatingModeContext } from './context/OperatingMode';
-import { dataPublicPage, restrictedStatus, servicePausedMessage, type OperatingStatus } from '../shared/operatingMode';
+import { WebsitePresentationContext } from './context/WebsitePresentation';
+import { websiteInformationPath } from '../shared/websitePresentation';
+import { resolveStorefrontStatus, type StorefrontStatus } from './utils/storefrontStatus';
+import { BUSINESS_CONFIG } from './config/business';
 import { API_BASE_URL } from './services/apiClient';
 import {captureCampaignToken} from './utils/campaignTracking';
 import {createRoot} from 'react-dom/client';
@@ -18,37 +22,49 @@ const siteSlug = window.location.pathname.match(/^\/sites\/([^/?#]+)/)?.[1];
 // Before any surface downloads: Chromium may offer installation before the app code has arrived.
 captureInstallPrompt();
 
-async function readOperatingStatus(): Promise<OperatingStatus> {
+const deployedPresentation = import.meta.env.VITE_WEBSITE_PRESENTATION;
+const recoveryBuild = import.meta.env.VITE_DATABASE_PROVISIONAL_RECOVERY === 'true' ||
+  Boolean(document.querySelector('meta[name="mysteryhub-provisional-recovery"][content="true"]'));
+const fallback = resolveStorefrontStatus(undefined, deployedPresentation, recoveryBuild);
+
+async function readOperatingStatus(initial = false): Promise<StorefrontStatus> {
+  if (recoveryBuild) return fallback;
   try {
+    const early = initial ? (window as Window & {[EARLY_OPERATING_KEY]?: Promise<unknown>})[EARLY_OPERATING_KEY] : undefined;
+    if (early) return resolveStorefrontStatus(await early, deployedPresentation);
     const response = await fetch(`${API_BASE_URL}/api/operating-mode`, { cache:'no-store', signal:AbortSignal.timeout(5000) });
-    if (!response.ok) return restrictedStatus;
-    const status = await response.json();
-    if ((status.mode === 'DATA_ONLY' || status.mode === 'FULL_PLATFORM') &&
-        typeof status.revision === 'string' && typeof status.newPaystackPayments === 'boolean') return status;
-  } catch { /* Start with the minimum public surface when status cannot be verified. */ }
-  return restrictedStatus;
+    if (response.ok) return resolveStorefrontStatus(await response.json(), deployedPresentation);
+  } catch { /* The presentation fallback is safe even when the API cannot be reached. */ }
+  return fallback;
 }
 
-async function boot() {
-  const status = await readOperatingStatus();
-  const root = createRoot(document.getElementById('root')!);
-  const updateOnFocus = async () => {
-    if (document.visibilityState !== 'visible') return;
-    const current = await readOperatingStatus();
-    if (current.mode !== status.mode || current.newPaystackPayments !== status.newPaystackPayments) window.location.reload();
-  };
-  window.addEventListener('focus', updateOnFocus);
-  window.addEventListener('pageshow', event => { if (event.persisted) void updateOnFocus(); });
-  if (status.mode === 'DATA_ONLY' && !dataPublicPage(window.location.pathname,params)) {
+const root = createRoot(document.getElementById('root')!);
+let currentSurface = 0;
+
+async function renderStorefront(status: StorefrontStatus) {
+  const renderId = ++currentSurface;
+  const operations = status.operating.revision !== 'unavailable';
+  const fullOperations = operations && status.operating.mode === 'FULL_PLATFORM';
+  const information = websiteInformationPath(status.presentation, window.location.pathname, new URLSearchParams(window.location.search));
+  if (status.provisionalRecovery || (!information && (!fullOperations || status.presentation === 'DATA_ONLY_WEBSITE'))) {
     document.title = 'Service temporarily unavailable | Mystery Hub';
-    const robots = document.createElement('meta'); robots.name = 'robots'; robots.content = 'noindex, nofollow'; document.head.append(robots);
+    let robots = document.querySelector<HTMLMetaElement>('meta[data-storefront-unavailable]');
+    if (!robots) {
+      robots = document.createElement('meta'); robots.name = 'robots'; robots.content = 'noindex, nofollow';
+      robots.dataset.storefrontUnavailable = ''; document.head.append(robots);
+    }
     root.render(<main className="mx-auto max-w-lg space-y-5 px-5 py-16 text-slate-100">
-      <h1 className="text-3xl font-bold">Service temporarily unavailable</h1><p>{servicePausedMessage}</p>
-      <nav className="flex flex-wrap gap-4 text-emerald-300"><a href="/data">Data Bundles</a><a href="/orders">Track Order</a><a href="/help">Help</a></nav>
+      <h1 className="text-3xl font-bold">Service temporarily unavailable</h1>
+      <p>{status.provisionalRecovery ? 'Mystery Hub is in maintenance. Please contact support for help.' : 'You can still explore Mystery Hub and find help with an existing order.'}</p>
+      <nav className="flex flex-wrap gap-4 text-emerald-300">
+        {!status.provisionalRecovery && <><a href="/">Home</a><a href="/data">Data Bundles</a><a href="/help">Help</a></>}
+        <a href={BUSINESS_CONFIG.contact.emailLink}>Contact support</a>
+      </nav>
     </main>);
     return;
   }
-  if (status.mode === 'FULL_PLATFORM') captureCampaignToken();
+  document.querySelector('meta[data-storefront-unavailable]')?.remove();
+  if (fullOperations && status.presentation === 'FULL_WEBSITE') captureCampaignToken();
   const shortCode=!isolatedTemplateId && window.location.pathname.match(/^\/c\/([^/]+)\/?$/)?.[1];
   // Mystery Greetings: the recipient page (/g/…, the same paths the server answers with greeting metadata) and the creator.
   const greetingPath = /^\/g(?:\/|$)/i.test(window.location.pathname);
@@ -65,7 +81,37 @@ async function boot() {
       ? import('./components/website/PublicPublishedSite').then(({PublicPublishedSite}) => <PublicPublishedSite slug={siteSlug} />)
       : import('./App.tsx').then(({default: App}) => <App />);
 
-  root.render(<OperatingModeContext.Provider value={status}>{await surface}</OperatingModeContext.Provider>);
+  const content = await surface;
+  if (renderId !== currentSurface) return;
+  root.render(<OperatingModeContext.Provider key={[operations, status.operating.mode, status.operating.newPaystackPayments, status.presentation].join(':')} value={status.operating}>
+    <WebsitePresentationContext.Provider value={status.presentation}>{content}</WebsitePresentationContext.Provider>
+  </OperatingModeContext.Provider>);
+}
+
+async function boot() {
+  if (recoveryBuild) { await renderStorefront(fallback); return; }
+  if (websiteInformationPath(fallback.presentation, window.location.pathname, params)) void renderStorefront(fallback);
+  let status = await readOperatingStatus(true);
+  await renderStorefront(status);
+  let checkedAt = Date.now();
+  let checking = false;
+  const updateOnFocus = async (event: Event) => {
+    const restored = event.type === 'pageshow' && (event as PageTransitionEvent).persisted;
+    if (checking || document.visibilityState !== 'visible' || (!restored && Date.now() - checkedAt < 15_000)) return;
+    checkedAt = Date.now();
+    checking = true;
+    try {
+      if (restored) await renderStorefront(fallback);
+      const next = await readOperatingStatus();
+      if (restored || next.presentation !== status.presentation || next.provisionalRecovery !== status.provisionalRecovery ||
+        next.operating.mode !== status.operating.mode || next.operating.newPaystackPayments !== status.operating.newPaystackPayments ||
+          (next.operating.revision === 'unavailable') !== (status.operating.revision === 'unavailable')) await renderStorefront(next);
+      status = next;
+    } finally { checking = false; }
+  };
+  window.addEventListener('focus', updateOnFocus);
+  window.addEventListener('pageshow', updateOnFocus);
+  document.addEventListener('visibilitychange', updateOnFocus);
 }
 
 void boot();

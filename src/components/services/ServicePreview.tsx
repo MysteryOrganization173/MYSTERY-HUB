@@ -14,7 +14,7 @@ interface PreviewProps {
   upcomingServices: DigitalService[];
   onBack: () => void;
   onOpen: (service: DigitalService, event: React.MouseEvent) => void;
-  onNotify: (service: DigitalService) => void;
+  onNotify?: (service: DigitalService) => void;
 }
 
 const BackLink: React.FC<{ onBack: () => void }> = ({ onBack }) => (
@@ -101,11 +101,11 @@ export const ServicePreview: React.FC<PreviewProps> = ({ service, availability, 
 
       {content.note && <p className="sd-fine">{content.note}</p>}
 
-      <section className="sd-notify" aria-labelledby="sd-notify">
+      {onNotify && <section className="sd-notify" aria-labelledby="sd-notify">
         <h2 id="sd-notify">Want to know when it’s ready?</h2>
         <p>Optional: leave a phone number or email and the Mystery Hub team can tell you when {service.title} becomes available. It is saved for this service only.</p>
         <button type="button" className="mh-button" onClick={() => onNotify(service)}><Bell size={16} aria-hidden />Notify me when available</button>
-      </section>
+      </section>}
 
       <section className="sd-explore" aria-labelledby="sd-explore">
         <h2 id="sd-explore">Explore other services</h2>

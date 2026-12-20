@@ -37,6 +37,7 @@ export const Footer: React.FC = () => {
       { label: 'Mystery Wallet', page: 'wallet' },
       { label: 'Track My Order', page: 'orders' },
       { label: 'More Services', page: 'services' },
+      { label: 'Results Checkers', page: 'checkers' },
     ] },
     { title: 'Help', links: [
       { label: 'Help & FAQs', page: 'help' },

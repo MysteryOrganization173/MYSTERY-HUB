@@ -1,4 +1,4 @@
-import {dataOnlySocialHead} from '../../src/utils/socialMetadata.js';
+import {dataOnlySocialHead, pageIndexingHead} from '../../src/utils/socialMetadata.js';
 import express from 'express';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -28,7 +28,8 @@ export function createPublicHtmlRouter(distDirectory: string, readers: PublicMet
       const dataPage = req.path.toLowerCase().split('/')[1];
       const page = dataPage==='results-checkers' ? 'orders' : dataPage==='data'||dataPage==='help'||dataPage==='orders'||dataPage==='admin' ? dataPage : 'home';
       const { head, status, customerSite } = res.locals.operatingStatus?.mode==='DATA_ONLY' ?
-        {head:dataOnlySocialHead(page),status:200,customerSite:false} : await resolvePublicSocialMetadata(req.originalUrl, readers);
+        {head:res.locals.websiteInformation && page !== 'orders' && page !== 'admin'
+          ? pageIndexingHead(req.path) : dataOnlySocialHead(page),status:200,customerSite:false} : await resolvePublicSocialMetadata(req.originalUrl, readers);
       if (head.noindex) res.set('X-Robots-Tag', 'noindex, nofollow');
       res.status(status).type('html').send(injectSocialHead(index, head, customerSite));
     } catch {

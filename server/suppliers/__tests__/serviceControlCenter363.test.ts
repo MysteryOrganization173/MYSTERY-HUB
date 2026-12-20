@@ -470,8 +470,8 @@ test('every customer surface that could start a purchase reads the shared status
     assert.match(home, /incident\?\.blocksPurchases \? <ServiceInlineNotice control=\{incident\}>/, file);
   }
   const app = code('src/App.tsx');
-  assert.match(app, /<Navbar \/>\}\s*(?:\{\}\s*)?\{!dataOnly && <AnnouncementBar page=\{activePage\} \/>\}/);
-  assert.match(app, /<AnnouncementModal page=\{activePage\} blocked=\{isCheckoutOpen \|\| isStatusModalOpen \|\| isAuthModalOpen\} \/>/, 'the exceptional modal never covers checkout, a receipt or sign-in');
+  assert.match(app, /<Navbar \/>\}\s*(?:\{\}\s*)?\{richFeatures && <AnnouncementBar page=\{navigationPage\} \/>\}/);
+  assert.match(app, /<AnnouncementModal page=\{navigationPage\} blocked=\{isCheckoutOpen \|\| isStatusModalOpen \|\| isAuthModalOpen\} \/>/, 'the exceptional modal never covers checkout, a receipt or sign-in');
   const receipt = code('src/components/checkout/OrderStatusModal.tsx');
   assert.match(receipt, /const smartBuyAgain = showReorder && delivered && Boolean\(sessionToken && user && activeOrder\.publicReference\) && repeatable && !pausedIncident;/);
   assert.match(receipt, /delivered && repeatable && !pausedIncident \? 'buy' : 'done'/);
@@ -510,7 +510,7 @@ test('the Admin screen sends the reviewed version, confirms the effect first, an
   assert.match(admin, /disabled=\{!ack \|\| needWords \|\| supplierNamed \|\| busy\}/, 'a control change needs the effect acknowledged');
   assert.match(admin, /if \(result\?\.view\) setView\(result\.view\); else void refresh\(\);\s*setNotice\(result\?\.view \? done : `\$\{done\} Refreshing to show the latest state\.`\);/, 'the notice follows the server response');
   assert.match(admin, /e\?\.status === 409/);
-  assert.match(admin, /useEffect\(\(\) => \{ setView\(null\); setOperating\(null\); setSheet\(null\); setNotice\(''\); void refresh\(\); return \(\) => \{ generation\.current\+\+; \}; \}, \[refresh\]\);/, 'a different session never sees the previous view');
+  assert.match(admin, /useEffect\(\(\) => \{ setView\(null\); setOperating\(null\); setPresentation\(null\); setSheet\(null\); setNotice\(''\); void refresh\(\); return \(\) => \{ generation\.current\+\+; \}; \}, \[refresh\]\);/, 'a different session never sees the previous view');
   assert.match(code('src/components/admin/sections/AdminCommercialSection.tsx'), /<AdminServiceControlCenter token=\{token\}\/><AdminSupplierRouting token=\{token\}\/><AdminServiceReadiness token=\{token\}\/>/);
   { const adminApi = code('server/routes/adminApi.ts'); const mount = adminApi.indexOf("adminRouter.use('/service-control',adminServiceControlRouter);"); assert.ok(mount > adminApi.indexOf('adminRouter.use(requireAdmin);') && adminApi.indexOf('adminRouter.use(requireAdmin);') > 0, 'mounted after the administrator check'); }
 });

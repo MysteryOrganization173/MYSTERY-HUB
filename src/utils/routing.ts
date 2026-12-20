@@ -120,7 +120,7 @@ export function getPageFromPath(rawPath: string | null | undefined): ActivePage 
   }
 
   // Core product routes and aliases
-  if (normalized === '/data' || normalized === '/data/index.html') {
+  if (['/data', '/data/index.html', '/airtime', '/airtime/index.html'].includes(normalized)) {
     return 'data';
   }
 

@@ -1,3 +1,4 @@
+import { useWebsitePresentation } from '../../context/WebsitePresentation';
 import {RecipientWatchPanel} from '../checkout/RecipientWatchPanel';
 import { useOperatingMode } from '../../context/OperatingMode';
 import { DataNetworkSelector, DATA_NETWORK_CHOICES } from './DataNetworkSelector';
@@ -87,7 +88,8 @@ export const DataPage: React.FC = () => {
     openAuth,
   } = useApp();
   const season = useSeason();
-  const dataOnly = useOperatingMode().mode === "DATA_ONLY";
+  const {mode} = useOperatingMode();
+  const dataOnly = useWebsitePresentation() === "DATA_ONLY_WEBSITE" || mode === "DATA_ONLY";
   const dataProductMode = dataOnly && requestedMode === "airtime" ? "data" : requestedMode;
 
   const [sizeFilter, setSizeFilter] = useState<'all' | 'small' | 'medium' | 'large'>('all');

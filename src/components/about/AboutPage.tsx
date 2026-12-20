@@ -1,3 +1,4 @@
+import { useDatabaseAvailable, useOperatingMode } from '../../context/OperatingMode';
 import React, { useState } from 'react';
 import { FaqAccordion } from '../common/FaqAccordion';
 import { HOME_FAQS } from '../../data/helpFaqs';
@@ -19,6 +20,8 @@ import {
 import { Seasonal } from '../../seasonal/Seasonal';
 
 export const AboutPage: React.FC = () => {
+  const databaseAvailable = useDatabaseAvailable();
+  const {newPaystackPayments} = useOperatingMode();
   const { setActivePage, openWaitlist } = useApp();
 
   // Hero image load & error states for smooth reveal
@@ -85,7 +88,7 @@ export const AboutPage: React.FC = () => {
             </h1>
 
             <p className="text-slate-300 text-xs sm:text-sm lg:text-base leading-relaxed">
-              Mystery Hub is a digital services marketplace for Ghana. Buy data and airtime, create a free business website, explore Marketplace items and track your orders. AFA registration is available when the service is open; upcoming services are clearly marked.
+              Mystery Hub is a digital services platform for Ghana. Explore mobile data, airtime, business websites, technology and creative services. Each service page shows its current availability.
             </p>
 
             <div className="pt-2 flex flex-wrap gap-3">
@@ -99,7 +102,7 @@ export const AboutPage: React.FC = () => {
                 onClick={() => setActivePage('data')}
                 className="px-6 py-3 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-white font-semibold text-xs uppercase tracking-wider border border-slate-700/80 backdrop-blur-sm transition-colors cursor-pointer"
               >
-                Buy Data
+                {newPaystackPayments ? 'Buy Data' : 'Explore Data Bundles'}
               </button>
             </div>
           </div>
@@ -123,7 +126,7 @@ export const AboutPage: React.FC = () => {
             </h1>
 
             <p className="text-slate-300 text-xs leading-relaxed">
-              Buy data and airtime, create a free website and track your orders in one place. Mystery Hub is built for individuals and businesses in Ghana.
+              Mystery Hub brings digital services for individuals and businesses in Ghana into one place.
             </p>
           </div>
 
@@ -163,7 +166,7 @@ export const AboutPage: React.FC = () => {
               onClick={() => setActivePage('data')}
               className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs uppercase tracking-wider border border-slate-800 transition-colors cursor-pointer"
             >
-              Buy Data
+              {newPaystackPayments ? 'Buy Data' : 'Explore Data Bundles'}
             </button>
           </div>
         </div>
@@ -191,7 +194,7 @@ export const AboutPage: React.FC = () => {
               <div className="space-y-1">
                 <h3 className="font-bold text-base text-white">Convenience</h3>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Buy data or airtime, choose a website design, or ask about Marketplace items from your phone.
+                  Explore data, airtime, website designs and Marketplace categories from your phone.
                 </p>
               </div>
             </div>
@@ -204,7 +207,7 @@ export const AboutPage: React.FC = () => {
               <div className="space-y-1">
                 <h3 className="font-bold text-base text-white">Trust & Reliability</h3>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Pay through Paystack, check your order status and contact WhatsApp support with your order reference if you need help.
+                  {newPaystackPayments ? 'Pay through Paystack when checkout is open. ' : ''}{databaseAvailable ? 'You can check an existing order online. ' : ''}Contact WhatsApp support with your order reference if you need help.
                 </p>
               </div>
             </div>

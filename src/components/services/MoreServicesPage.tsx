@@ -1,3 +1,4 @@
+import { useDatabaseAvailable, useFullOperations, useOperatingMode } from '../../context/OperatingMode';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './services.css';
 import { ArrowRight, Search, X } from 'lucide-react';
@@ -44,6 +45,9 @@ const StatusBadge: React.FC<{ service: DigitalService; availability: ServiceAvai
  */
 export const MoreServicesPage: React.FC = () => {
   const { setActivePage, openDataPage, openWaitlist, user } = useApp();
+  const databaseAvailable = useDatabaseAvailable();
+  const fullOperations = useFullOperations();
+  const {newPaystackPayments} = useOperatingMode();
   const initial = useMemo(() => readServicesUrl(typeof window === 'undefined' ? '' : window.location.search, DIGITAL_SERVICES), []);
   const [query, setQuery] = useState(initial.q);
   const [category, setCategory] = useState(initial.category);
@@ -53,10 +57,11 @@ export const MoreServicesPage: React.FC = () => {
   const returnFocus = useRef('');
 
   useEffect(() => {
+    if (!fullOperations) return;
     let active = true;
     getAfaConfig().then(config => { if (active) setAfa(config.available ? 'available' : 'unavailable'); }).catch(() => { if (active) setAfa('unavailable'); });
     return () => { active = false; };
-  }, []);
+  }, [fullOperations]);
 
   // Back/forward and links from other pages move between the directory and a preview.
   useEffect(() => {
@@ -93,9 +98,16 @@ export const MoreServicesPage: React.FC = () => {
 
   // 3.6.4: Data and Airtime cards name only the networks selling now, a paused network's chip says so, and a service
   // with no network open is listed as unavailable (Service Control Center).
-  const serviceStatus = useServiceStatus();
+  const serviceStatus = useServiceStatus(databaseAvailable);
   const dataNetworks = openNetworksLabel('data', serviceStatus), airtimeNetworks = openNetworksLabel('airtime', serviceStatus);
-  const availabilityOf = useCallback((service: DigitalService) => service.dataMode && !openNetworksLabel(service.dataMode, serviceStatus) ? 'unavailable' : serviceAvailability(service, afa), [afa, serviceStatus]);
+  const availabilityOf = useCallback((service: DigitalService) => {
+    if (isUpcoming(service)) return 'coming_soon';
+    if (service.dataMode) {
+      if (!databaseAvailable || !newPaystackPayments || service.dataMode === 'airtime' && !fullOperations ||
+          !serviceStatus.confirmed || !openNetworksLabel(service.dataMode, serviceStatus)) return 'unavailable';
+    } else if (!fullOperations) return 'unavailable';
+    return serviceAvailability(service, afa);
+  }, [afa, databaseAvailable, fullOperations, newPaystackPayments, serviceStatus]);
   const taglineOf = (service: DigitalService) => service.id === 'srv-data' ? (dataNetworks ? `Bundles on ${dataNetworks}` : pausedLabel('data', serviceStatus))
     : service.dataMode === 'airtime' ? (airtimeNetworks === ALL_NETWORKS_LABEL ? service.tagline : airtimeNetworks ? `${airtimeNetworks} numbers` : pausedLabel('airtime', serviceStatus))
     : service.tagline;
@@ -140,7 +152,7 @@ export const MoreServicesPage: React.FC = () => {
             upcomingServices={upcoming}
             onBack={closePreview}
             onOpen={(s, e) => openService(s, e)}
-            onNotify={s => openWaitlist(s.title)}
+            onNotify={fullOperations ? s => openWaitlist(s.title) : undefined}
           />
         </div>
       </div>
@@ -177,7 +189,7 @@ export const MoreServicesPage: React.FC = () => {
           : <span key={id}>{name}</span>)}</span>}
         <span className="sd-card-foot" style={{ gridColumn: '1 / -1' }}>
           <span className="sd-card-action">{serviceActionLabel(service, availability)}<ArrowRight size={16} aria-hidden /></span>
-          {service.id === 'srv-wallet' && !user && <span className="sd-card-meta">Sign in to use</span>}
+          {fullOperations && service.id === 'srv-wallet' && !user && <span className="sd-card-meta">Sign in to use</span>}
         </span>
       </a>
     );
@@ -235,8 +247,8 @@ export const MoreServicesPage: React.FC = () => {
           {(usable.length > 0 || paused.length > 0) && (
             <section className="sd-section" aria-labelledby="sd-available">
               <div className="sd-section-head">
-                <h2 id="sd-available">Available now<span className="sd-count">{usable.length}</span></h2>
-                <p>Ready to use today</p>
+                <h2 id="sd-available">{usable.length ? 'Explore services' : 'Temporarily unavailable'}<span className="sd-count">{usable.length}</span></h2>
+                <p>{usable.length ? 'See each service for its current status.' : 'Open a service to learn more.'}</p>
               </div>
               {featured.length > 0 && <div className="sd-grid sd-featured">{featured.map(card)}</div>}
               {standard.length > 0 && <div className="sd-grid">{standard.map(card)}</div>}

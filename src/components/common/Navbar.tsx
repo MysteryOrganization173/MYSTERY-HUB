@@ -1,3 +1,4 @@
+import { useDatabaseAvailable, useFullOperations } from '../../context/OperatingMode';
 import React, { useState, useEffect, useRef } from 'react';
 import { useOverlayLock } from '../../utils/overlayStack';
 import { ShareAppButton } from '../app/ShareAppButton';
@@ -40,6 +41,8 @@ interface MenuEntry { key: string; label: string; Icon: LucideIcon; onSelect: ()
 
 export const Navbar: React.FC = () => {
   const { activePage, setActivePage, openAuth, openMysteryAi, user, logoutUser, openAccount, sessionToken } = useApp();
+  const databaseAvailable = useDatabaseAvailable();
+  const fullOperations = useFullOperations();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -118,7 +121,7 @@ export const Navbar: React.FC = () => {
   const closeMenus = () => { setMobileMenuOpen(false); setAccountDropdownOpen(false); };
   const handleNavClick = (pageId: ActivePage) => {
     // V7.2.1: an owner's Website is My Business (the Builder redirects too; this skips that step).
-    setActivePage(pageId === 'website' && ownerHasWebsite(sessionToken) ? 'business' : pageId);
+    setActivePage(fullOperations && pageId === 'website' && ownerHasWebsite(sessionToken) ? 'business' : pageId);
     setMobileMenuOpen(false);
     setAccountDropdownOpen(false);
   };
@@ -287,8 +290,8 @@ export const Navbar: React.FC = () => {
           </div>
 
           {/* Labelled shortcuts from 768px; on phones the menu and bottom nav carry them. */}
-          {user&&<button onClick={()=>handleNavClick('wallet')} className="hidden md:flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800" aria-label="Mystery Wallet" title="Mystery Wallet"><Wallet className="w-4 h-4"/></button>}
-          <button type="button" onClick={() => openMysteryAi()} className="hidden md:flex min-h-11 min-w-11 items-center justify-center text-slate-300 hover:text-[#00c365] hover:bg-slate-800/60 rounded-lg" aria-label="Open Mystery AI Assistant" title="Ask Mystery AI"><MessageCircle className="w-4 h-4" /></button>
+          {fullOperations && user && <button onClick={()=>handleNavClick('wallet')} className="hidden md:flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800" aria-label="Mystery Wallet" title="Mystery Wallet"><Wallet className="w-4 h-4"/></button>}
+          {fullOperations && <button type="button" onClick={() => openMysteryAi()} className="hidden md:flex min-h-11 min-w-11 items-center justify-center text-slate-300 hover:text-[#00c365] hover:bg-slate-800/60 rounded-lg" aria-label="Open Mystery AI Assistant" title="Ask Mystery AI"><MessageCircle className="w-4 h-4" /></button>}
           {/* Mystery Earn Shortcut */}
           <button
             onClick={() => handleNavClick('earn')}
@@ -303,7 +306,7 @@ export const Navbar: React.FC = () => {
           </button>
 
           {/* 3.4.1: the Notification Center, for members at every width. No count: nothing here knows what was read. */}
-          {user && <button type="button" onClick={() => { closeMenus(); setSearchOpen(false); openNotificationCenter(); }} aria-haspopup="dialog" aria-expanded={centerOpen}
+          {fullOperations && user && <button type="button" onClick={() => { closeMenus(); setSearchOpen(false); openNotificationCenter(); }} aria-haspopup="dialog" aria-expanded={centerOpen}
             className="min-h-11 min-w-11 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800/60 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00c365]"
             aria-label="Notifications" title="Notifications"><Bell className="w-[18px] h-[18px]" aria-hidden="true" /></button>}
 
@@ -364,7 +367,7 @@ export const Navbar: React.FC = () => {
                 </div>
               )}
             </div>
-          ) : (
+          ) : databaseAvailable && (
             <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 onClick={() => openAuth('login')}
@@ -453,7 +456,7 @@ export const Navbar: React.FC = () => {
               </section>
             </div>
 
-            {!user && (
+            {databaseAvailable && !user && (
               <div className="mh-menu-auth pt-3 border-t border-slate-800 flex gap-2">
                 <button
                   onClick={() => {
