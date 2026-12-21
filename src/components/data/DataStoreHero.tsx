@@ -76,7 +76,7 @@ function JourneyLine({ mode }: { mode: DataStoreMode }) {
 /** The title panel settles in once per visit; coming back to the page (or a re-render) never replays it. */
 let heroShown = false;
 
-export function DataStoreHero({ mode = 'data', offer = null }: { mode?: DataStoreMode; offer?: React.ReactNode }) {
+export function DataStoreHero({ mode = 'data', offer = null, readOnly = false }: { mode?: DataStoreMode; offer?: React.ReactNode; readOnly?: boolean }) {
   const {mode:operatingMode,newPaystackPayments} = useOperatingMode();
   const dataOnly = operatingMode === 'DATA_ONLY';
   // Read once on mount (a pure initializer, safe under StrictMode); remembered after the panel has been shown.
@@ -101,18 +101,18 @@ export function DataStoreHero({ mode = 'data', offer = null }: { mode?: DataStor
       {/* 3.7 closeout: one line under the title, always the same height. It holds the Welcome Offer once the server
           confirms it applies to this visitor, and otherwise a plain reassurance, so no answer ever moves the page and
           nobody sees an empty gap. */}
-      <div className="mh-ds-offer-slot">{offer || <p className="mh-ds-offer-default"><Receipt aria-hidden="true" />Total shown before you pay</p>}</div>
+      <div className="mh-ds-offer-slot">{readOnly ? <p className="mh-ds-offer-default"><Receipt aria-hidden="true" />Reference catalogue</p> : offer || <p className="mh-ds-offer-default"><Receipt aria-hidden="true" />Total shown before you pay</p>}</div>
       <div className="mh-ds-hero-body">
         <p className="mh-ds-lede">{dataOnly?'Data and Instant Bundles for MTN, AirtelTigo and Telecel.':'Data, Instant Bundles and airtime for MTN, AirtelTigo and Telecel.'}</p>
         <ul className="mh-ds-assure" aria-label="How buying works">
           {newPaystackPayments && <li><Smartphone aria-hidden="true" />Mobile Money via Paystack</li>}
-          <li><ShieldCheck aria-hidden="true" />Track every order</li>
+          <li><ShieldCheck aria-hidden="true" />{readOnly ? 'Online support available' : 'Track every order'}</li>
         </ul>
       </div>
       <div className="mh-ds-hero-art">
         <SeasonalDataStore part="art" fallback={<SignalArt />} />
       </div>
-      <JourneyLine mode={mode} />
+      {readOnly ? <p className="mh-ds-journey">New payments and online tracking are temporarily unavailable.</p> : <JourneyLine mode={mode} />}
     </section>
   );
 }
