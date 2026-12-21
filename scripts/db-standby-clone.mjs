@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   StandbyError, SUPABASE_HOST, appSchema, beginSnapshot, compareSnapshots, connect, databaseConfig, displayError,
-  inspectSnapshot, migrationEndpoints, permissionsCheck, compatibleLocale, databaseMetadata, verifySessionSource,
+  inspectSnapshot, migrationEndpoints, permissionsCheck, compatibleLocale, databaseMetadata, verifySessionSource, verifySessionDestination, SUPABASE_CLUSTER_DIGEST,
 } from './db-standby-preflight.mjs';
 
 function workspace() {
@@ -140,10 +140,14 @@ async function archiveHistoricalSource() {
   }
 }
 
-const emptyGuard = name => `
+export const emptyGuard = (name, sessionPooler = false) => `
 DO $guard$
 BEGIN
   IF current_database()<>'${name}' THEN RAISE EXCEPTION 'Wrong restore database'; END IF;
+  ${sessionPooler ? `IF session_user<>'postgres' OR NOT EXISTS (
+    SELECT FROM pg_catalog.pg_control_system()
+    WHERE encode(sha256(convert_to(system_identifier::text,'UTF8')),'hex')='${SUPABASE_CLUSTER_DIGEST}'
+  ) THEN RAISE EXCEPTION 'Wrong Supabase return cluster or role'; END IF;` : ''}
   PERFORM pg_advisory_xact_lock(31035139);
   IF EXISTS(SELECT FROM pg_namespace n WHERE left(n.nspname,11)='mysteryhub_')
      OR EXISTS(SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public')
@@ -196,9 +200,10 @@ export async function cloneStandby() {
     await beginSnapshot(client);
     await verifySessionSource(client,source);
     // Run the emptiness and identity guard before taking a potentially expensive snapshot.
-    writeFileSync(before,emptyGuard(target.database));
+    writeFileSync(before,emptyGuard(target.database,target.sessionPooler));
     const empty=await connect(target);
     try {
+      await verifySessionDestination(empty,target);
       if (!compatibleLocale(await databaseMetadata(client),await databaseMetadata(empty))) {
         throw new StandbyError('Destination locale differs from the source. Prepare an isolated database with the source encoding, locale provider and language.');
       }
@@ -225,6 +230,7 @@ export async function cloneStandby() {
     const restored=await connect(target);
     try {
       await beginSnapshot(restored);
+      await verifySessionDestination(restored,target);
       const verification=compareSnapshots(reference,await inspectSnapshot(restored,true));
       console.log(JSON.stringify(verification,null,2));
       if (!verification.ok) process.exitCode=2;
