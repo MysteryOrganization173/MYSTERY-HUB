@@ -1,3 +1,4 @@
+import { developerPath } from './developers/routes';
 import { EARLY_OPERATING_KEY } from './utils/startupHints';
 import { OperatingModeContext } from './context/OperatingMode';
 import { WebsitePresentationContext } from './context/WebsitePresentation';
@@ -45,7 +46,8 @@ async function renderStorefront(status: StorefrontStatus) {
   const renderId = ++currentSurface;
   const operations = status.operating.revision !== 'unavailable';
   const fullOperations = operations && status.operating.mode === 'FULL_PLATFORM';
-  const information = websiteInformationPath(status.presentation, window.location.pathname, new URLSearchParams(window.location.search));
+  const developers = developerPath(status.presentation, window.location.pathname, params);
+  const information = developers || websiteInformationPath(status.presentation, window.location.pathname, new URLSearchParams(window.location.search));
   if (status.provisionalRecovery || (!information && (!fullOperations || status.presentation === 'DATA_ONLY_WEBSITE'))) {
     document.title = 'Service temporarily unavailable | Mystery Hub';
     let robots = document.querySelector<HTMLMetaElement>('meta[data-storefront-unavailable]');
@@ -71,7 +73,8 @@ async function renderStorefront(status: StorefrontStatus) {
   const creatorPath = /^\/greetings\/?$/i.test(window.location.pathname);
   // Mystery Countdown (3.7.1): its own small surface, with the same path rule as the server's head for /countdown.
   const countdownPath = /^\/countdown\/?$/i.test(window.location.pathname);
-  const surface: Promise<ReactElement> = shortCode ? import('./components/common/CampaignRedirect').then(({CampaignRedirect})=><CampaignRedirect code={shortCode}/>)
+  const surface: Promise<ReactElement> = developers ? import('./developers/Portal').then(({Portal}) => <Portal />)
+    : shortCode ? import('./components/common/CampaignRedirect').then(({CampaignRedirect})=><CampaignRedirect code={shortCode}/>)
     : greetingPath ? Promise.all([import('./greetings/RecipientPage'), import('./greetings/greetings.css')]).then(([{RecipientPage}]) => <RecipientPage path={window.location.pathname} />)
     : creatorPath ? Promise.all([import('./greetings/CreatorPage'), import('./greetings/greetings.css')]).then(([{CreatorPage}]) => <CreatorPage search={window.location.search} />)
     : countdownPath ? Promise.all([import('./countdown/CountdownPage'), import('./countdown/countdown.css')]).then(([{CountdownPage}]) => <CountdownPage />)
@@ -90,7 +93,7 @@ async function renderStorefront(status: StorefrontStatus) {
 
 async function boot() {
   if (recoveryBuild) { await renderStorefront(fallback); return; }
-  if (websiteInformationPath(fallback.presentation, window.location.pathname, params)) void renderStorefront(fallback);
+  if (developerPath(fallback.presentation, window.location.pathname, params) || websiteInformationPath(fallback.presentation, window.location.pathname, params)) void renderStorefront(fallback);
   let status = await readOperatingStatus(true);
   await renderStorefront(status);
   let checkedAt = Date.now();

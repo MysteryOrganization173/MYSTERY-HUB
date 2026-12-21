@@ -1,3 +1,4 @@
+import { CodeXml, ArrowUpRight } from 'lucide-react';
 import React from 'react';
 import './homepage.css';
 import '../offers/welcomeAdvert.css';
@@ -73,6 +74,14 @@ export function NormalGuestHome() {
       <HomeMarketplaceSection readOnly={!fullOperations} />
       <div className="home-container home-creative-entry mt-2 mb-10 sm:mb-14"><CreativeStudioEntry variant="home" /></div>
       <HomeComingSoonSection />
+      <div className="home-container my-10">
+        <a href="/developers" className="flex items-center gap-4 rounded-2xl border border-emerald-400/20 bg-emerald-400/5 p-5 sm:p-7 hover:border-emerald-400/60">
+          <CodeXml className="shrink-0 text-emerald-400" size={30}/>
+          <div><h2 className="text-xl font-semibold">Mystery Hub Developers</h2>
+            <p className="mt-1 text-sm text-slate-300">Explore planned APIs and try a simulated data bundle request.</p></div>
+          <ArrowUpRight className="ml-auto shrink-0 text-emerald-300"/>
+        </a>
+      </div>
       <div className="home-container home-help">
         <WhyMysteryHub />
         <HomeFaqPreview />

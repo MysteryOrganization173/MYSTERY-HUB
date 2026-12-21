@@ -1,3 +1,4 @@
+import { CodeXml } from 'lucide-react';
 import { useDatabaseAvailable, useFullOperations } from '../../context/OperatingMode';
 import React, { useState, useEffect, useRef } from 'react';
 import { useOverlayLock } from '../../utils/overlayStack';
@@ -251,6 +252,7 @@ export const Navbar: React.FC = () => {
               </a>
             );
           })}
+          <a href="/developers" className="flex items-center gap-1 min-h-11 text-emerald-300 hover:text-white"><CodeXml size={15}/>Developers</a>
         </nav>
 
         {/* Zone 3: Actions & Auth */}
@@ -431,7 +433,8 @@ export const Navbar: React.FC = () => {
             <div className="grid gap-4 md:grid-cols-2">
               <section aria-labelledby="menu-explore">
                 <h2 id="menu-explore" className={groupHeading}>Explore</h2>
-                <ul className="space-y-0.5">{explore.map(renderEntry)}</ul>
+                <ul className="space-y-0.5">{explore.map(renderEntry)}
+                  <li><a href="/developers" className="mh-menu-link flex gap-3 items-center min-h-11 px-3 text-sm text-emerald-300"><CodeXml size={16}/>Developers</a></li></ul>
               </section>
               <section aria-labelledby="menu-help">
                 <h2 id="menu-help" className={groupHeading}>{user ? 'Account & help' : 'Help'}</h2>
