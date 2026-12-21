@@ -15,3 +15,9 @@ The site defaults to the full Mystery Hub presentation. The frontend renders pub
 Both Render services auto-deploy from main. The API's startup checks the expected production database before listening, then starts its existing workers. While that database returns 503 on readiness, use a merge commit with Render's documented `[skip render]` directive, then manually deploy the latest main commit to the **existing static site only**. This does not need a change to either service's auto-deploy configuration. Verify the deployed frontend's revision and the retained API revision separately. Deploy the matching API revision as part of a separately safe backend release. Until then, the static frontend uses its default or build override, and Admin preference persistence is available in isolated verification.
 
 Verify desktop and mobile browsing, direct paths, restricted operations, and the absence of unexpected API requests. Production database readiness, payment activation and broader recovery have their own release requirements.
+
+## Developer preview
+
+The static SPA serves `/developers` and its guides, reference, planned API pages and local simulator in the full presentation. The existing operating-mode check still applies. Recovery takes precedence and the data-only presentation omits these pages. All examples use bundled fixtures. The simulator sends no HTTP requests.
+
+The frontend matcher is deliberately separate from the shared server allowlist. Before advertising canonical-domain links, review the public HTML GET and HEAD routes in a separately authorized API release, retain recovery precedence and private route protections, and verify direct links on both hosts. No developer API routes or credentials are required for this preview.
