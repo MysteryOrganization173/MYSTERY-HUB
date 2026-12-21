@@ -160,6 +160,9 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const databaseAvailable = useDatabaseAvailable();
   const presentation = useWebsitePresentation();
+  const provisionalAccounts = useOperatingMode().provisionalAccounts === true;
+  const tokenKey = provisionalAccounts ? 'mystery_hub_p01_session_token' : 'mystery_hub_session_token';
+  const profileKey = provisionalAccounts ? 'mystery_hub_p01_user' : 'mystery_hub_user';
   // Initialize route from current browser URL
   const [activePage, setActivePageState] = useState<ActivePage>(() => {
     if (typeof window !== 'undefined') {
@@ -195,7 +198,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Production customer orders (starts empty - no fake demo orders)
   const [orders, setOrders] = useState<OrderRecord[]>(() => {
-    if (!databaseAvailable) return [];
+    if (!databaseAvailable || provisionalAccounts) return [];
     try {
       const saved = localStorage.getItem('mystery_hub_orders');
       if (saved) return JSON.parse(saved);
@@ -212,7 +215,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isAccountOpen, setAccountOpen] = useState(false);
   const [accountSection, setAccountSection] = useState<AccountSection | null>(null);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
-  const [authBootstrap] = useState(() => databaseAvailable ? readAuthBootstrap() : { token: null, user: null });
+  const [authBootstrap] = useState(() => databaseAvailable ? readAuthBootstrap(tokenKey, profileKey, !provisionalAccounts) : { token: null, user: null });
   const [sessionToken, setSessionToken] = useState<string | null>(authBootstrap.token);
   const [user, setUser] = useState<SafeUserProfile | null>(authBootstrap.user);
   // A known cached identity renders immediately while /me validates in the background.
@@ -240,7 +243,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.addEventListener('focus', refresh);
     window.addEventListener('mystery-auth-refresh', refresh);
     window.addEventListener('mystery-auth-invalid', invalid);
-    const storageChanged = (event: StorageEvent) => { if (event.key === 'mystery_hub_session_token') { clearLocalAuth(); } };
+    const storageChanged = (event: StorageEvent) => { if (event.key === tokenKey) { clearLocalAuth(); } };
     window.addEventListener('storage', storageChanged);
     return () => { active = false; clearInterval(timer); document.removeEventListener('visibilitychange', visible); window.removeEventListener('focus', refresh); window.removeEventListener('mystery-auth-refresh', refresh); window.removeEventListener('mystery-auth-invalid', invalid); window.removeEventListener('storage', storageChanged); };
   }, [sessionToken]);
@@ -285,13 +288,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   useEffect(() => {
-    if (!databaseAvailable) return;
+    if (!databaseAvailable || provisionalAccounts) return;
     try {
       localStorage.setItem('mystery_hub_orders', JSON.stringify(orders));
     } catch {
       // ignore
     }
-  }, [databaseAvailable, orders]);
+  }, [databaseAvailable, orders, provisionalAccounts]);
 
   const setActivePage = (page: ActivePage, pushHistory = true) => {
     setActivePageState(page);
@@ -495,15 +498,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSessionToken(token);
     try {
       if (rememberMe) {
-        localStorage.setItem('mystery_hub_user', JSON.stringify(profile));
-        localStorage.setItem('mystery_hub_session_token', token);
-        sessionStorage.removeItem('mystery_hub_user');
-        sessionStorage.removeItem('mystery_hub_session_token');
+        localStorage.setItem(profileKey, JSON.stringify(profile));
+        localStorage.setItem(tokenKey, token);
+        sessionStorage.removeItem(profileKey);
+        sessionStorage.removeItem(tokenKey);
       } else {
-        sessionStorage.setItem('mystery_hub_user', JSON.stringify(profile));
-        sessionStorage.setItem('mystery_hub_session_token', token);
-        localStorage.removeItem('mystery_hub_user');
-        localStorage.removeItem('mystery_hub_session_token');
+        sessionStorage.setItem(profileKey, JSON.stringify(profile));
+        sessionStorage.setItem(tokenKey, token);
+        localStorage.removeItem(profileKey);
+        localStorage.removeItem(tokenKey);
       }
     } catch {
       // ignore
@@ -525,12 +528,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateUserProfile = (profile: SafeUserProfile) => {
     setUser(profile);
     try {
-      const storage = localStorage.getItem('mystery_hub_session_token') ? localStorage : sessionStorage;
-      storage.setItem('mystery_hub_user', JSON.stringify(profile));
+      const storage = localStorage.getItem(tokenKey) ? localStorage : sessionStorage;
+      storage.setItem(profileKey, JSON.stringify(profile));
     } catch { /* Browser storage may be unavailable. */ }
   };
   const replaceAuthSession = (profile: SafeUserProfile, token: string) => {
-    const rememberMe = Boolean(localStorage.getItem('mystery_hub_session_token'));
+    const rememberMe = Boolean(localStorage.getItem(tokenKey));
     setPendingAuthAction(null);
     loginUser(profile, token, rememberMe, false);
   };
@@ -541,7 +544,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsStatusModalOpen(false); setActiveOrder(null);
     // A signed-out device never keeps the previous owner's website open in the editor.
     setActiveEditorSite(null); setEditorAiContext(null); setEditorLaunch(null);
-    try { for (const storage of [localStorage, sessionStorage]) { storage.removeItem('mystery_hub_user'); storage.removeItem('mystery_hub_session_token'); } } catch { /* Ignore unavailable storage. */ }
+    try { for (const storage of [localStorage, sessionStorage]) { storage.removeItem(profileKey); storage.removeItem(tokenKey); } } catch { /* Ignore unavailable storage. */ }
   };
   const logoutUser = () => {
     void logoutOnServer(sessionToken);

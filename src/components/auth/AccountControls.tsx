@@ -1,3 +1,4 @@
+import { useOperatingMode } from '../../context/OperatingMode';
 import React, { useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { SecurityDialog } from './SecurityDialog';
@@ -14,10 +15,11 @@ const NOTIFICATION_PAGES: Record<string, ActivePage> = { '/orders': 'orders', '/
 export const notificationPage = (destination: string): ActivePage => NOTIFICATION_PAGES[destination] ?? 'home';
 
 export function AccountControls() {
+  const {provisionalAccounts} = useOperatingMode();
   const { user,sessionToken,openAuth,showToast,setActivePage, isAccountOpen, isAuthChecking, closeAccount } = useApp();
   useEffect(()=>{
     const url=new URL(window.location.href),id=url.searchParams.get('notification'),open=url.searchParams.get('open');
-    if(!id||isAuthChecking||user?.mustChangePassword||url.pathname.startsWith('/sites/'))return;
+    if(provisionalAccounts||!id||isAuthChecking||user?.mustChangePassword||url.pathname.startsWith('/sites/'))return;
     if(!sessionToken){openAuth('login','Sign in to view your notification.');return;}
     const controller=new AbortController();
     void readNotificationInbox(sessionToken,id,controller.signal,open).then(n=>{
@@ -26,7 +28,7 @@ export function AccountControls() {
       showToast(`${n.title}: ${n.body}`,'info','notification');setActivePage(notificationPage(n.opens??n.destination));
     }).catch(()=>{if(!controller.signal.aborted){url.searchParams.delete('notification');url.searchParams.delete('open');window.history.replaceState({},'',url.pathname+url.search+url.hash);showToast('This notification is not available for the signed-in account.','info','notification');}});
     return ()=>controller.abort();
-  },[sessionToken,user?.id,user?.mustChangePassword,isAuthChecking]);
+  },[sessionToken,user?.id,user?.mustChangePassword,isAuthChecking,provisionalAccounts]);
   useEffect(()=>{if('serviceWorker' in navigator)void navigator.serviceWorker.getRegistration('/').then(r=>r?.active?.postMessage({type:'CLEAR_ACCOUNT_NOTIFICATIONS'})).catch(()=>{});},[sessionToken]);
   if (user?.mustChangePassword) return <SecurityDialog title="Create a new password" mandatory><PasswordForm forced /></SecurityDialog>;
   if (isAuthChecking) return <SecurityDialog title="Checking your session" mandatory><p>Please wait…</p></SecurityDialog>;

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {assistanceStatus,requestAssistance} from '../services/checkoutAssistance.js';
 import {operatingStatus,newPaystackPaymentsAllowed} from '../services/operatingMode.js';
 import {paymentPausedMessage,servicePausedMessage} from '../../shared/operatingMode.js';
@@ -1266,7 +1267,8 @@ apiRouter.post('/auth/register', signupRateLimiter, async (req: Request, res: Re
 
     // Hash password securely with unique random salt using crypto.scrypt
     const passwordHash = await hashPassword(password);
-    const userId = `usr_${Date.now()}_${Math.floor(100000 + Math.random() * 900000)}`;
+    const userId = res.locals.operatingStatus?.provisionalAccounts
+      ? 'usr_p01_' + randomUUID() : `usr_${Date.now()}_${Math.floor(100000 + Math.random() * 900000)}`;
 
     const user = await AuthStore.createUser({
       id: userId,

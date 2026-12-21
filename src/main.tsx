@@ -86,7 +86,7 @@ async function renderStorefront(status: StorefrontStatus) {
 
   const content = await surface;
   if (renderId !== currentSurface) return;
-  root.render(<OperatingModeContext.Provider key={[operations, status.operating.mode, status.operating.newPaystackPayments, status.presentation].join(':')} value={status.operating}>
+  root.render(<OperatingModeContext.Provider key={[operations, status.operating.mode, status.operating.provisionalAccounts, status.operating.newPaystackPayments, status.presentation].join(':')} value={status.operating}>
     <WebsitePresentationContext.Provider value={status.presentation}>{content}</WebsitePresentationContext.Provider>
   </OperatingModeContext.Provider>);
 }
@@ -107,7 +107,7 @@ async function boot() {
       if (restored) await renderStorefront(fallback);
       const next = await readOperatingStatus();
       if (restored || next.presentation !== status.presentation || next.provisionalRecovery !== status.provisionalRecovery ||
-        next.operating.mode !== status.operating.mode || next.operating.newPaystackPayments !== status.operating.newPaystackPayments ||
+        next.operating.mode !== status.operating.mode || next.operating.provisionalAccounts !== status.operating.provisionalAccounts || next.operating.newPaystackPayments !== status.operating.newPaystackPayments ||
           (next.operating.revision === 'unavailable') !== (status.operating.revision === 'unavailable')) await renderStorefront(next);
       status = next;
     } finally { checking = false; }

@@ -4,6 +4,7 @@ export interface OperatingStatus {
   revision: string;
   newPaystackPayments: boolean;
   provisionalRecovery?: true;
+  provisionalAccounts?: true;
 }
 
 export const restrictedStatus: OperatingStatus = { mode: 'DATA_ONLY', revision: 'unavailable', newPaystackPayments: false };
