@@ -23,6 +23,7 @@ interface DataBundleTileProps {
   bundle: DataBundle;
   onBuy: (bundle: DataBundle) => void;
   directWelcomeOffer?: WelcomeOffer | null;
+  readOnly?: boolean;
   /** Position in the list, used only to stagger the one entrance. */
   index?: number;
 }
@@ -33,15 +34,16 @@ interface DataBundleTileProps {
  * components (the server catalogue, its campaign fields and the confirmed Welcome Offer), so this file decides how a
  * price looks, never what it is. The whole tile opens checkout, where the number and the server total are confirmed.
  */
-export const DataBundleTile: React.FC<DataBundleTileProps> = ({ bundle, onBuy, directWelcomeOffer, index = 0 }) => {
-  const welcomePrice = welcomePriceForBundle(bundle, directWelcomeOffer);
+export const DataBundleTile: React.FC<DataBundleTileProps> = ({ bundle, onBuy, directWelcomeOffer, index = 0, readOnly = false }) => {
+  const welcomePrice = readOnly ? null : welcomePriceForBundle(bundle, directWelcomeOffer);
   // One price per tile: the eligible first-order price, else a server campaign price, else the bundle price.
-  const campaignPrice = welcomePrice ? null : campaignPriceForBundle(bundle);
+  const campaignPrice = readOnly || welcomePrice ? null : campaignPriceForBundle(bundle);
   const network = GHANA_NETWORKS[bundle.network];
   const [tapped, confirmTap] = useTapFeedback();
   // While new payments are paused the tile still opens checkout's review (the price and the pause), but never says Buy.
-  const verb = usePurchasesOpen() ? 'Buy' : 'View';
-  const buy = () => { confirmTap(); onBuy(bundle); };
+  const purchasesOpen = usePurchasesOpen();
+  const verb = readOnly ? 'Paused' : purchasesOpen ? 'Buy' : 'View';
+  const buy = () => { if (!readOnly) { confirmTap(); onBuy(bundle); } };
   const [size, unit] = splitDataAmount(bundle.dataAmount);
   const validity = dataValidityLabel(bundle.validity);
   // A comparison figure from the price on the tile itself (never the one-time Welcome Price): cedis per gigabyte.
@@ -56,10 +58,10 @@ export const DataBundleTile: React.FC<DataBundleTileProps> = ({ bundle, onBuy, d
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={buy}
-      onKeyDown={handleKeyDown}
+      role={readOnly ? undefined : "button"}
+      tabIndex={readOnly ? undefined : 0}
+      onClick={readOnly ? undefined : buy}
+      onKeyDown={readOnly ? undefined : handleKeyDown}
       data-tapped={tapped}
       data-net={bundle.network}
       data-offer={welcomePrice ? 'welcome' : campaignPrice ? 'campaign' : undefined}
@@ -96,7 +98,7 @@ export const DataBundleTile: React.FC<DataBundleTileProps> = ({ bundle, onBuy, d
         </span>
         <span aria-hidden="true" className="mh-buy mh-ds-tile-buy">
           <span className="mh-ds-tile-buy-word">{verb}</span>
-          <ArrowRight className="w-4 h-4 shrink-0" />
+          {!readOnly && <ArrowRight className="w-4 h-4 shrink-0" />}
         </span>
       </span>
     </div>
