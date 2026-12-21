@@ -73,7 +73,7 @@ function appSharePage(): Plugin {
     generateBundle(_options, bundle) {
       const index = bundle['index.html'];
       if (!index || index.type !== 'asset') return;
-      this.emitFile({type: 'asset', fileName: 'app/index.html', source: injectSocialHead(String(index.source), {...dataOnlySocialHead('home'),noindex:true})});
+      this.emitFile({type: 'asset', fileName: 'app/index.html', source: injectSocialHead(String(index.source), {...dataOnlySocialHead('app'),noindex:true})});
     },
   };
 }

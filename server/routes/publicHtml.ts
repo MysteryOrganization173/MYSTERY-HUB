@@ -32,7 +32,7 @@ export function createPublicHtmlRouter(distDirectory: string, readers: PublicMet
         const search = new URLSearchParams(req.originalUrl.slice(req.path.length));
         const developers = developerPath(presentation, req.path, search);
         const allowed = developers || websiteInformationPath(presentation, req.path, search);
-        const home = presentation === 'DATA_ONLY_WEBSITE' ? dataOnlySocialHead('home') : pageIndexingHead('/');
+        const home = presentation === 'DATA_ONLY_WEBSITE' ? dataOnlySocialHead(/^\/app(?:\/index\.html)?\/?$/i.test(req.path) ? 'app' : 'home') : pageIndexingHead('/');
         const head = developers ? { ...home, title: 'Mystery Hub Developers', url: new URL('/developers', home.url).href }
           : allowed && presentation === 'FULL_WEBSITE' ? pageIndexingHead(req.path) : home;
         const html = injectSocialHead(index, {...head, noindex: true}, false);
@@ -45,7 +45,7 @@ export function createPublicHtmlRouter(distDirectory: string, readers: PublicMet
         return;
       }
       const dataPage = req.path.toLowerCase().split('/')[1];
-      const page = dataPage==='results-checkers' ? 'orders' : dataPage==='data'||dataPage==='help'||dataPage==='orders'||dataPage==='admin' ? dataPage : 'home';
+      const page = dataPage==='results-checkers' ? 'orders' : dataPage==='data'||dataPage==='help'||dataPage==='orders'||dataPage==='admin'||dataPage==='app' ? dataPage : 'home';
       const { head, status, customerSite } = res.locals.operatingStatus?.mode==='DATA_ONLY' ?
         {head:res.locals.websiteInformation && page !== 'orders' && page !== 'admin'
           ? pageIndexingHead(req.path) : dataOnlySocialHead(page),status:200,customerSite:false} : await resolvePublicSocialMetadata(req.originalUrl, readers);

@@ -3,7 +3,7 @@ import { BUSINESS_CONFIG } from '../config/business';
 /** The one public link for the app. Never carries a referral code, account detail or anything about the sender. */
 export const APP_SHARE_URL = `https://${BUSINESS_CONFIG.domain}/app`;
 export const APP_SHARE_TITLE = 'Mystery Hub';
-export const APP_SHARE_TEXT = 'I use Mystery Hub for data, airtime and more. You can put it on your phone for free, no app store needed:';
+export const APP_SHARE_TEXT = 'I use Mystery Hub for mobile data and order tracking. You can put it on your phone for free, no app store needed:';
 
 export type AppShareOutcome = 'shared' | 'copied' | 'cancelled' | 'failed';
 

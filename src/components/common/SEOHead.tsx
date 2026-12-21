@@ -1,4 +1,5 @@
 import {useOperatingMode} from '../../context/OperatingMode';
+import {useWebsitePresentation} from '../../context/WebsitePresentation';
 import React, { useEffect } from 'react';
 import { useApp, ROUTE_PATH_MAP } from '../../context/AppContext';
 import { dataOnlySocialHead, applySocialHead, marketplaceProductHead, pageIndexingHead, PUBLIC_ORIGIN, PUBLIC_PAGE_METADATA, publicPageHead } from '../../utils/socialMetadata';
@@ -15,10 +16,11 @@ const OTHER_PAGES: Record<string, {title:string;description:string}> = {
 
 export const SEOHead: React.FC = () => {
   const {mode} = useOperatingMode();
+  const presentation = useWebsitePresentation();
   const { activePage, marketplaceOverlay } = useApp();
   useEffect(() => {
-    if (mode==='DATA_ONLY') {
-      const page = activePage==='checkers' ? 'orders' : activePage==='data'||activePage==='help'||activePage==='orders'||activePage==='admin' ? activePage : 'home';
+    if (mode==='DATA_ONLY' || (activePage==='app' && presentation==='DATA_ONLY_WEBSITE')) {
+      const page = activePage==='checkers' ? 'orders' : activePage==='data'||activePage==='help'||activePage==='orders'||activePage==='admin'||activePage==='app' ? activePage : 'home';
       applySocialHead(dataOnlySocialHead(page));return;
     }
     const product = activePage === 'marketplace' && marketplaceOverlay.kind !== 'none' ? marketplaceOverlay.product : null;
@@ -29,6 +31,6 @@ export const SEOHead: React.FC = () => {
       Object.assign(head, OTHER_PAGES[activePage], {url: `${PUBLIC_ORIGIN}${ROUTE_PATH_MAP[activePage] || '/'}`});
     }
     applySocialHead(head);
-  }, [activePage, marketplaceOverlay, mode]);
+  }, [activePage, marketplaceOverlay, mode, presentation]);
   return null;
 };

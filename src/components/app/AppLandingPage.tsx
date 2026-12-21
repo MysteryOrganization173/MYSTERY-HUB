@@ -4,6 +4,8 @@ import {
   RefreshCw, Share, ShieldCheck, Smartphone, SquarePlus, Wallet, Wifi, Zap,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useFullOperations } from '../../context/OperatingMode';
+import { useWebsitePresentation } from '../../context/WebsitePresentation';
 import { useAppInstall } from '../../pwa/useAppInstall';
 import { appLandingState, INSTALL_CHECK_MS, type AppLandingState } from '../../pwa/installGuidance';
 import { APP_SHARE_URL, copyAppLink } from '../../utils/appShare';
@@ -132,6 +134,11 @@ const InstallPanel: React.FC<{ state: AppLandingState; onInstall: () => void; pr
  */
 export const AppLandingPage: React.FC = () => {
   const { setActivePage, openDataPage } = useApp();
+  const fullOperations = useFullOperations();
+  const presentation = useWebsitePresentation();
+  const dataOnly = presentation === 'DATA_ONLY_WEBSITE' || !fullOperations;
+  const services = dataOnly ? SERVICES.filter(service => (service.page === 'data' && !service.airtime) || service.page === 'orders') : SERVICES;
+  const reasons = dataOnly ? REASONS.map(reason => reason.title === 'Your same account' ? {...reason, text: 'Use your existing Mystery Hub account to view and track your orders.'} : reason) : REASONS;
   const { hasPrompt, installed, apple, progress, install } = useAppInstall();
   const [checked, setChecked] = useState(false);
   const [declined, setDeclined] = useState(false);
@@ -152,8 +159,8 @@ export const AppLandingPage: React.FC = () => {
         <div className="mh-applp-copy">
           <Seasonal slot="page" page="app" />
           <p className="mh-applp-eyebrow"><BrandMark size="sm" ariaHidden /><span>The Mystery Hub app</span></p>
-          <h1 id="app-landing-title">Everything digital.<br /><span>One trusted place.</span></h1>
-          <p className="mh-applp-sub">Your everyday digital services, one tap away. Buy data and airtime, build a free business website and follow every order from your home screen.</p>
+          <h1 id="app-landing-title">{dataOnly ? <>Data bundles.<br /><span>One tap away.</span></> : <>Everything digital.<br /><span>One trusted place.</span></>}</h1>
+          <p className="mh-applp-sub">{dataOnly ? 'Buy mobile data for MTN, Telecel and AirtelTigo, and track your orders directly from your home screen.' : 'Your everyday digital services, one tap away. Buy data and airtime, build a free business website and follow every order from your home screen.'}</p>
           <InstallPanel state={state} progress={progress} declined={declined} onOpen={() => setActivePage('home')}
             onInstall={() => { void install().then(outcome => { if (outcome === 'dismissed') setDeclined(true); }); }} />
           {state !== 'installed' && <ul className="mh-applp-trust" aria-label="About installing">
@@ -163,7 +170,7 @@ export const AppLandingPage: React.FC = () => {
           </ul>}
         </div>
         <div className="mh-applp-visual">
-          <AppPhonePreview />
+          <AppPhonePreview dataOnly={dataOnly} />
         </div>
       </div>
     </section>
@@ -172,7 +179,7 @@ export const AppLandingPage: React.FC = () => {
       <div className="mh-applp-container">
         <h2 id="app-landing-services">What you can do with it</h2>
         <ul className="mh-applp-services">
-          {SERVICES.map(({ page, icon: Icon, title, text, airtime }) => <li key={title}>
+          {services.map(({ page, icon: Icon, title, text, airtime }) => <li key={title}>
             <a href={page === 'website' ? '/website-builder' : `/${page}`} onClick={event => go(event, page, airtime)}>
               <span className="mh-applp-service-icon"><Icon aria-hidden="true" /></span>
               <span><strong>{title}</strong><span>{text}</span></span>
@@ -187,7 +194,7 @@ export const AppLandingPage: React.FC = () => {
       <div className="mh-applp-container">
         <h2 id="app-landing-why">Why install it?</h2>
         <ul className="mh-applp-reasons">
-          {REASONS.map(({ icon: Icon, title, text }) => <li key={title}><Icon aria-hidden="true" /><strong>{title}</strong><p>{text}</p></li>)}
+          {reasons.map(({ icon: Icon, title, text }) => <li key={title}><Icon aria-hidden="true" /><strong>{title}</strong><p>{text}</p></li>)}
         </ul>
       </div>
     </section>
