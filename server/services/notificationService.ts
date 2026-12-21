@@ -125,8 +125,12 @@ export class NotificationService {
   const previous=(await c.query(`SELECT * FROM ${NOTIFICATIONS}.devices WHERE endpoint_hash=$1 FOR UPDATE`,[hash])).rows[0];
   if(previous){const old=decryptSubscription(previous.encrypted_subscription);if(old.keys.auth!==subscription.keys.auth||old.keys.p256dh!==subscription.keys.p256dh)throw new FinanceError('Subscription ownership could not be verified.',409);}
   if(!previous||previous.user_id!==userId){const count=Number((await c.query(`SELECT COUNT(*) FROM ${NOTIFICATIONS}.devices WHERE user_id=$1`,[userId])).rows[0].count);if(count>=10)throw new FinanceError('Revoke an old notification device before adding another.',409);}
-  const id=previous?.id||randomUUID();await c.query(`INSERT INTO ${NOTIFICATIONS}.devices(id,user_id,session_id,endpoint_hash,encrypted_subscription) VALUES($1,$2,$3,$4,$5)
-   ON CONFLICT(endpoint_hash) DO UPDATE SET user_id=$2,session_id=$3,encrypted_subscription=$5,binding_version=${NOTIFICATIONS}.devices.binding_version+1,updated_at=NOW()`,[id,userId,session.id,hash,encryptSubscription(subscription)]);
+  const id=previous?.id||randomUUID();await c.query(`INSERT INTO ${NOTIFICATIONS}.devices AS existing
+   (id,user_id,session_id,endpoint_hash,encrypted_subscription) VALUES($1,$2,$3,$4,$5)
+   ON CONFLICT(endpoint_hash) DO UPDATE SET user_id=$2,session_id=$3,encrypted_subscription=$5,
+     binding_version=existing.binding_version+CASE WHEN (existing.user_id,existing.session_id)
+       IS DISTINCT FROM (EXCLUDED.user_id,EXCLUDED.session_id) THEN 1 ELSE 0 END,updated_at=NOW()`,
+   [id,userId,session.id,hash,encryptSubscription(subscription)]);
   // The same browser was registered for guest news: the account takes over and the guest consent ends with it, but
   // only when the keys prove it is the same browser (an endpoint alone never removes someone else's registration).
   // A guest row for this endpoint is replaced by the signed-in account, which outranks an anonymous registration;
@@ -265,8 +269,9 @@ export class NotificationService {
    return {success:true,campaignId,eligibleDevices:total,leftOut,duplicate:false};
   });
  }
- static async deliveries(offset=0,id?:string){if(id)requireUuid(id);return (await db().query(`SELECT d.id,d.event_id,d.state,d.attempts,d.last_code,d.created_at,d.updated_at,e.template_snapshot,(SELECT COALESCE(json_agg(a ORDER BY a.attempt),'[]') FROM (SELECT attempt,code,started_at,finished_at FROM ${NOTIFICATIONS}.attempts WHERE delivery_id=d.id) a) AS history FROM ${NOTIFICATIONS}.deliveries d JOIN ${NOTIFICATIONS}.events e ON e.id=d.event_id WHERE ($2::uuid IS NULL OR d.id=$2) ORDER BY d.created_at DESC,d.id DESC LIMIT 50 OFFSET $1`,[offset,id||null])).rows;}
- static async deliveryCount(){return Number((await db().query(`SELECT COUNT(*) FROM ${NOTIFICATIONS}.deliveries`)).rows[0].count);}
+ static async deliveries(offset=0,id?:string){if(id)requireUuid(id);return (await db().query(`SELECT d.id,d.event_id,d.state,d.attempts,d.last_code,d.created_at,d.updated_at,e.template_snapshot,(SELECT COALESCE(json_agg(a ORDER BY a.attempt),'[]') FROM (SELECT attempt,code,started_at,finished_at FROM ${NOTIFICATIONS}.attempts WHERE delivery_id=d.id) a) AS history FROM ${NOTIFICATIONS}.deliveries d JOIN ${NOTIFICATIONS}.events e ON e.id=d.event_id WHERE e.template_id<>'staff-operational-v1' AND ($2::uuid IS NULL OR d.id=$2) ORDER BY d.created_at DESC,d.id DESC LIMIT 50 OFFSET $1`,[offset,id||null])).rows;}
+ static async deliveryCount(){return Number((await db().query(`SELECT COUNT(*) FROM ${NOTIFICATIONS}.deliveries d
+   JOIN ${NOTIFICATIONS}.events e ON e.id=d.event_id WHERE e.template_id<>'staff-operational-v1'`)).rows[0].count);}
  static async campaigns(offset=0){return (await db().query(`SELECT id,actor_id,preview_id,recipient_count,created_at FROM ${NOTIFICATIONS}.campaigns ORDER BY created_at DESC,id DESC LIMIT 50 OFFSET $1`,[offset])).rows;}
  static async templateHistory(id:string){return (await db().query(`SELECT version,snapshot,actor_id,created_at FROM ${NOTIFICATIONS}.template_versions WHERE template_id=$1 ORDER BY version DESC LIMIT 50`,[id])).rows;}
  /**
@@ -361,8 +366,8 @@ export class NotificationService {
    // Automatic order updates (every one carries its order), newest first on the order-events index.
    :{rows:build(param=>`SELECT o.id,o.created_at,o.order_id,o.template_snapshot AS snapshot,o.label,(SELECT COUNT(*)::int FROM ${n}.deliveries d WHERE d.event_id=o.id) AS targeted,
       ${states('e.id=o.id')} AS states,o.expanded_at IS NULL AND o.created_at>NOW()-interval '24 hours' AS waiting,${stale} AS stale FROM ${n}.events o
-      WHERE o.order_id IS NOT NULL${orderFilter(param)} ORDER BY o.created_at DESC,o.id DESC LIMIT 25 OFFSET ${param(offset)}`),
-     total:build(param=>capped(`SELECT 1 FROM ${n}.events o WHERE o.order_id IS NOT NULL${orderFilter(param)}`))};
+      WHERE o.order_id IS NOT NULL AND o.template_id<>'staff-operational-v1'${orderFilter(param)} ORDER BY o.created_at DESC,o.id DESC LIMIT 25 OFFSET ${param(offset)}`),
+     total:build(param=>capped(`SELECT 1 FROM ${n}.events o WHERE o.order_id IS NOT NULL AND o.template_id<>'staff-operational-v1'${orderFilter(param)}`))};
   const [rows,total]=await Promise.all([db().query(query.rows.sql,query.rows.values),db().query(query.total.sql,query.total.values)]);
   const text=(r:any)=>{try{return r.snapshot?.title?renderTemplate(r.snapshot,r.label||'Service announcement'):{title:'Announcement',body:''};}catch{return {title:r.snapshot?.title||'Announcement',body:r.snapshot?.body||''};}};
   return {success:true,total:total.rows[0].total as number,items:rows.rows.map(r=>({id:r.id,kind,createdAt:r.created_at,actorId:r.actor_id??null,...text(r),
@@ -373,7 +378,8 @@ export class NotificationService {
  }
  /** Every device's attempts for one announcement, test or order update: states, codes and times, never endpoints or people. */
  static async historyDetail(kind:unknown,id:unknown){requireUuid(id);if(!HISTORY_KINDS.includes(kind as NotificationHistoryKind))throw new FinanceError('Choose a valid history filter.');const n=NOTIFICATIONS;
-  const where=kind==='announcement'?'e.campaign_id=$1':kind==='test'?'e.id=$1 AND e.operator_test':'e.id=$1 AND NOT e.operator_test AND e.campaign_id IS NULL';
+  const where=kind==='announcement'?'e.campaign_id=$1':kind==='test'?'e.id=$1 AND e.operator_test':
+   "e.id=$1 AND NOT e.operator_test AND e.campaign_id IS NULL AND e.template_id<>'staff-operational-v1'";
   const [rows,problems]=await Promise.all([db().query(`SELECT d.id,d.state,d.attempts,d.last_code AS "lastCode",d.created_at AS "createdAt",d.updated_at AS "updatedAt",e.guest_device_id IS NOT NULL AS guest,
     (SELECT COALESCE(json_agg(a ORDER BY a.attempt),'[]') FROM (SELECT attempt,code,started_at AS "startedAt",finished_at AS "finishedAt" FROM ${n}.attempts WHERE delivery_id=d.id) a) AS history
     FROM ${n}.deliveries d JOIN ${n}.events e ON e.id=d.event_id WHERE ${where} ORDER BY d.created_at,d.id LIMIT 200`,[id]),

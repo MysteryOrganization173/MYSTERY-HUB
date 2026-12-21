@@ -11,7 +11,9 @@ import {NOTIFICATION_SCHEMA} from '../../db/notificationSchema.js';
 import {getPool,initDatabase} from '../../db/connection.js';
 import {NotificationService as service,NOTIFICATIONS as n} from '../../services/notificationService.js';
 import {processNotificationBatch,startNotificationWorker,notificationWorkerHealth} from '../../services/notificationWorker.js';
-import {acknowledgeStaffOperationalAlert,collectStaffOperationalAlerts,setStaffOperationalDevice,staffOperationalRead,testStaffOperationalAlert} from '../../services/staffOperationalAlerts.js';
+import {acknowledgeStaffOperationalAlert,collectAssistanceStaffAlerts,collectStaffOperationalAlerts,setStaffOperationalDevice,staffOperationalRead,testStaffOperationalAlert} from '../../services/staffOperationalAlerts.js';
+import {apiRouter} from '../../routes/api.js';
+import {adminRouter} from '../../routes/adminApi.js';
 import {hashSessionToken} from '../../utils/crypto.js';
 import {enforceOperatingMode} from '../../middleware/operatingMode.js';
 import {notificationRouter,adminNotificationRouter} from '../../routes/notificationApi.js';
@@ -307,6 +309,170 @@ test('PostgreSQL transactional notification lifecycle and operational security',
    if(originalMode===undefined)delete process.env.PLATFORM_OPERATING_MODE;else process.env.PLATFORM_OPERATING_MODE=originalMode;
    if(originalCutoff===undefined)delete process.env.STAFF_OPERATIONAL_PUSH_START_AT;else process.env.STAFF_OPERATIONAL_PUSH_START_AT=originalCutoff;
    if(originalFlag===undefined)delete process.env.STAFF_OPERATIONAL_PUSH_ENABLED;else process.env.STAFF_OPERATIONAL_PUSH_ENABLED=originalFlag;
+  }
+ });
+ await t.test('assistance intake, private Admin queue and staff push recover independently in DATA_ONLY',async()=>{
+  const prior={...process.env};
+  const db=pool!;
+  const assistance='mysteryhub_operations.checkout_assistance';
+  const otherToken='fixture-other-admin-session';
+  Object.assign(process.env,{PLATFORM_OPERATING_MODE:'DATA_ONLY',STAFF_OPERATIONAL_PUSH_ENABLED:'false'});
+  await db.query(fs.readFileSync('server/db/checkoutAssistance.sql','utf8'));
+  await db.query("INSERT INTO users(id,name,password_hash,role) VALUES('other-admin','Other Admin','fixture','admin')");
+  await db.query("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES('other-admin-session','other-admin',$1,now()+interval '1 day')",[hashSessionToken(otherToken)]);
+  const app=express();
+  app.use(express.json(),enforceOperatingMode);
+  app.use('/api/admin/notifications',adminNotificationRouter);
+  app.use('/api/admin',adminRouter);
+  app.use('/api',apiRouter);
+  const http=app.listen(0,'127.0.0.1');await new Promise<void>(resolve=>http.once('listening',resolve));
+  const base=`http://127.0.0.1:${(http.address() as {port:number}).port}/api`;
+  const staff='/admin/notifications/staff';
+  const request=(path:string,token?:string,method='GET',body?:object)=>fetch(base+path,{
+   method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},
+   body:body?JSON.stringify(body):undefined,
+  });
+  const input={productId:'at-1gb',recipient:'0261234567',reason:'requested',requestKey:randomUUID()};
+  const submit=(changes:object={},token?:string)=>request('/checkout-assistance',token,'POST',{...input,...changes});
+  const save=async(changes:object={},token?:string)=>{
+   const response=await submit(changes,token);assert.equal(response.status,201);
+   return (await response.json()).reference as string;
+  };
+  const ownAlerts=async()=>(await (await request(staff,tokens.admin)).json()).alerts;
+  const jobs=async(id:string)=>(await db.query(`SELECT id,state,attempts,last_code FROM ${n}.deliveries WHERE event_id=$1`,[id])).rows;
+  const counts=async()=>(await db.query(`SELECT (SELECT count(*) FROM orders) AS orders,
+    (SELECT count(*) FROM finance_operations) AS finance,(SELECT count(*) FROM finance_ledger) AS ledger`)).rows[0];
+  try {
+   const initial=await counts();
+   assert.equal((await submit({recipient:'invalid'})).status,400);
+   assert.equal((await submit({},'expired-or-invalid')).status,401);
+   await db.query(`ALTER TABLE ${assistance} ADD CONSTRAINT fixture_request_write_failure CHECK (false)`);
+   try{assert.equal((await submit()).status,503);}
+   finally{await db.query(`ALTER TABLE ${assistance} DROP CONSTRAINT fixture_request_write_failure`);}
+   assert.equal(await collectAssistanceStaffAlerts(),0);
+   const recovered=await Promise.all(Array.from({length:4},()=>save()));
+   const guest=recovered[0];
+   assert.equal(new Set(recovered).size,1);
+   const registered=await save({requestKey:randomUUID()},tokens.buyer1);
+   assert.notEqual(registered,guest);
+   assert.deepEqual(await counts(),initial);
+   const attention=await request('/admin/alerts/paid-orders',tokens.admin);
+   assert.equal(attention.status,200);
+   assert.deepEqual(new Set((await attention.json()).data.assistance.requests.map((row:any)=>row.reference)),new Set([guest,registered]));
+   const created=await Promise.all([collectAssistanceStaffAlerts(),collectAssistanceStaffAlerts()]);
+   assert.equal(created[0]+created[1],4);
+   assert.equal(await collectAssistanceStaffAlerts(),0);
+   const legacy=(await ownAlerts()).find((alert:any)=>alert.assistance_reference===guest);
+   assert.equal(legacy.label,'checkout_assistance');
+   assert.deepEqual(await jobs(legacy.id),[]);
+   const route=staff+'/alerts/'+legacy.id;
+   assert.equal((await request(route)).status,401);
+   assert.equal((await request(route,tokens.buyer1)).status,403);
+   assert.equal((await request(route,otherToken)).status,404);
+   assert.equal((await request(route+'/ack',otherToken,'PUT',{})).status,404);
+   const opened=await request(route,tokens.admin);
+   assert.equal(opened.headers.get('cache-control'),'no-store');
+   assert.equal((await opened.json()).alert.assistance_reference,guest);
+   assert.equal((await request(route+'/ack',tokens.admin,'PUT',{})).status,200);
+   const rowUrl='/admin/operations/assistance?q='+guest;
+   assert.equal((await (await request(rowUrl,tokens.admin)).json()).requests[0].state,'new');
+   await request('/admin/operations/assistance/'+guest,tokens.admin,'POST',{state:'closed'});
+   assert.equal((await (await request(route,tokens.admin)).json()).alert.resolved,true);
+   assert.equal((await (await request(rowUrl,tokens.admin)).json()).requests[0].state,'closed');
+
+   const staffSubscription={...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/ASSISTANCE-FIXTURE'};
+   const device=(await service.subscribe('admin',tokens.admin,{subscription:staffSubscription})).deviceId;
+   await setStaffOperationalDevice('admin',tokens.admin,device,true);
+   const missed=await save({requestKey:randomUUID()});
+   const expired=await save({requestKey:randomUUID()});
+   const closedBeforeCatchUp=await save({requestKey:randomUUID()});
+   assert.equal((await request('/admin/operations/assistance/'+closedBeforeCatchUp,tokens.admin,'POST',{state:'closed'})).status,200);
+   await db.query(`UPDATE ${assistance} SET created_at=now()-CASE WHEN reference=$1 THEN interval '8 days' ELSE interval '2 days' END
+     WHERE reference=ANY($2::text[])`,[expired,[missed,expired,closedBeforeCatchUp]]);
+   // A device already opted in and a valid cutoff alone must never create a stale lock-screen push.
+   await db.query(`UPDATE ${n}.staff_devices SET opted_in_at=now()-interval '3 days' WHERE device_id=$1`,[device]);
+   Object.assign(process.env,{STAFF_OPERATIONAL_PUSH_ENABLED:'true',STAFF_OPERATIONAL_PUSH_START_AT:new Date(Date.now()-3*86400000).toISOString()});
+   assert.equal(await collectAssistanceStaffAlerts(),0);
+   const catchUp=await Promise.all([collectAssistanceStaffAlerts('catch-up'),collectAssistanceStaffAlerts('catch-up')]);
+   assert.equal(catchUp[0]+catchUp[1],2);
+   const caughtUp=await ownAlerts();
+   const missedAlert=caughtUp.find((row:any)=>row.assistance_reference===missed);
+   assert.ok(missedAlert);
+   assert.equal(missedAlert.acknowledged_at,null);
+   assert.equal(missedAlert.resolved,false);
+   assert.deepEqual(await jobs(missedAlert.id),[]);
+   assert.ok(!caughtUp.some((row:any)=>[expired,closedBeforeCatchUp].includes(row.assistance_reference)));
+   assert.equal(await collectAssistanceStaffAlerts('catch-up'),0);
+   await db.query(`UPDATE ${n}.staff_devices SET opted_in_at=now() WHERE device_id=$1`,[device]);
+   assert.deepEqual(await counts(),initial);
+
+   Object.assign(process.env,{STAFF_OPERATIONAL_PUSH_ENABLED:'true',STAFF_OPERATIONAL_PUSH_START_AT:new Date(Date.now()-60_000).toISOString()});
+   const older=await save({requestKey:randomUUID()});
+   await db.query(`UPDATE ${assistance} SET created_at=now()-interval '2 hours' WHERE reference=$1`,[older]);
+   const active=await save({requestKey:randomUUID()});
+   assert.equal(await collectAssistanceStaffAlerts(),4);
+   const alert=(await ownAlerts()).find((row:any)=>row.assistance_reference===active);
+   const olderAlert=(await ownAlerts()).find((row:any)=>row.assistance_reference===older);
+   assert.deepEqual(await jobs(olderAlert.id),[]);
+   assert.equal((await jobs(alert.id)).length,1);
+   assert.deepEqual(await service.deliveries(0,(await jobs(alert.id))[0].id),[]);
+   assert.equal((await service.historyDetail('order',alert.id)).total,0);
+   assert.ok(!(await service.inbox('admin')).some(row=>row.id===alert.id));
+   await service.subscribe('admin',tokens.admin,{subscription:staffSubscription});
+   await setStaffOperationalDevice('admin',tokens.admin,device,true);
+   await processNotificationBatch(async(_subscription,payload)=>{
+    if(JSON.parse(payload).notificationId===alert.id)throw Object.assign(new Error('fixture'),{statusCode:503});
+   },25);
+   assert.equal((await jobs(alert.id))[0].last_code,'provider_unavailable');
+   await db.query(`UPDATE ${n}.deliveries SET next_at=now(),lease_until=now()-interval '1 second' WHERE event_id=$1`,[alert.id]);
+   const sent:unknown[]=[];
+   const capture=async(_subscription:unknown,payload:string)=>{if(JSON.parse(payload).notificationId===alert.id)sent.push(JSON.parse(payload));};
+   await Promise.all([processNotificationBatch(capture,25),processNotificationBatch(capture,25)]);
+   assert.deepEqual(sent,[{version:1,notificationId:alert.id,kind:'staff'}]);
+   assert.equal((await jobs(alert.id))[0].state,'provider_accepted');
+   assert.equal((await jobs(alert.id))[0].attempts,2);
+   const closed=await save({requestKey:randomUUID()});
+   const invalid=await save({requestKey:randomUUID()});
+   await collectAssistanceStaffAlerts();
+   const rows=await ownAlerts();
+   const closedAlert=rows.find((row:any)=>row.assistance_reference===closed);
+   const invalidAlert=rows.find((row:any)=>row.assistance_reference===invalid);
+   await request('/admin/operations/assistance/'+closed,tokens.admin,'POST',{state:'closed'});
+   await processNotificationBatch(async(_subscription,payload)=>{
+    const id=JSON.parse(payload).notificationId;
+    assert.notEqual(id,closedAlert.id);
+    if(id===invalidAlert.id)throw Object.assign(new Error('fixture'),{statusCode:410});
+   },25);
+   assert.equal((await jobs(closedAlert.id))[0].state,'skipped');
+   assert.equal((await jobs(invalidAlert.id))[0].last_code,'endpoint_expired');
+   assert.ok(!(await staffOperationalRead('admin',tokens.admin)).devices.some(row=>row.id===device));
+
+   const reenrolled=(await service.subscribe('admin',tokens.admin,{subscription:staffSubscription})).deviceId;
+   await setStaffOperationalDevice('admin',tokens.admin,reenrolled,true);
+   const withdrawn=await save({requestKey:randomUUID()});
+   await collectAssistanceStaffAlerts();
+   const withdrawnAlert=(await ownAlerts()).find((row:any)=>row.assistance_reference===withdrawn);
+   assert.equal((await jobs(withdrawnAlert.id))[0].state,'queued');
+   await setStaffOperationalDevice('admin',tokens.admin,reenrolled,false);
+   await setStaffOperationalDevice('admin',tokens.admin,reenrolled,true);
+   await processNotificationBatch(sender,25);
+   assert.equal((await jobs(withdrawnAlert.id))[0].state,'skipped');
+
+   process.env.STAFF_OPERATIONAL_PUSH_ENABLED='false';
+   await db.query(`INSERT INTO ${assistance} (id,reference,request_key,product_id,network,bundle,recipient,minor,revision,reason)
+     SELECT gen_random_uuid(),'MH-HELP-'||upper(lpad(to_hex(i),16,'0')),gen_random_uuid(),
+     'at-1gb','airteltigo','1 GB','+233261234567',499,'fixture','requested' FROM generate_series(1,11) i`);
+   assert.equal(await collectAssistanceStaffAlerts(),20);
+   assert.equal(await collectAssistanceStaffAlerts(),2);
+   assert.equal(await collectAssistanceStaffAlerts(),0);
+   const crowded=(await (await request('/admin/alerts/paid-orders',tokens.admin)).json()).data.assistance;
+   assert.equal(crowded.requests.length,5);
+   assert.equal(crowded.hasMore,true);
+   assert.deepEqual(await counts(),initial);
+  } finally {
+   http.closeAllConnections();await new Promise<void>(resolve=>http.close(()=>resolve()));
+   for(const key of Object.keys(process.env))if(!(key in prior))delete process.env[key];
+   Object.assign(process.env,prior);
   }
  });
  await t.test('recipient monitoring is private, deduplicated and non-financial under DATA_ONLY',async()=>{

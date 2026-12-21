@@ -5,7 +5,7 @@ import {FinanceError} from '../db/financeStore.js';
 import {NotificationService,exact} from '../services/notificationService.js';
 import {draftNotification} from '../services/notificationDraft.js';
 import {notificationWorkerHealth} from '../services/notificationWorker.js';
-import {acknowledgeStaffOperationalAlert,setStaffOperationalDevice,staffOperationalRead,testStaffOperationalAlert} from '../services/staffOperationalAlerts.js';
+import {acknowledgeStaffOperationalAlert,setStaffOperationalDevice,staffOperationalAlert,staffOperationalRead,testStaffOperationalAlert} from '../services/staffOperationalAlerts.js';
 import {setStaffSmsConsent,staffSmsReadiness} from '../sms/staffEscalation.js';
 import {visitorKey} from '../utils/visitorKey.js';
 const handler=(work:(req:any)=>Promise<unknown>)=>async(req:any,res:any)=>{try{res.json(await work(req));}catch(error){res.status(error instanceof FinanceError?error.status:503).json({error:error instanceof FinanceError?error.message:'Notification service unavailable. No send success is confirmed.'});}};
@@ -49,6 +49,7 @@ adminNotificationRouter.put('/settings',handler(req=>NotificationService.setSett
 adminNotificationRouter.post('/draft',createRateLimiter({windowMs:60000,max:6,enforceInTests:true,key:req=>req.user!.id}),handler(req=>draftNotification(req.body)));
 
 adminNotificationRouter.get('/staff',handler(req=>staffOperationalRead(req.user.id,req.sessionToken,offset(req.query.offset))));
+adminNotificationRouter.get('/staff/alerts/:id',handler(req=>staffOperationalAlert(req.user.id,req.params.id)));
 // Staff enrollment also runs in DATA_ONLY. Only the authenticated Admin session
 // can register this browser here, and the staff route cannot set customer consent.
 adminNotificationRouter.put('/staff/subscriptions',handler(req=>{

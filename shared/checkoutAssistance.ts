@@ -1,4 +1,5 @@
 export const assistanceReasons = ['payment_unavailable','payment_status','verification_required','verification_unavailable','checkout_failed','requested'] as const;
+export const assistanceReferencePattern = /^MH-HELP-[A-Z0-9]{16}$/;
 export type AssistanceReason = typeof assistanceReasons[number];
 export type AssistanceState = 'new' | 'follow_up' | 'resolved' | 'closed' | 'expired';
 export const assistanceReasonText: Record<AssistanceReason,string> = {

@@ -7,8 +7,14 @@ import {AdminAuditStore} from '../db/adminAuditStore.js';
 import {hashSessionToken} from '../utils/crypto.js';
 import {NOTIFICATIONS as n,notificationTransaction,requireUuid} from './notificationService.js';
 import {pushConfiguration} from './notificationSafety.js';
+import {assistanceTable} from './checkoutAssistance.js';
 
 export const STAFF_OPERATIONAL_TEMPLATE='staff-operational-v1';
+export const ASSISTANCE_STAFF_ALERT_BATCH_SIZE=20;
+const assistanceLabel='checkout_assistance';
+const assistanceOpen="r.state IN ('new','follow_up') AND r.created_at>now()-interval '7 days'";
+const assistanceInstalled=async(c:PoolClient|NonNullable<ReturnType<typeof getPool>>)=>
+ (await c.query('SELECT to_regclass($1) IS NOT NULL AS present',[assistanceTable])).rows[0]?.present===true;
 const verifiedCollection=`(o.payment_provider IN ('paystack','wallet') AND o.payment_status='success' AND o.paid_at IS NOT NULL)`;
 const recordedAssistedCollection=`(o.payment_provider='admin_external' AND o.payment_status='recorded' AND EXISTS (
  SELECT 1 FROM public.admin_assisted_orders a WHERE a.order_id=o.id AND a.source='admin_external'
@@ -110,23 +116,74 @@ export async function collectStaffOperationalAlerts(){
  });
 }
 
-export async function maySendStaffOperationalAlert(job:{device_id:string;user_id:string;binding_version:number}, alert:{order_id:string|null;created_at:Date;event_key:string;label:string}){
+/** The committed assistance row is the source of truth. Events and delivery jobs commit together in one statement. */
+export async function collectAssistanceStaffAlerts(window:'recent'|'catch-up'='recent'){
+ const db=getPool();
+ if(!db)return 0;
+ const storage=(await db.query(`SELECT to_regclass($1) IS NOT NULL
+   AND to_regclass('${n}.staff_devices') IS NOT NULL AS present`,[assistanceTable])).rows[0]?.present;
+ if(!storage)return 0;
+ const recent="r.created_at>now()-interval '24 hours'";
+ const range=window==='recent'?recent:"r.created_at>now()-interval '7 days' AND r.created_at<=now()-interval '24 hours'";
+ const cutoff=staffPushCutoff();
+ const result=await db.query(`WITH candidates AS (
+     SELECT r.created_at,u.id AS user_id,'staff-v1:assistance:'||r.id||':'||u.id AS event_key
+     FROM ${assistanceTable} r CROSS JOIN public.users u
+     WHERE ${range} AND r.state IN ('new','follow_up')
+       AND u.role='admin' AND u.status='active' AND NOT coalesce(u.must_change_password,false)
+       AND NOT EXISTS (SELECT 1 FROM ${n}.events e WHERE e.event_key='staff-v1:assistance:'||r.id||':'||u.id)
+     ORDER BY r.created_at,r.id,u.id LIMIT ${ASSISTANCE_STAFF_ALERT_BATCH_SIZE}
+   ), new_events AS (
+     INSERT INTO ${n}.events(user_id,event_key,template_id,label,created_at,expanded_at)
+     SELECT user_id,event_key,$2,$3,created_at,now() FROM candidates
+     ON CONFLICT(event_key) DO NOTHING RETURNING id,user_id,created_at
+   ), delivery_jobs AS (
+     INSERT INTO ${n}.deliveries(event_id,device_id,user_id,binding_version)
+     SELECT e.id,d.id,d.user_id,d.binding_version FROM new_events e
+     JOIN ${n}.devices d ON d.user_id=e.user_id
+     JOIN ${n}.staff_devices x ON x.device_id=d.id JOIN public.sessions s ON s.id=d.session_id
+     JOIN public.users u ON u.id=d.user_id JOIN ${n}.settings policy ON policy.id AND NOT policy.paused
+     WHERE e.created_at>now()-interval '24 hours' AND e.created_at >= $1::timestamptz
+       AND x.opted_in_at<=e.created_at AND ${validBinding}
+     ON CONFLICT(event_id,device_id) DO NOTHING
+   ) SELECT count(*)::int AS created FROM new_events`,[cutoff,STAFF_OPERATIONAL_TEMPLATE,assistanceLabel]);
+ return Number(result.rows[0]?.created??0);
+}
+
+export async function maySendStaffOperationalAlert(job:{device_id:string;user_id:string;binding_version:number;event_id:string}, alert:{order_id:string|null;created_at:Date;event_key:string;label:string}){
  const cutoff=staffPushCutoff(),db=getPool();
  if(!cutoff||!db||alert.created_at.getTime()<Date.parse(cutoff)||!await installed(db))return false;
    const telcogh=alert.label==='telcogh_paused'||alert.label==='telcogh_recovered';
    const capacity=telcogh&&await telcoghCapacityStorage(db)?`OR EXISTS (
      SELECT 1 FROM ${telcoghCapacityIncidents} i WHERE i.id::text=split_part($6,':',3)
       AND CASE WHEN $5='telcogh_recovered' THEN i.recovered_at IS NOT NULL ELSE i.recovered_at IS NULL END)`:'';
+   const assistance=alert.label===assistanceLabel&&await assistanceInstalled(db)?`OR EXISTS (
+     SELECT 1 FROM ${assistanceTable} r WHERE r.id=split_part($6,':',3)::uuid AND ${assistanceOpen}
+   )`:'';
    return !!(await db.query(`SELECT 1 FROM ${n}.staff_devices x JOIN ${n}.devices d ON d.id=x.device_id
      JOIN public.sessions s ON s.id=d.session_id JOIN public.users u ON u.id=d.user_id
      JOIN ${n}.settings settings ON settings.id AND NOT settings.paused
+     JOIN ${n}.events e ON e.id=$7 AND e.user_id=d.user_id
      WHERE d.id=$1 AND d.user_id=$2 AND d.binding_version=$3 AND ${validBinding}
+       AND x.opted_in_at<=e.created_at
        AND ($5='test' OR EXISTS (SELECT 1 FROM public.orders o WHERE o.id=$4 AND ${staffOrderNeedsAttention} AND (${staffOrderCategory})=$5)
          OR ($5 IN ('supplier_incident','supplier_capacity','supplier_recovered') AND EXISTS (
           SELECT 1 FROM ${incidents} i WHERE i.id::text=split_part($6,':',3)
            AND CASE WHEN $5='supplier_recovered' THEN i.recovered_at IS NOT NULL ELSE (${openIncident}) END
-         )) ${capacity})`,
-     [job.device_id,job.user_id,job.binding_version,alert.order_id,alert.label,alert.event_key])).rowCount;
+         )) ${capacity} ${assistance})`,
+     [job.device_id,job.user_id,job.binding_version,alert.order_id,alert.label,alert.event_key,job.event_id])).rowCount;
+}
+
+async function assistanceJoin(db:NonNullable<ReturnType<typeof getPool>>) {
+ const present=await assistanceInstalled(db);
+ return {
+  join:present?`LEFT JOIN ${assistanceTable} r ON r.id=
+    CASE WHEN e.label='${assistanceLabel}' THEN split_part(e.event_key,':',3)::uuid END`:'',
+  reference:present?'r.reference':'NULL::text',
+  open:present?`OR (r.id IS NOT NULL AND ${assistanceOpen})`:'',
+  resolved:present?`WHEN e.label='${assistanceLabel}' THEN NOT coalesce(${assistanceOpen},false)`:
+    `WHEN e.label='${assistanceLabel}' THEN true`,
+ };
 }
 
 async function capacityJoin(db:NonNullable<ReturnType<typeof getPool>>) {
@@ -137,45 +194,74 @@ async function capacityJoin(db:NonNullable<ReturnType<typeof getPool>>) {
   resolved:present?"WHEN e.label='telcogh_paused' THEN tc.recovered_at IS NOT NULL":'',
  };
 }
-async function unreadCount(db:NonNullable<ReturnType<typeof getPool>>,actor:string) {
- const capacity=await capacityJoin(db);
+type AlertJoins = [Awaited<ReturnType<typeof capacityJoin>>,Awaited<ReturnType<typeof assistanceJoin>>];
+const alertJoins=(db:NonNullable<ReturnType<typeof getPool>>):Promise<AlertJoins>=>
+ Promise.all([capacityJoin(db),assistanceJoin(db)]);
+
+async function unreadCount(db:NonNullable<ReturnType<typeof getPool>>,actor:string,[capacity,assistance]:AlertJoins) {
  const result=await db.query(`SELECT count(*)::int AS n FROM ${n}.events e LEFT JOIN public.orders o ON o.id=e.order_id
     LEFT JOIN ${incidents} i ON e.label IN ('supplier_incident','supplier_capacity') AND i.id::text=split_part(e.event_key,':',3)
-    ${capacity.join}
+    ${capacity.join} ${assistance.join}
     WHERE e.user_id=$1 AND e.template_id=$2 AND e.opened_at IS NULL
-     AND (((${staffOrderNeedsAttention}) AND e.label=(${staffOrderCategory})) OR (i.id IS NOT NULL AND ${openIncident}) OR e.label='supplier_recovered' ${capacity.open})`,[actor,STAFF_OPERATIONAL_TEMPLATE]);
+     AND (((${staffOrderNeedsAttention}) AND e.label=(${staffOrderCategory})) OR (i.id IS NOT NULL AND ${openIncident}) OR e.label='supplier_recovered'
+       ${capacity.open} ${assistance.open})`,[actor,STAFF_OPERATIONAL_TEMPLATE]);
  return Number(result.rows[0]?.n??0);
 }
 
 export async function staffOperationalUnread(actor:string):Promise<number|null|undefined>{
  const db=getPool();
- if(!staffPushCutoff()||!db)return undefined;
- try{return await installed(db)?await unreadCount(db,actor):undefined;}
+ if(!db)return undefined;
+ try{
+  if(!await installed(db))return undefined;
+  if(staffPushCutoff())return await unreadCount(db,actor,await alertJoins(db));
+  if(!await assistanceInstalled(db))return undefined;
+  const {rows}=await db.query(`SELECT count(*)::int AS n FROM ${n}.events e
+    JOIN ${assistanceTable} r ON r.id=CASE WHEN e.label=$3 THEN split_part(e.event_key,':',3)::uuid END
+    WHERE e.user_id=$1 AND e.template_id=$2 AND e.label=$3 AND e.opened_at IS NULL
+      AND e.created_at>now()-interval '7 days' AND ${assistanceOpen}`,[actor,STAFF_OPERATIONAL_TEMPLATE,assistanceLabel]);
+  return Number(rows[0]?.n??0);
+ }
  catch{return null;}
+}
+
+async function staffAlertRows(db:NonNullable<ReturnType<typeof getPool>>,actor:string,[capacity,assistance]:AlertJoins,offset:number,id?:string) {
+ return db.query(`SELECT e.id,e.label,e.created_at,e.opened_at AS acknowledged_at,
+    CASE WHEN o.id IS NOT NULL AND ${staffOrderNeedsAttention} AND e.label=(${staffOrderCategory}) THEN o.public_reference END AS reference,
+    ${assistance.reference} AS assistance_reference,
+    CASE WHEN o.payment_provider='admin_external' THEN 'operator_recorded' WHEN o.id IS NOT NULL THEN 'verified' END AS payment_basis,
+    CASE WHEN e.order_id IS NOT NULL THEN NOT coalesce((${staffOrderNeedsAttention}) AND e.label=(${staffOrderCategory}),false)
+      WHEN e.label IN ('supplier_incident','supplier_capacity') THEN i.recovered_at IS NOT NULL
+      ${capacity.resolved} ${assistance.resolved} ELSE false END AS resolved,
+    (SELECT array_agg(DISTINCT q.state) FROM ${n}.deliveries q WHERE q.event_id=e.id) AS delivery,
+    (SELECT array_agg(DISTINCT q.last_code) FROM ${n}.deliveries q
+      WHERE q.event_id=e.id AND q.state IN ('invalid','failed','retry','skipped') AND q.last_code IS NOT NULL) AS delivery_codes
+    FROM ${n}.events e LEFT JOIN public.orders o ON o.id=e.order_id
+    LEFT JOIN ${incidents} i ON e.label IN ('supplier_incident','supplier_capacity') AND i.id::text=split_part(e.event_key,':',3)
+    ${capacity.join} ${assistance.join}
+    WHERE e.user_id=$1 AND e.template_id=$2
+    ${id?'AND e.id=$3':`ORDER BY resolved,(e.opened_at IS NOT NULL),(${staffAlertIsCritical}) DESC,e.created_at DESC,e.id DESC LIMIT 26 OFFSET $3`}`,
+    [actor,STAFF_OPERATIONAL_TEMPLATE,id??offset]);
+}
+
+export async function staffOperationalAlert(actor:string,id:string) {
+ requireUuid(id);
+ const db=getPool();
+ const alert=db&&await installed(db)?(await staffAlertRows(db,actor,await alertJoins(db),0,id)).rows[0]:null;
+ if(!alert)throw new FinanceError('This alert is unavailable.',404);
+ return {alert};
 }
 
 export async function staffOperationalRead(actor:string,token:string,offset=0){
  const db=getPool();
  if(!db||!await installed(db))return {installed:false,enabled:false,paused:true,devices:[],alerts:[],unacknowledged:0,hasMore:false};
- const capacity=await capacityJoin(db);
+ const joins=await alertJoins(db);
  const [devices,alerts,count,policy]=await Promise.all([
   db.query(`SELECT d.id,(x.binding_version=d.binding_version AND x.user_id=d.user_id) IS TRUE AS enrolled,d.updated_at
     FROM ${n}.devices d JOIN sessions s ON s.id=d.session_id AND s.user_id=d.user_id
     LEFT JOIN ${n}.staff_devices x ON x.device_id=d.id
     WHERE d.user_id=$1 AND s.token_hash=$2 AND s.expires_at>now() ORDER BY d.updated_at DESC LIMIT 10`,[actor,hashSessionToken(token)]),
-  db.query(`SELECT e.id,e.label,e.created_at,e.opened_at AS acknowledged_at,
-    CASE WHEN o.id IS NOT NULL AND ${staffOrderNeedsAttention} AND e.label=(${staffOrderCategory}) THEN o.public_reference END AS reference,
-    CASE WHEN o.payment_provider='admin_external' THEN 'operator_recorded' WHEN o.id IS NOT NULL THEN 'verified' END AS payment_basis,
-    CASE WHEN e.order_id IS NOT NULL THEN NOT coalesce((${staffOrderNeedsAttention}) AND e.label=(${staffOrderCategory}),false)
-      WHEN e.label IN ('supplier_incident','supplier_capacity') THEN i.recovered_at IS NOT NULL ${capacity.resolved} ELSE false END AS resolved,
-    (SELECT array_agg(DISTINCT q.state) FROM ${n}.deliveries q WHERE q.event_id=e.id) AS delivery
-    FROM ${n}.events e LEFT JOIN public.orders o ON o.id=e.order_id
-    LEFT JOIN ${incidents} i ON e.label IN ('supplier_incident','supplier_capacity') AND i.id::text=split_part(e.event_key,':',3)
-    ${capacity.join}
-    WHERE e.user_id=$1 AND e.template_id=$2
-    ORDER BY resolved,(e.opened_at IS NOT NULL),(${staffAlertIsCritical}) DESC,e.created_at DESC,e.id DESC
-    LIMIT 26 OFFSET $3`,[actor,STAFF_OPERATIONAL_TEMPLATE,offset]),
-  unreadCount(db,actor),
+  staffAlertRows(db,actor,joins,offset),
+  unreadCount(db,actor,joins),
   db.query(`SELECT paused FROM ${n}.settings WHERE id`),
  ]);
  return {installed:true,enabled:Boolean(staffPushCutoff())&&pushConfiguration().enabled,paused:policy.rows[0]?.paused!==false,devices:devices.rows,alerts:alerts.rows.slice(0,25),hasMore:alerts.rows.length>25,unacknowledged:count};
@@ -191,8 +277,9 @@ export async function setStaffOperationalDevice(actor:string,token:string,id:str
      AND u.role='admin' AND u.status='active' AND NOT coalesce(u.must_change_password,false) FOR SHARE OF d,s,u`,
      [id,actor,hashSessionToken(token)])).rows[0];
    if(!device)throw new FinanceError('Register this device using the current Admin session first.',409);
-   if(enabled)await c.query(`INSERT INTO ${n}.staff_devices(device_id,user_id,binding_version) VALUES($1,$2,$3)
-     ON CONFLICT(device_id) DO UPDATE SET user_id=EXCLUDED.user_id,binding_version=EXCLUDED.binding_version,opted_in_at=now()`,[id,actor,device.binding_version]);
+   if(enabled)await c.query(`INSERT INTO ${n}.staff_devices AS existing(device_id,user_id,binding_version) VALUES($1,$2,$3)
+     ON CONFLICT(device_id) DO UPDATE SET user_id=EXCLUDED.user_id,binding_version=EXCLUDED.binding_version,opted_in_at=now()
+     WHERE (existing.user_id,existing.binding_version) IS DISTINCT FROM (EXCLUDED.user_id,EXCLUDED.binding_version)`,[id,actor,device.binding_version]);
    else await c.query(`DELETE FROM ${n}.staff_devices WHERE device_id=$1 AND user_id=$2`,[id,actor]);
    await AdminAuditStore.record({adminUserId:actor,action:'staff_operational_device_changed',entityType:'notification_device',entityId:id,metadata:{enabled}},c);
    return {success:true};

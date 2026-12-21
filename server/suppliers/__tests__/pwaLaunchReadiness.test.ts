@@ -174,6 +174,7 @@ test('installed app stays signed in by default; system bars are dark; manifest i
   assert.match(source('src/components/auth/AuthModal.tsx'), /useState\(isInstalledApp\)/);
   const manifest = JSON.parse(source('public/manifest.json'));
   assert.equal(manifest.id, '/'); assert.equal(manifest.start_url, '/'); assert.equal(manifest.scope, '/'); assert.equal(manifest.display, 'standalone');
+  assert.ok(manifest.shortcuts.some((shortcut:{url:string})=>shortcut.url==='/admin#orders/assistance'));
   assert.equal(manifest.background_color, '#070b0e', 'approved splash background unchanged');
   assert.equal(manifest.theme_color, '#0a0e11');
   assert.match(source('index.html'), /<meta name="theme-color" content="#0a0e11" \/>/);

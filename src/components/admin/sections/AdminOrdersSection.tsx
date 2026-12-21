@@ -29,12 +29,16 @@ import { Search, SlidersHorizontal, Copy, Check, Flag, ChevronLeft, ChevronRight
 import { whatsappLink } from '../../../../shared/marketplacePolicy';
 import { createAdminRequestScope } from '../../../utils/adminRequestScope';
 import { adminOrderSearchParams, type AdminOrderView } from '../../../utils/adminOrderView';
+import type { AssistanceAttention } from '../../../../shared/adminAlerts';
 
 interface AdminOrdersSectionProps {
   sessionToken: string;
   initialStatusFilter?: string;
   /** Opens one order directly (deep link from an alert or another section). */
   initialReference?: string;
+  initialAssistance?: string;
+  assistanceAttention?: AssistanceAttention | null;
+  onCloseAssistance?: () => void;
   /** Opens with the created-date filter set to today in Ghana time (from the Overview "Today" figures). */
   initialCreatedToday?: boolean;
   onChanged?: () => void;
@@ -48,7 +52,7 @@ const lensFromFilter = (filter: string): OrderLensId => (ORDER_LENSES.some(l => 
 
 const ghanaToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Accra' });
 
-export const AdminOrdersSection: React.FC<AdminOrdersSectionProps> = ({ sessionToken, initialStatusFilter = '', initialReference, initialCreatedToday = false, onChanged, initialView, onViewChange, recordClient = httpOrderRecordClient }) => {
+export const AdminOrdersSection: React.FC<AdminOrdersSectionProps> = ({ sessionToken, initialStatusFilter = '', initialReference, initialCreatedToday = false, onChanged, initialView, onViewChange, recordClient = httpOrderRecordClient,initialAssistance,assistanceAttention,onCloseAssistance }) => {
   const [listNotice, setListNotice] = useState<string | null>(null);
   // Query & filter state. A lens maps to the existing server filters; nothing new is queried.
   const [searchTerm, setSearchTerm] = useState(initialView?.search ?? initialReference ?? '');
@@ -298,7 +302,7 @@ export const AdminOrdersSection: React.FC<AdminOrdersSectionProps> = ({ sessionT
       <AdminPageHeader
         title="Orders & delivery"
         description="Find any order, see exactly where the customer stands, and act on what needs attention."
-        actions={<><AdminAssistedOrders key={sessionToken} token={sessionToken} onOpenOrder={reference=>void loadOrderDetails(reference)} onCreated={order=>{setSelected(order);afterAction();}}/><AdminArchivedOrders token={sessionToken} client={recordClient} onOpen={reference => void loadOrderDetails(reference)} /><Freshness at={loadedAt} /><RefreshButton onClick={() => void fetchOrders()} busy={isSearching} /></>}
+        actions={<><AdminAssistedOrders key={sessionToken} token={sessionToken} initialAssistance={initialAssistance} attention={assistanceAttention} onCloseAssistance={onCloseAssistance} onAssistanceChanged={onChanged} onOpenOrder={reference=>void loadOrderDetails(reference)} onCreated={order=>{setSelected(order);afterAction();}}/><AdminArchivedOrders token={sessionToken} client={recordClient} onOpen={reference => void loadOrderDetails(reference)} /><Freshness at={loadedAt} /><RefreshButton onClick={() => void fetchOrders()} busy={isSearching} /></>}
       />
 
       <AdminPaidDelayedOrders key={'paid:'+sessionToken} token={sessionToken} onChanged={afterAction} openOrder={reference=>void loadOrderDetails(reference)} />

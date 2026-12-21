@@ -8,5 +8,11 @@ export interface PaidOrderAlerts {
   checkedAt: string;
   total: number;
   staffUnread?: number | null;
+  assistance?: AssistanceAttention | null;
   orders: PaidOrderAlert[];
+}
+
+export interface AssistanceAttention {
+  requests: {reference: string; state: 'new' | 'follow_up'; createdAt: string}[];
+  hasMore: boolean;
 }

@@ -58,6 +58,26 @@ test('push worker shows opted-in announcements with their approved text, opens t
  shown.length=0;handlers.push({data:{json:()=>({version:1,notificationId:'not-a-uuid',kind:'announcement',title:'Hello',body:'World'})},waitUntil:(p:Promise<any>)=>pending=p});
  assert.equal(shown.length,0,'malformed packets show nothing');
 });
+test('staff push stays generic and opens the exact opaque alert in an existing or new app window',async()=>{
+ const handlers:Record<string,Function>={},shown:any[]=[],opened:string[]=[],navigated:string[]=[];
+ const id='33333333-3333-4333-8333-333333333333',origin='https://mysterybundlehub.com';
+ let focuses=0,hasWindow=false;
+ const client={url:origin+'/data',navigate:async(url:string)=>{navigated.push(url);return client;},focus:async()=>{focuses++;}};
+ const self={addEventListener:(type:string,fn:Function)=>handlers[type]=fn,location:{origin},
+  registration:{showNotification:async(...args:any[])=>shown.push(args)},
+  clients:{matchAll:async()=>hasWindow?[client]:[],openWindow:async(url:string)=>opened.push(url)}};
+ vm.runInNewContext(fs.readFileSync('public/push-sw.js','utf8'),{self,URL});let pending:Promise<any>=Promise.resolve();
+ const waitUntil=(promise:Promise<any>)=>{pending=promise;};
+ handlers.push({data:{json:()=>({version:1,notificationId:id,kind:'staff',body:'PRIVATE CUSTOMER',url:'https://evil.test'})},waitUntil});await pending;
+ assert.doesNotMatch(JSON.stringify(shown),/PRIVATE|evil/);
+ assert.equal(shown[0][1].data.notificationId,id);
+ const click=(data:object)=>handlers.notificationclick({notification:{data,close:()=>{}},waitUntil});
+ const expected=origin+'/admin#notifications/staff/'+id;
+ click(shown[0][1].data);await pending;assert.deepEqual(opened,[expected]);
+ hasWindow=true;
+ click(shown[0][1].data);await pending;assert.deepEqual(navigated,[expected]);assert.equal(focuses,1);
+ click({kind:'staff',notificationId:'../../customer'});await pending;assert.equal(navigated.length,1);
+});
 test('real Web Push library encrypts synthetic payload and signs VAPID without any provider call',()=>{
  const keys=webPush.generateVAPIDKeys();const details=webPush.generateRequestDetails(syntheticSubscription(),'synthetic plaintext',{vapidDetails:{subject:'mailto:synthetic@example.test',...keys},TTL:3600});
  assert.equal(details.method,'POST');assert.ok(details.body);assert.equal(details.body!.includes(Buffer.from('synthetic plaintext')),false);assert.equal(Object.entries(details.headers).find(([key])=>key.toLowerCase()==='content-encoding')?.[1],'aes128gcm');

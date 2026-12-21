@@ -6,7 +6,7 @@ import {FinanceError} from '../db/financeStore.js';
 import {NOTIFICATIONS as n,notificationTransaction,pruneExpiredGuests,guestNewsEnabled,announcementPage} from './notificationService.js';
 import {pushConfiguration,decryptSubscription,validateSubscription,renderTemplate,testOpenToken} from './notificationSafety.js';
 
-import {collectStaffOperationalAlerts,maySendStaffOperationalAlert,staffPushCutoff,STAFF_OPERATIONAL_TEMPLATE} from './staffOperationalAlerts.js';
+import {ASSISTANCE_STAFF_ALERT_BATCH_SIZE,collectAssistanceStaffAlerts,collectStaffOperationalAlerts,maySendStaffOperationalAlert,STAFF_OPERATIONAL_TEMPLATE} from './staffOperationalAlerts.js';
 
 import {processRecipientWatches,recipientPushStillAllowed,WATCH_TEMPLATE,watchFlags} from './recipientWatch.js';
 
@@ -135,18 +135,31 @@ export async function processNotificationBatch(sender:Sender=send,max=10){
 const workerHealth:{running:boolean;inFlight:boolean;lastCompletedAt:string|null;lastErrorAt:string|null;lastResult:'paused_or_disabled'|'processed'|null}={running:false,inFlight:false,lastCompletedAt:null,lastErrorAt:null,lastResult:null};
 /** Process-local observation only, not proof of provider acceptance or phone receipt. Admin route only. */
 export const notificationWorkerHealth=()=>({...workerHealth,scope:'process_since_start' as const});
-export function startNotificationWorker(){if(!pushConfiguration().enabled&&!staffPushCutoff()&&!watchFlags().checks)return ()=>{};let busy=false,nextStaffScan=0,nextRecipientScan=0,checkingRecipients=false;workerHealth.running=true;
+export function startNotificationWorker(){if(!getPool())return ()=>{};let busy=false,nextStaffScan=0,nextAssistanceCatchUp=0,nextRecipientScan=0,checkingRecipients=false;workerHealth.running=true;
  const tick=async()=>{
   if(watchFlags().checks&&!checkingRecipients&&Date.now()>=nextRecipientScan){
    nextRecipientScan=Date.now()+60_000;checkingRecipients=true;
    void processPaidDelayedOrders().catch(()=>console.warn('[Notifications] Paid eligibility checks deferred.'))
     .then(()=>processRecipientWatches()).catch(()=>console.warn('[Notifications] Recipient eligibility checks deferred.')).finally(()=>{checkingRecipients=false;});
   }
-if(busy)return;busy=true;workerHealth.inFlight=true;try{
-  const result=await processNotificationBatch();workerHealth.lastResult=result.disabled?'paused_or_disabled':'processed';workerHealth.lastCompletedAt=new Date().toISOString();
+ if(busy)return;busy=true;workerHealth.inFlight=true;try{
   if(Date.now()>=nextStaffScan){
    nextStaffScan=Date.now()+60_000;
-   await collectStaffOperationalAlerts().catch(()=>console.warn('[Notifications] Staff alert collection deferred.'));
-  }}catch{workerHealth.lastErrorAt=new Date().toISOString();console.warn('[Notifications] Durable queue processing deferred.');}finally{busy=false;workerHealth.inFlight=false;}};
+   const scans=[collectStaffOperationalAlerts(),collectAssistanceStaffAlerts()];
+   if(Date.now()>=nextAssistanceCatchUp){
+    // Recover open cases beyond the push lifetime without making every idle scan read a week of history.
+    scans.push(collectAssistanceStaffAlerts('catch-up').then(created=>{
+     nextAssistanceCatchUp=Date.now()+(created<ASSISTANCE_STAFF_ALERT_BATCH_SIZE?10*60_000:0);
+     return created;
+    }));
+   }
+   const sources=await Promise.allSettled(scans);
+   if(sources.some(source=>source.status==='rejected')){
+    workerHealth.lastErrorAt=new Date().toISOString();
+    console.warn('[Notifications] Staff alert collection deferred.');
+   }
+  }
+  const result=await processNotificationBatch();workerHealth.lastResult=result.disabled?'paused_or_disabled':'processed';workerHealth.lastCompletedAt=new Date().toISOString();
+ }catch{workerHealth.lastErrorAt=new Date().toISOString();console.warn('[Notifications] Durable queue processing deferred.');}finally{busy=false;workerHealth.inFlight=false;}};
  const timer=setInterval(tick,10000);timer.unref();void tick();return ()=>{clearInterval(timer);workerHealth.running=false;};
 }

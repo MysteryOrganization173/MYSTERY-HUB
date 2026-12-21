@@ -10,12 +10,13 @@ import { CommercialService } from './commercialService.js';
 import { guestCheckoutId } from './directCheckoutRecovery.js';
 import { isDirectDataCheckout } from './paymentScope.js';
 import { canonicalGhanaPhone,getGhanaPhoneLookupVariants } from '../utils/phone.js';
-import { assistanceReasons,type AssistanceRequest,type AssistanceReason,type AssistanceSaved } from '../../shared/checkoutAssistance.js';
+import { assistanceReasons,assistanceReferencePattern as refPattern,type AssistanceRequest,type AssistanceReason,type AssistanceSaved } from '../../shared/checkoutAssistance.js';
+import type { AssistanceAttention } from '../../shared/adminAlerts.js';
 import type { OrderRecord } from '../types/orders.js';
 
-const table='mysteryhub_operations.checkout_assistance';
+export const assistanceTable='mysteryhub_operations.checkout_assistance';
+const table=assistanceTable;
 const setting='checkout-assistance';
-const refPattern=/^MH-HELP-[A-Z0-9]{16}$/;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const projection=`reference,product_id AS "productId",network,bundle,recipient,customer_id AS "customerId",minor,revision,promotion,reason,
   CASE WHEN state IN ('new','follow_up') AND created_at<=now()-interval '7 days' THEN 'expired' ELSE state END AS state,
@@ -85,7 +86,7 @@ export async function requestAssistance(input:Record<string,unknown>,customerId:
 }
 
 const networks=['mtn','telecel','airteltigo'];
-const states=['new','follow_up','resolved','closed','expired'];
+const states=['open','new','follow_up','resolved','closed','expired'];
 export async function listAssistance(offset:number,query:Record<string,unknown>={}) {
   const option=(key:string,max:number)=>{
     const value=query[key];
@@ -100,6 +101,7 @@ export async function listAssistance(offset:number,query:Record<string,unknown>=
     return value;
   };
   const search=option('q',120),network=option('network',20),state=option('state',20),from=date('from'),to=date('to');
+  const exactReference=search&&refPattern.test(search.toUpperCase())?search.toUpperCase():null;
   if(network&&!networks.includes(network)||state&&!states.includes(state)||from&&to&&from>to)
     throw new FinanceError('Choose a valid assistance filter.');
   const db=await database();
@@ -112,18 +114,36 @@ export async function listAssistance(offset:number,query:Record<string,unknown>=
     FROM requests r LEFT JOIN public.users u ON u.id=r."customerId"
     LEFT JOIN public.orders original ON original.id=r."attemptId"
     LEFT JOIN public.orders result ON result.id=r."orderId"
-    WHERE ($1::text IS NULL OR strpos(lower(r.reference),lower($1))>0 OR r.recipient=$2
+    WHERE ($8::text IS NULL OR r.reference=$8)
+      AND ($1::text IS NULL OR strpos(lower(r.reference),lower($1))>0 OR r.recipient=$2
       OR strpos(lower(u.name),lower($1))>0 OR lower(u.email)=lower($1)
       OR lower(original.public_reference)=lower($1) OR lower(result.public_reference)=lower($1))
-      AND ($3::text IS NULL OR r.network=$3) AND ($4::text IS NULL OR r.state=$4)
+      AND ($3::text IS NULL OR r.network=$3)
+      AND ($4::text IS NULL OR r.state=$4 OR ($4='open' AND r.state IN ('new','follow_up')))
+      AND ($4::text IS DISTINCT FROM 'open' OR r."createdAt">now()-interval '7 days')
       AND ($5::date IS NULL OR r."createdAt">=$5::date AT TIME ZONE 'Africa/Accra')
       AND ($6::date IS NULL OR r."createdAt"<($6::date+1) AT TIME ZONE 'Africa/Accra')
     ORDER BY r."createdAt" DESC,r.id DESC LIMIT 25 OFFSET $7`,
-    [search,search&&canonicalGhanaPhone(search),network,state,from,to,offset]);
+    [exactReference?null:search,search&&canonicalGhanaPhone(search),network,state,from,to,offset,exactReference]);
   const {version,products}=await CommercialService.catalog();
   const currentPrices=new Map(products.map(p=>[p.id,p.amountPesewas]));
   return result.rows.map(({id,...row}:AssistanceRequest & {id?:string})=>({...row,
     currentPrice:row.revision===version&&currentPrices.get(row.productId)===row.minor}));
+}
+
+/** Compact snapshot for the existing visible-Admin refresh. The sixth row only signals overflow. */
+export async function assistanceAttention():Promise<AssistanceAttention|null> {
+  try {
+    const db=getPool();
+    if(!db)return null;
+    const {rows}=await db.query<AssistanceAttention['requests'][number]>(`SELECT reference,state,created_at AS "createdAt"
+      FROM ${table}
+      WHERE created_at>now()-interval '7 days' AND state IN ('new','follow_up')
+      ORDER BY created_at DESC,id DESC LIMIT 6`);
+    return {requests:rows.slice(0,5),hasMore:rows.length>5};
+  } catch {
+    return null;
+  }
 }
 
 export async function assistanceSummary() {

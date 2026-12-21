@@ -7,14 +7,18 @@ import {validateAndNormalizeGhanaPhone} from '../../../../server/utils/phone';
 import type {AssistedCheck,AssistedCollectionStatus,AssistedProduct,AssistedQuote,AssistedSource} from '../../../../shared/adminAssistedOrders';
 import {assistanceReasonText,type AssistanceRequest} from '../../../../shared/checkoutAssistance';
 import type {AdminOrderDetails} from '../../../../server/types/orders';
+import type {AssistanceAttention} from '../../../../shared/adminAlerts';
 const localPhone=(phone:string)=>validateAndNormalizeGhanaPhone(phone).formattedLocal??'';
 const assistanceFilters={q:'',network:'',state:'',from:'',to:''};
 type Summary={created:number;unresolved:number;converted:number;delivered:number;externalMinor:number;contributionMinor:number|null};
-export function AdminAssistedOrders({token,onCreated,onOpenOrder}:{token:string;onCreated:(o:AdminOrderDetails)=>void;onOpenOrder:(reference:string)=>void}){
+export function AdminAssistedOrders({token,onCreated,onOpenOrder,initialAssistance,attention,onCloseAssistance,onAssistanceChanged}:{
+ token:string;onCreated:(o:AdminOrderDetails)=>void;onOpenOrder:(reference:string)=>void;
+ initialAssistance?:string;attention?:AssistanceAttention|null;onCloseAssistance?:()=>void;onAssistanceChanged?:()=>void;
+}){
  const [open,setOpen]=useState(false),[products,setProducts]=useState<AssistedProduct[]>([]),[productId,setProductId]=useState(''),[source,setSource]=useState<AssistedSource>('complimentary');
  const [customerSearch,setCustomerSearch]=useState(''),[customers,setCustomers]=useState<AdminCustomerProfile[]>([]),[customer,setCustomer]=useState<AdminCustomerProfile|null>(null),[name,setName]=useState(''),[phone,setPhone]=useState(''),[recipient,setRecipient]=useState(''),[reason,setReason]=useState(''),[externalReference,setExternalReference]=useState('');
  const [quote,setQuote]=useState<AssistedQuote|null>(null),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const [assistance,setAssistance]=useState<AssistanceRequest|null>(null),[assistanceOpen,setAssistanceOpen]=useState(false);
+ const [assistance,setAssistance]=useState<AssistanceRequest|null>(null),[assistanceOpen,setAssistanceOpen]=useState(initialAssistance!==undefined);
  const [rows,setRows]=useState<AssistanceRequest[]>([]);
  const [settings,setSettings]=useState<{available:boolean;revision:string}|null>(null),[assistanceError,setAssistanceError]=useState('');
  const [assistancePage,setAssistancePage]=useState(1),[assistanceBusy,setAssistanceBusy]=useState(false);
@@ -22,17 +26,17 @@ export function AdminAssistedOrders({token,onCreated,onOpenOrder}:{token:string;
  const receivedMinor=/^\d{1,8}(?:\.\d{1,2})?$/.test(received.trim())?Math.round(Number(received)*100):null;
  const [checked,setChecked]=useState<(AssistedCheck & {key:string})|null>(null);
  const [summary,setSummary]=useState<Summary|null>(null);
- const [filters,setFilters]=useState(assistanceFilters),[applied,setApplied]=useState(assistanceFilters);
+ const initialFilters={...assistanceFilters,q:initialAssistance??'',state:initialAssistance?'':'open'};
+ const [filters,setFilters]=useState(initialFilters),[applied,setApplied]=useState(initialFilters);
  const [collection,setCollection]=useState<AssistedCollectionStatus|null>(null);
  const [collectionPhone,setCollectionPhone]=useState(''),[collectionName,setCollectionName]=useState('');
  const [collectionAuthorized,setCollectionAuthorized]=useState(false);
  const [copyStatus,setCopyStatus]=useState(''),[manualCopy,setManualCopy]=useState('');
  const assistanceRead=useRef(0);
  useEffect(()=>{
-   let current=true;
-   operationsRequest(token,'assistance/summary').then(r=>{if(current)setSummary(r.summary);}).catch(()=>{});
-   return ()=>{current=false;assistanceRead.current++;};
- },[token]);
+   if(initialAssistance!==undefined)void loadAssistance(1,initialFilters);
+   return ()=>{assistanceRead.current++;};
+ },[token,initialAssistance]);
  useEffect(()=>{
    if(!checked)return;
    const timeout=window.setTimeout(()=>{setChecked(null);setManualCopy('');},Math.max(0,Date.parse(checked.expiresAt)-Date.now()));
@@ -74,8 +78,15 @@ export function AdminAssistedOrders({token,onCreated,onOpenOrder}:{token:string;
  }
  async function changeAssistance(path:string,body:unknown){
    setAssistanceBusy(true);setAssistanceError('');
-   try{await operationsRequest(token,path,body);await loadAssistance(assistancePage);}
-   catch(e){setAssistanceError(e instanceof Error?e.message:'Could not update assistance.');setAssistanceBusy(false);}
+   try{await operationsRequest(token,path,body);}
+   catch(e){
+     await loadAssistance(assistancePage);
+     setAssistanceError(e instanceof Error?e.message:'Could not update assistance.');
+     onAssistanceChanged?.();
+     return;
+   }
+   await loadAssistance(assistancePage);
+   onAssistanceChanged?.();
  }
  const guard=useRef(false),request=useRef<string|null>(null);
  async function start(selected?:AssistanceRequest) {
@@ -119,8 +130,9 @@ export function AdminAssistedOrders({token,onCreated,onOpenOrder}:{token:string;
  const copyResult=<><p role="status" className="text-xs text-slate-300">{copyStatus}</p>
    {manualCopy&&<textarea aria-label="Text to copy" readOnly className={adminField} value={manualCopy}
      onFocus={event=>event.currentTarget.select()}/>}</>;
- return <><AdminButton onClick={()=>{setAssistanceOpen(true);void loadAssistance();}}>Checkout assistance{summary?.unresolved ? ' ('+summary.unresolved+' open)' : ''}</AdminButton>
- {assistanceOpen&&!open&&<AdminSheet title="Checkout assistance" subtitle="Requests for support, with no payment recorded." onClose={()=>setAssistanceOpen(false)}>
+ const openCount=attention?.requests.length;
+ return <><AdminButton onClick={()=>{setAssistanceOpen(true);void loadAssistance();}}>Checkout assistance{openCount?' ('+openCount+(attention?.hasMore?'+':'')+' open)':''}</AdminButton>
+ {assistanceOpen&&!open&&<AdminSheet title="Checkout assistance" subtitle="Requests for staff support." onClose={()=>{setAssistanceOpen(false);if(initialAssistance!==undefined)onCloseAssistance?.();}}>
   <div className="space-y-3">
    {assistanceError&&<AdminError message={assistanceError}/>}
    {settings&&<div className="flex flex-wrap items-center gap-2"><span>Checkout fallback {settings.available?'available':'disabled'}</span>
@@ -144,12 +156,13 @@ export function AdminAssistedOrders({token,onCreated,onOpenOrder}:{token:string;
       <option value="">All networks</option><option value="mtn">MTN</option><option value="telecel">Telecel</option><option value="airteltigo">AirtelTigo</option>
      </select></label>
      <label className={label}>Status<select className={adminField} value={filters.state} onChange={e=>setFilters({...filters,state:e.target.value})}>
-      <option value="">All statuses</option><option value="new">New</option><option value="follow_up">Follow-up</option><option value="resolved">Resolved</option><option value="closed">Closed</option><option value="expired">Expired</option>
+      <option value="">All statuses</option><option value="open">Open requests</option><option value="new">New</option><option value="follow_up">Follow-up</option><option value="resolved">Resolved</option><option value="closed">Closed</option><option value="expired">Expired</option>
      </select></label>
      <label className={label}>From<input type="date" className={adminField} value={filters.from} onChange={e=>setFilters({...filters,from:e.target.value})}/></label>
      <label className={label}>Through<input type="date" className={adminField} value={filters.to} onChange={e=>setFilters({...filters,to:e.target.value})}/></label>
     </div>
     <AdminButton type="submit" disabled={assistanceBusy}>Apply filters</AdminButton>
+    <AdminButton disabled={assistanceBusy} onClick={()=>void loadAssistance(assistancePage)}>Refresh requests</AdminButton>
    </form>
    {copyResult}
    {assistanceBusy&&<p role="status">Loading assistance…</p>}

@@ -1,5 +1,6 @@
 import { AdminShield } from './sections/AdminShield';
 import {decodeAdminHash} from '../../utils/adminNavigation';
+import {assistanceReferencePattern} from '../../../shared/checkoutAssistance';
 import {AdminCommercialSection} from './sections/AdminCommercialSection';
 import {AdminFinanceSection} from './sections/AdminFinanceSection';
 import { AdminWebsiteBuilderSection } from './sections/AdminWebsiteBuilderSection';
@@ -186,9 +187,12 @@ function AdminWorkspace({ token, adminId, adminLabel, activeTab, param, navigate
   }, [alertsOpen]);
   const paidCount = leads.denied ? undefined : leads.orders?.total;
   const staffUnread=leads.denied?undefined:leads.orders?.staffUnread;
+  const assistance=leads.denied?null:leads.orders?.assistance;
+  const assistanceReference=param.startsWith('assistance/')?param.slice('assistance/'.length):'';
+  const assistanceView=param==='assistance'?'':assistanceReferencePattern.test(assistanceReference)?assistanceReference:undefined;
   const hasEnquiryAlerts = !leads.error && leads.data &&
     [leads.data.ultra, leads.data.marketplace].some(source => source.new > 0 || source.overdue > 0);
-  const hasAlerts = !leads.denied && Boolean(paidCount || staffUnread || hasEnquiryAlerts || (signals.supplierAlert && !signals.supplierUnavailable));
+  const hasAlerts = !leads.denied && Boolean(assistance?.requests.length || paidCount || staffUnread || hasEnquiryAlerts || (signals.supplierAlert && !signals.supplierUnavailable));
   const badges: Partial<Record<AdminTab, { count: number | null; tone: 'warning' | 'danger' | 'info'; label: string }>> = {
     notifications: staffUnread ? {count:staffUnread,tone:'warning',label:`${staffUnread} unacknowledged staff alerts${leads.orderError?' at the last successful check':''}`} : undefined,
     orders: paidCount ? { count: paidCount, tone: 'warning', label: `${paidCount} paid orders need attention${leads.orderError ? ' at the last successful check' : ''}` } : undefined,
@@ -307,7 +311,7 @@ function AdminWorkspace({ token, adminId, adminLabel, activeTab, param, navigate
               leadSummary={<AdminLeadSummary state={leads} navigate={navigate} />}
             />
           )}
-          {alertsOpen && <AdminSheet title="Operations alerts" subtitle="Paid orders, supplier incidents and staff alerts." onClose={() => setAlertsOpen(false)}>
+          {alertsOpen && <AdminSheet title="Operations alerts" subtitle="Checkout assistance, paid orders and supplier incidents." onClose={() => setAlertsOpen(false)}>
             <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-300">
               <p>{staffUnread===null?'Staff alert count unavailable.':typeof staffUnread==='number'?`${staffUnread} unacknowledged staff alerts`:'Manage staff device notifications.'}</p>
               <button type="button" className="min-h-11 text-emerald-300 underline" onClick={()=>{setAlertsOpen(false);navigate('notifications','staff');}}>Open Staff Alerts</button>
@@ -320,7 +324,8 @@ function AdminWorkspace({ token, adminId, adminLabel, activeTab, param, navigate
           {activeTab === 'orders' && (
             <>
             <AdminShield key={token} token={token} />
-            <AdminOrdersSection key={param} sessionToken={token} initialStatusFilter={param.startsWith('ref/')?'':param.replace(/\/today$/,'')} initialReference={param.startsWith('ref/')?param.slice(4):undefined} initialCreatedToday={!param.startsWith('ref/')&&param.endsWith('/today')} initialView={orderViews.current.get(param)} onViewChange={rememberOrders} onChanged={refreshOrderSignals} />
+            <AdminOrdersSection key={param} sessionToken={token} initialStatusFilter={param.startsWith('ref/')?'':param.replace(/\/today$/,'')} initialReference={param.startsWith('ref/')?param.slice(4):undefined} initialCreatedToday={!param.startsWith('ref/')&&param.endsWith('/today')} initialView={orderViews.current.get(param)} onViewChange={rememberOrders} onChanged={refreshOrderSignals}
+              initialAssistance={assistanceView} assistanceAttention={assistance} onCloseAssistance={()=>navigate('orders')} />
             </>
           )}
           {activeTab === 'marketplace' && (
