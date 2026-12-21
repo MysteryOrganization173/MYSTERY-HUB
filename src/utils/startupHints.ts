@@ -82,7 +82,7 @@ export function startupHintsScript({ app, seasons, serifHref, apiBase, provision
     + `window.${EARLY_OPERATING_KEY}=fetch(${inline(base + '/api/operating-mode')},{cache:'no-store',signal:AbortSignal.timeout(5000)})`
     + `.then(function(r){return r.ok?r.json():null})['catch'](function(){return null});`
     + `window.${EARLY_SEASON_KEY}=window.${EARLY_OPERATING_KEY}.then(function(o){`
-    + `if(!o||o.provisionalRecovery===true||o.databaseAvailable!==true||!o.revision||o.revision==='unavailable'||(o.mode!=='FULL_PLATFORM'&&o.mode!=='DATA_ONLY')||typeof o.newPaystackPayments!=='boolean')return null;`
+    + `if(!o||o.provisionalRecovery===true||o.provisionalAccounts===true||o.databaseAvailable!==true||!o.revision||o.revision==='unavailable'||(o.mode!=='FULL_PLATFORM'&&o.mode!=='DATA_ONLY')||typeof o.newPaystackPayments!=='boolean')return null;`
     + `if(o.mode==='DATA_ONLY'&&(${inline(websitePresentationOverride(presentationOverride) ?? null)}||o.presentation)!=='DATA_ONLY_WEBSITE')return null;`
     + `var S=${inline(seasons)},k='mystery_hub_session_token',signedIn=false;`
     + `try{signedIn=!!localStorage.getItem(k)}catch(e){}if(!signedIn)try{signedIn=!!sessionStorage.getItem(k)}catch(e){}`

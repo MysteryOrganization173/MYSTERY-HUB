@@ -1,24 +1,42 @@
+import { provisionalAccountsDatabase, provisionalAccountsRole } from './provisionalAccounts.js';
 import type { Express } from 'express';
 import { getPool } from '../db/connection.js';
 import { postgresTlsConfig } from '../db/postgresTls.js';
 import { defaultWebsitePresentation, websitePresentationOverride } from '../../shared/websitePresentation.js';
 import { provisionalStatus } from '../../shared/operatingMode.js';
 
-type Config = { maintenance: boolean; expectedName: string | undefined; provisionalRecovery?: true; offlineStorefront?: true };
+type Config = { maintenance: boolean; expectedName: string | undefined; provisionalRecovery?: true; offlineStorefront?: true; provisionalAccounts?: true };
 
 export function databaseMode(env: NodeJS.ProcessEnv): Config {
   const mode = env.DATABASE_MAINTENANCE;
   const recovery = env.DATABASE_PROVISIONAL_RECOVERY;
   const offline = env.DATABASE_OFFLINE_STOREFRONT;
+  const accounts = env.DATABASE_PROVISIONAL_ACCOUNTS;
   const expectedName = env.DATABASE_EXPECTED_NAME;
   if (mode !== undefined && mode !== 'true' && mode !== 'false') throw new Error('Invalid database maintenance configuration.');
   if (recovery !== undefined && recovery !== 'true' && recovery !== 'false') throw new Error('Invalid provisional recovery configuration.');
   if (offline !== undefined && offline !== 'true' && offline !== 'false') throw new Error('Invalid offline storefront configuration.');
+  if (accounts !== undefined && accounts !== 'true' && accounts !== 'false') throw new Error('Invalid provisional accounts configuration.');
+  if (accounts === 'true') {
+    if (mode !== 'false' || offline === 'true' || recovery === 'true' ||
+        expectedName !== provisionalAccountsDatabase || env.PLATFORM_OPERATING_MODE !== 'DATA_ONLY' ||
+        env.VITE_WEBSITE_PRESENTATION !== 'DATA_ONLY_WEBSITE' || env.PAYSTACK_NEW_CHECKOUT_ENABLED !== 'false') {
+      throw new Error('Provisional accounts require the isolated database, data-only operation and disabled new payments.');
+    }
+    const tls = postgresTlsConfig(env);
+    if (tls.policy !== 'verified' || tls.options.database !== provisionalAccountsDatabase ||
+        tls.options.host !== 'aws-1-eu-west-1.pooler.supabase.com' || tls.options.port !== 5432 ||
+        tls.options.user !== provisionalAccountsRole + '.fcvydpuuwbciuulrvizk' || !env.DATABASE_SSL_CA_FILE) {
+      throw new Error('Provisional accounts require the pinned Supabase Session Pooler and runtime credential.');
+    }
+    return { maintenance:false, expectedName, provisionalAccounts:true };
+  }
   // This path cannot open a pool, so it can serve public content while the connection is being corrected.
   if (offline === 'true') {
     if (mode !== 'true' || recovery === 'true') throw new Error('Offline storefront requires maintenance and no connected recovery.');
     return { maintenance: true, expectedName: undefined, offlineStorefront: true };
   }
+  if (expectedName === provisionalAccountsDatabase) throw new Error('The provisional database requires provisional accounts mode.');
   if (recovery==='true' && mode!=='true') throw new Error('Provisional recovery requires database maintenance.');
   if ((mode==='true' || expectedName!==undefined) && !/^[a-z0-9_]{1,63}$/.test(expectedName||'')) {
     throw new Error('A verified database name is required for the database switch.');
@@ -26,6 +44,9 @@ export function databaseMode(env: NodeJS.ProcessEnv): Config {
   if (env.NODE_ENV==='production') {
     let uri: URL | undefined;
     try { uri = new URL(env.DATABASE_URL||''); } catch { /* Existing startup handles invalid URLs outside the switch. */ }
+    if (uri && decodeURIComponent(uri.pathname) === '/' + provisionalAccountsDatabase) {
+      throw new Error('The provisional database requires provisional accounts mode.');
+    }
     const standby = uri?.hostname.toLowerCase().endsWith('.neon.tech') || /^\/mysteryhub_(staging$|standby_|return_)/.test(uri?.pathname||'');
     if (standby && !expectedName) throw new Error('A verified database name is required for the database switch.');
     if (expectedName && (!uri || !['postgres:','postgresql:'].includes(uri.protocol) || uri.pathname!=='/'+expectedName ||

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import './member-home.css';
 import { AlertTriangle, ArrowRight, Check, MessageCircle, MessageSquareText, PackageSearch, RotateCcw, Sparkles, Wifi } from 'lucide-react';
-import { useDatabaseAvailable } from '../../context/OperatingMode';
+import { useDatabaseAvailable, useOperatingMode } from '../../context/OperatingMode';
 import { useApp } from '../../context/AppContext';
 import { getAccountOrdersOnServer } from '../../services/apiClient';
 import type { AuthenticatedCustomerOrderDetails } from '../../../server/types/orders';
@@ -37,6 +37,12 @@ import { modified } from '../common/DataOnlyNavigation';
  *   homepage flash before their own.
  */
 export function DataOnlyHome() {
+  const {provisionalAccounts} = useOperatingMode();
+  if (provisionalAccounts) return <DataOnlyGuestHome />;
+  return <DataOnlyAccountHome />;
+}
+
+function DataOnlyAccountHome() {
   const { user, sessionToken, isAuthChecking } = useApp();
   const season = useSeason();
   if (isAuthChecking) {
@@ -51,12 +57,13 @@ export function DataOnlyHome() {
 /** The ordinary signed-out Data-only homepage, and the fallback for its seasonal version. */
 export function DataOnlyGuestHome() {
   const databaseAvailable = useDatabaseAvailable();
+  const { provisionalAccounts } = useOperatingMode();
   const purchasesOpen = usePurchasesOpen();
   const { setActivePage } = useApp();
   return (
     <div className="home-page space-y-0">
       <Hero dataOnly />
-      {databaseAvailable && <HomeFeaturedData />}
+      {databaseAvailable && !provisionalAccounts && <HomeFeaturedData />}
       <div className="home-container home-help">
         <WhyMysteryHub />
         <section className="home-faq-preview" aria-labelledby="home-faq-heading">

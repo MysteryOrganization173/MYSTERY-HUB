@@ -39,7 +39,8 @@ export function createPublicHtmlRouter(distDirectory: string, readers: PublicMet
         res.set('X-Robots-Tag', 'noindex, nofollow');
         if (!allowed) res.set('Retry-After', '60');
         res.status(allowed ? 200 : 503).type('html').send(
-          html.replace('<head>', '<head><meta name="mysteryhub-provisional-recovery" content="true">'),
+          res.locals.operatingStatus?.provisionalRecovery
+            ? html.replace('<head>', '<head><meta name="mysteryhub-provisional-recovery" content="true">') : html,
         );
         return;
       }

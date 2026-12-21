@@ -68,7 +68,7 @@ function useOnceTrue(condition: boolean) {
 
 const AppContent: React.FC = () => {
   const { activePage: requestedPage, selectedTemplatePreview, isMysteryAiOpen, isCheckoutOpen, isStatusModalOpen, isAuthModalOpen, dataProductMode } = useApp();
-  const {newPaystackPayments} = useOperatingMode();
+  const {newPaystackPayments,provisionalAccounts} = useOperatingMode();
   const databaseAvailable = useDatabaseAvailable();
   const presentation = useWebsitePresentation();
   const dataOnly = presentation === 'DATA_ONLY_WEBSITE';
@@ -107,7 +107,7 @@ const AppContent: React.FC = () => {
   }
 
   // Isolated Admin Experience
-  if (activePage === 'admin' && databaseAvailable) {
+  if (activePage === 'admin' && databaseAvailable && !provisionalAccounts) {
     return (
       <>
         <SEOHead />
@@ -155,7 +155,7 @@ const AppContent: React.FC = () => {
       {/* 3.6.3: announcements from the Service Control Center, under the header on the pages each one names. */}
       {richFeatures && <AnnouncementBar page={navigationPage} />}
       {!newPaystackPayments && (activePage==='data' || activePage==='home') &&
-        <p role="status" className="border-b border-amber-500/20 bg-amber-400/10 px-4 py-3 text-center text-sm text-amber-100">{databaseAvailable ? paymentPausedMessage : 'New payments are temporarily unavailable. Contact support for help with an existing order.'}</p>}
+        <p role="status" className="border-b border-amber-500/20 bg-amber-400/10 px-4 py-3 text-center text-sm text-amber-100">{databaseAvailable && !provisionalAccounts ? paymentPausedMessage : 'New payments are temporarily unavailable. Contact support for help with an existing order.'}</p>}
 
       {/* Main Content Area */}
       <main id="main-content" tabIndex={-1} className="flex-1 min-w-0">
@@ -164,18 +164,18 @@ const AppContent: React.FC = () => {
           <p>Visit <a className="underline" href="/help">Help &amp; FAQs</a> for support.</p>
         </section> : <>
           {activePage === 'home' && <HomePage dataOnly={dataOnly} />}
-          {activePage === 'data' && (!databaseAvailable || dataProductMode === 'airtime' && !richFeatures
+          {activePage === 'data' && (!databaseAvailable || provisionalAccounts || dataProductMode === 'airtime' && !richFeatures
             ? <PublicServiceInformation service={dataProductMode === 'airtime' ? 'airtime' : 'data'} /> : <DataPage />)}
           {activePage === 'website' && (richFeatures ? <WebsiteBuilderPage /> : <PublicServiceInformation service="website" />)}
           {activePage === 'marketplace' && (richFeatures ? <MarketplacePage /> : <PublicServiceInformation service="marketplace" />)}
           {activePage === 'creative' && (richFeatures ? <CreativeStudioPage /> : <PublicServiceInformation service="creative" />)}
-          {activePage === 'checkers' && (databaseAvailable && (richFeatures || checkerReceipt)
+          {activePage === 'checkers' && (databaseAvailable && !provisionalAccounts && (richFeatures || checkerReceipt)
             ? <ResultsCheckersPage /> : <PublicServiceInformation service="checkers" />)}
           {activePage === 'services' && <MoreServicesPage />}
           {activePage === 'afa' && (richFeatures ? <AfaRegistrationPage /> : <PublicServiceInformation service="afa" />)}
           {activePage === 'about' && <AboutPage />}
           {activePage === 'help' && <HelpPage />}
-          {activePage === 'orders' && (databaseAvailable ? <OrdersPage /> : <PublicServiceInformation service="orders" />)}
+          {activePage === 'orders' && (databaseAvailable && !provisionalAccounts ? <OrdersPage /> : <PublicServiceInformation service="orders" />)}
           {activePage === 'earn' && (richFeatures ? <MysteryEarnPage /> : <PublicServiceInformation service="earn" />)}
           {activePage === 'admin' && <PublicServiceInformation service="admin" />}
           {activePage === 'wallet' && <WalletPage />}
@@ -190,7 +190,7 @@ const AppContent: React.FC = () => {
       {dataOnly ? <DataOnlyMobileNav page={navigationPage} /> : <MobileNav />}
 
       {/* Global Interactive Overlays */}
-      {databaseAvailable && <><CheckoutModal /><OrderStatusModal /></>}
+      {databaseAvailable && !provisionalAccounts && <><CheckoutModal /><OrderStatusModal /></>}
       {richFeatures && <AnnouncementModal page={navigationPage} blocked={isCheckoutOpen || isStatusModalOpen || isAuthModalOpen} />}
       {richFeatures && templatePreviewNeeded && <TemplatePreviewModal />}
       {richFeatures && <WaitlistModal />}
@@ -208,6 +208,7 @@ const AppContent: React.FC = () => {
 
 export default function App() {
   const fullOperations = useFullOperations();
+  const {provisionalAccounts} = useOperatingMode();
   const presentation = useWebsitePresentation();
   const databaseAvailable = useDatabaseAvailable();
   // Check if running inside an isolated preview iframe
@@ -229,7 +230,7 @@ export default function App() {
 
   return (
     <AppProvider>
-      {databaseAvailable && (fullOperations || presentation === 'DATA_ONLY_WEBSITE') ? <SeasonProvider><AppContent /></SeasonProvider> : <AppContent />}
+      {databaseAvailable && !provisionalAccounts && (fullOperations || presentation === 'DATA_ONLY_WEBSITE') ? <SeasonProvider><AppContent /></SeasonProvider> : <AppContent />}
     </AppProvider>
   );
 }

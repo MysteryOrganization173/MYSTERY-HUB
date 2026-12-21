@@ -70,7 +70,7 @@ test('a signed-out visitor keeps the chosen design through sign-up, exactly once
 });
 
 test('the editor shell has no marketing chrome and stays a separate download', () => {
-  const shell = app.slice(app.indexOf("if (activePage === 'editor')"), app.indexOf("if (activePage === 'admin' && databaseAvailable)"));
+  const shell = app.slice(app.indexOf("if (activePage === 'editor')"), app.indexOf("if (activePage === 'admin' && databaseAvailable && !provisionalAccounts)"));
   assert.ok(shell.includes('<WebsiteEditorPage />'));
   for (const chrome of ['<Navbar', '<Footer', '<MobileNav', '<MysteryAiAssistant', '<AppLaunchLayer']) assert.ok(!shell.includes(chrome), chrome);
   for (const kept of ['<AuthModal', '<ToastContainer', '<AccountControls']) assert.ok(shell.includes(kept), kept);

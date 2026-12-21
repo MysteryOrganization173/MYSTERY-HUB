@@ -217,7 +217,8 @@ function Rewards() {
 }
 
 export function MyAccountHub({ notifications }: { notifications: React.ReactNode }) {
-  const dataOnly = useOperatingMode().mode === 'DATA_ONLY';
+  const {mode,provisionalAccounts} = useOperatingMode();
+  const dataOnly = mode === 'DATA_ONLY';
   const { user, closeAccount, accountSection } = useApp();
   // The phone's Back closes the sheet and only the sheet (its own history entry; see overlayHistory).
   useOverlayHistory('mhAccount', closeAccount);
@@ -235,7 +236,7 @@ export function MyAccountHub({ notifications }: { notifications: React.ReactNode
       </div>
       <Section id="details" title="Personal details" Icon={UserRound}><PersonalDetails /></Section>
       <Section id="security" title="Security" Icon={ShieldCheck}><Security /></Section>
-      <Section id="notifications" title="Notifications" Icon={Bell}><Notifications startOpen={accountSection === 'notifications'}>{notifications}</Notifications></Section>
+      {!provisionalAccounts && <Section id="notifications" title="Notifications" Icon={Bell}><Notifications startOpen={accountSection === 'notifications'}>{notifications}</Notifications></Section>}
       {!dataOnly && <Section id="rewards" title="Rewards" Icon={Gift}><Rewards /></Section>}
     </div>
   </SecurityDialog>;

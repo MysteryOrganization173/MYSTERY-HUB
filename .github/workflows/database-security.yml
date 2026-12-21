@@ -35,6 +35,8 @@ jobs:
           PGPASSWORD: local-test-only
         run: |
           psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE app_owner LOGIN PASSWORD 'local-owner-only' NOSUPERUSER NOBYPASSRLS; CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; GRANT anon,authenticated TO app_owner;"
+          psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE mh_provisional_runtime LOGIN PASSWORD 'local-provisional-fixture' NOSUPERUSER NOBYPASSRLS;"
+          createdb -h 127.0.0.1 -U postgres -O app_owner mysteryhub_provisional_accounts_test
           createdb -h 127.0.0.1 -U postgres -O app_owner mystery_routing_test
           createdb -h 127.0.0.1 -U postgres -O app_owner mystery_supplier_funding_test
           createdb -h 127.0.0.1 -U postgres -O app_owner mystery_paid_delayed_test
@@ -118,6 +120,12 @@ jobs:
         env:
           MYSTERY_CAMPAIGN_POSTGRES_URL: postgresql://app_owner:local-owner-only@127.0.0.1:5432/mystery_campaign_test
         run: node --import tsx --test server/suppliers/__tests__/decemberCampaignPostgres.test.ts
+
+      - name: Verify isolated provisional accounts and PostgreSQL permissions
+        env:
+          MYSTERY_PROVISIONAL_ACCOUNTS_OWNER_TEST_URL: postgresql://app_owner:local-owner-only@127.0.0.1:5432/mysteryhub_provisional_accounts_test
+          MYSTERY_PROVISIONAL_ACCOUNTS_RUNTIME_TEST_URL: postgresql://mh_provisional_runtime:local-provisional-fixture@127.0.0.1:5432/mysteryhub_provisional_accounts_test
+        run: node --import tsx --test --test-force-exit server/suppliers/__tests__/provisionalAccounts.test.ts
 
       - name: Verify storefront presentation and authorization separation
         run: node --import tsx scripts/runTests.ts server/suppliers/__tests__/storefrontPresentation.test.ts
