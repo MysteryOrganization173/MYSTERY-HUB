@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import express from 'express';
 import pg from 'pg';
-import { migrationEndpoints, databaseConfig, canonicalDefinition, verifySessionSource, NEON_HOST, SUPABASE_HOST } from '../../../scripts/db-standby-preflight.mjs';
+import { migrationEndpoints, databaseConfig, canonicalDefinition, verifySessionSource, verifySessionDestination, NEON_HOST, SUPABASE_HOST } from '../../../scripts/db-standby-preflight.mjs';
+import { emptyGuard } from '../../../scripts/db-standby-clone.mjs';
 import { databaseMode, mountDatabaseMode, requireRestoredDatabase } from '../../services/databaseReadiness.js';
 import { getPool, initDatabase } from '../../db/connection.js';
 import { AuthStore } from '../../db/authStore.js';
@@ -74,6 +75,35 @@ test('the pooler backend must independently match the production database, role,
   assert.equal(checks[1],1);
   await verifySessionSource({query:async()=>({rows:[{verified:true}]})},{sessionPooler:true});
   await verifySessionSource({query:async()=>assert.fail('unexpected query')},{sessionPooler:false});
+});
+
+test('reverse migration only permits an explicitly pinned isolated Supabase session destination', async () => {
+  const host='fixture.pooler.supabase.com';
+  const address='postgresql://postgres.'+SUPABASE_HOST.split('.')[1]+':fixture@'+host+':5432/mysteryhub_return_december?sslmode=verify-full';
+  const env={MYSTERY_SOURCE_DATABASE_URL:neonAddress,MYSTERY_STANDBY_DATABASE_URL:address,
+    MYSTERY_SUPABASE_SESSION_HOST:host,MYSTERY_STANDBY_CA_FILE:'/fixture-ca.pem'};
+  const {target}=migrationEndpoints(env,true);
+  assert.equal(target.sessionPooler,true);
+  assert.equal(target.database,'mysteryhub_return_december');
+  for(const value of [
+    {...env,MYSTERY_STANDBY_CA_FILE:undefined},
+    {...env,MYSTERY_SUPABASE_SESSION_HOST:'other.pooler.supabase.com'},
+    {...env,MYSTERY_STANDBY_DATABASE_URL:address.replace('5432','6543')},
+    {...env,MYSTERY_STANDBY_DATABASE_URL:address.replace('mysteryhub_return_december','postgres')},
+    {...env,MYSTERY_STANDBY_DATABASE_URL:address.replace('postgres.','other.')},
+    {...env,MYSTERY_SOURCE_DATABASE_URL:sourceAddress},
+  ]) assert.throws(()=>migrationEndpoints(value,true),error=>error instanceof Error&&!error.message.includes('fixture@'));
+  await assert.rejects(()=>verifySessionDestination({query:async()=>({rows:[{verified:false}]})},target),/verified isolated/);
+  await verifySessionDestination({query:async(statement:string,values:string[])=>{
+    assert.match(statement,/current_database\(\)=\$1 AND session_user='postgres'/);
+    assert.match(statement,/pg_catalog\.pg_control_system\(\)/);
+    assert.equal(values[0],target.database);
+    assert.match(values[1],/^[a-f0-9]{64}$/);
+    return {rows:[{verified:true}]};
+  }},target);
+  assert.match(emptyGuard(target.database,true),/Wrong Supabase return cluster or role/);
+  assert.match(emptyGuard(target.database,true),/pg_advisory_xact_lock/);
+  assert.doesNotMatch(emptyGuard('fixture_test'),/Wrong Supabase return cluster or role/);
 });
 
 test('object comparison permits PostgreSQL to move lossless varchar array casts without masking predicate changes', () => {

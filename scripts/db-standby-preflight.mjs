@@ -7,7 +7,7 @@ const SUPABASE_PROJECT = 'fcvydpuuwbciuulrvizk';
 export const SUPABASE_HOST = 'db.'+SUPABASE_PROJECT+'.supabase.co';
 const SUPABASE_POOLER_USER = 'postgres.'+SUPABASE_PROJECT;
 // Obtained over the project-scoped Supabase connector, independent of the supplied URL.
-const SUPABASE_CLUSTER_DIGEST = '092565c4989c4a590efd89e3647e8523adec970118aa956b45aedebe26925905';
+export const SUPABASE_CLUSTER_DIGEST = '092565c4989c4a590efd89e3647e8523adec970118aa956b45aedebe26925905';
 export const NEON_HOST = 'ep-nameless-fire-bjc901fm.c-3.eu-west-2.aws.neon.tech';
 export const NEON_STANDBY_DATABASE = 'mysteryhub_standby_icu';
 const sharedPooler = /^[a-z0-9-]+\.pooler\.supabase\.com$/;
@@ -32,7 +32,7 @@ const fail = message => { throw new StandbyError(message); };
 export const ident = name => '"' + name.replaceAll('"', '""') + '"';
 const qualified = (schema, name) => ident(schema) + '.' + ident(name);
 
-export function databaseConfig(raw, caFile, env, sessionSource = false) {
+export function databaseConfig(raw, caFile, env, sessionSource = false, sessionDestination = false) {
   let url;
   try { url = new URL(raw); } catch { fail('Provide both PostgreSQL URLs using the dedicated migration variables.'); }
   if (!['postgres:', 'postgresql:'].includes(url.protocol) || url.hash ||
@@ -48,9 +48,12 @@ export function databaseConfig(raw, caFile, env, sessionSource = false) {
   if ((env.NODE_TEST_CONTEXT || env.NODE_ENV === 'test') && !local) fail('Test processes may only use isolated loopback test databases.');
   if (!local && url.port && url.port !== '5432') fail('Use port 5432. Transaction pooling and alternate ports are prohibited.');
   if (sessionPooler) {
-    if (!sessionSource || url.port !== '5432' || database !== 'postgres') {
-      fail('The Session Pooler is only supported for the Supabase source database postgres on port 5432.');
+    const historicalSource = sessionSource && database === 'postgres';
+    const isolatedDestination = sessionDestination && /^mysteryhub_return_[a-z0-9_]+$/.test(database);
+    if (url.port !== '5432' || !(historicalSource || isolatedDestination)) {
+      fail('The Session Pooler requires port 5432 and the historical source postgres or a distinctly named isolated return destination.');
     }
+    if (isolatedDestination && !caFile) fail('The isolated Supabase return destination requires the provider-issued CA file.');
     if (env.MYSTERY_SUPABASE_SESSION_HOST !== host) {
       fail('Set MYSTERY_SUPABASE_SESSION_HOST to the exact hostname from the production project’s Supabase Connect → Session pooler configuration.');
     }
@@ -69,14 +72,14 @@ export function databaseConfig(raw, caFile, env, sessionSource = false) {
 
 export function migrationEndpoints(env = process.env, clone = false) {
   const source = databaseConfig(env.MYSTERY_SOURCE_DATABASE_URL, env.MYSTERY_SOURCE_CA_FILE, env, true);
-  const target = databaseConfig(env.MYSTERY_STANDBY_DATABASE_URL, env.MYSTERY_STANDBY_CA_FILE, env);
+  const target = databaseConfig(env.MYSTERY_STANDBY_DATABASE_URL, env.MYSTERY_STANDBY_CA_FILE, env, false, true);
   if (source.host === target.host && source.port === target.port && source.database === target.database) fail('Source and destination identify the same database.');
   if (source.local && target.local) return { source, target };
   const neonName = /^mysteryhub_(staging|standby_[a-z0-9_]+)$/;
   const supabaseReturn = /^mysteryhub_return_[a-z0-9_]+$/;
   const outbound = (source.sessionPooler || source.host === SUPABASE_HOST && (source.database === 'postgres' || supabaseReturn.test(source.database))) &&
     target.host === NEON_HOST && target.database === NEON_STANDBY_DATABASE;
-  const inbound = source.host === NEON_HOST && neonName.test(source.database) && target.host === SUPABASE_HOST && supabaseReturn.test(target.database);
+  const inbound = source.host === NEON_HOST && neonName.test(source.database) && (target.host === SUPABASE_HOST || target.sessionPooler) && supabaseReturn.test(target.database);
   if (!outbound && !inbound) fail('Use the pinned Neon standby database or a distinctly named isolated return database. Restoring over production postgres is prohibited.');
   if (clone && target.host === SUPABASE_HOST && target.database === 'postgres') fail('Production database restore is prohibited.');
   return { source, target };
@@ -104,6 +107,16 @@ export async function verifySessionSource(client, source) {
       AND encode(sha256(convert_to(system_identifier::text,'UTF8')),'hex')=$1 AS verified
     FROM pg_catalog.pg_control_system()`,[SUPABASE_CLUSTER_DIGEST]);
   if (row?.verified!==true) fail('The Session Pooler did not connect to the verified Supabase production cluster.');
+}
+
+export async function verifySessionDestination(client, target) {
+  if (!target.sessionPooler) return;
+  if (!/^mysteryhub_return_[a-z0-9_]+$/.test(target.database)) fail('Invalid isolated Supabase return destination.');
+  const {rows:[row]}=await client.query(`
+    SELECT current_database()=$1 AND session_user='postgres'
+      AND encode(sha256(convert_to(system_identifier::text,'UTF8')),'hex')=$2 AS verified
+    FROM pg_catalog.pg_control_system()`,[target.database,SUPABASE_CLUSTER_DIGEST]);
+  if (row?.verified!==true) fail('The Session Pooler did not connect to the verified isolated Supabase return database.');
 }
 
 export const appSchema = alias => `(${alias}.nspname='public' OR left(${alias}.nspname,11)='mysteryhub_')`;
@@ -365,6 +378,7 @@ async function main() {
     try {
       await Promise.all([beginSnapshot(sourceClient),beginSnapshot(targetClient)]);
       await verifySessionSource(sourceClient,source);
+      await verifySessionDestination(targetClient,target);
       const result = compareSnapshots(...await Promise.all([inspectSnapshot(sourceClient),inspectSnapshot(targetClient,true)]));
       console.log(JSON.stringify(result,null,2));
       if (!result.ok) process.exitCode=2;
