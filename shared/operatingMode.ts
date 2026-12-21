@@ -20,5 +20,5 @@ export function dataPublicPage(path: string, query: URLSearchParams): boolean {
     const reference = query.get('order') ?? query.get('reference') ?? query.get('trxref');
     return typeof reference === 'string' && /^[A-Za-z0-9_-]{4,100}$/.test(reference);
   }
-  return /^\/(?:index\.html|(?:data|orders|help|admin)(?:\/index\.html)?\/?)?$/i.test(path);
+  return /^\/(?:index\.html|(?:data|orders|help|admin|app)(?:\/index\.html)?\/?)?$/i.test(path);
 }

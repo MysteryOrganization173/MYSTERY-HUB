@@ -118,7 +118,7 @@ test('Express responder answers /app with the same head, without any database re
 test('static build writes dist/app/index.html; Render and Netlify rewrite /app to it before the SPA catch-all', () => {
   const vite = source('vite.config.ts');
   assert.match(vite, /fileName: 'app\/index\.html'/);
-  assert.match(vite, /dataOnlySocialHead\('home'\),noindex:true/);
+  assert.match(vite, /dataOnlySocialHead\('app'\),noindex:true/);
   const render = source('render.yaml');
   const app = render.indexOf('source: /app\n'), catchAll = render.indexOf('source: /*');
   assert.ok(app > 0 && app < catchAll, 'render.yaml: /app rule first');
@@ -151,6 +151,9 @@ test('landing page reuses the existing install system and loads no account data'
   const phone = renderToStaticMarkup(React.createElement(AppPhonePreview)).replace(/<[^>]+>/g, ' ');
   assert.doesNotMatch(phone, /GH₵|\d+\s?GB|[Bb]alance|MH-[A-Z0-9]|\b0\d{9}\b/, 'no invented balances, orders, prices or numbers in the phone');
   assert.match(phone, /Everything digital\./);
+  const dataPhone = renderToStaticMarkup(React.createElement(AppPhonePreview, {dataOnly: true})).replace(/<[^>]+>/g, ' ');
+  assert.match(dataPhone, /Data bundles\./);
+  assert.doesNotMatch(dataPhone, /airtime|website|earn|wallet/i);
 });
 
 test('Share Mystery Hub: native share, silent cancel, copy fallback, nothing personal', async () => {

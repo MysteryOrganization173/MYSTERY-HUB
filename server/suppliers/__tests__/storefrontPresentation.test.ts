@@ -39,6 +39,11 @@ test('website visibility can change independently of readiness and payment autho
 });
 
 test('only public storefront pages gain visibility, while owner previews retain their gate', () => {
+  for (const path of ['/app', '/app/', '/app/index.html']) {
+    assert.equal(websiteInformationPath('DATA_ONLY_WEBSITE', path, new URLSearchParams()), true, path);
+    assert.equal(websiteInformationPath('DATA_ONLY_WEBSITE', path, new URLSearchParams('owner_preview=1')), false, path);
+  }
+  assert.equal(websiteInformationPath('DATA_ONLY_WEBSITE', '/app/private', new URLSearchParams()), false);
   for (const path of ['/about', '/website-builder', '/marketplace', '/creative-studio', '/results-checkers', '/airtime', '/afa']) {
     assert.equal(websiteInformationPath('FULL_WEBSITE', path, new URLSearchParams()), true, path);
     assert.equal(websiteInformationPath('DATA_ONLY_WEBSITE', path, new URLSearchParams()), false, path);
@@ -96,6 +101,8 @@ test('presentation Admin requires an active admin and a revision, rejects failed
   assert.equal(saved.presentation, 'DATA_ONLY_WEBSITE');
   assert.equal((await call('/website-builder')).status, 503);
   assert.equal((await call('/data')).status, 204);
+  for (const path of ['/app', '/app/', '/app/index.html']) assert.equal((await call(path)).status, 204, path);
+  for (const path of ['/app?owner_preview=1', '/app?isolated_template_preview=1', '/app/private', '/wallet', '/marketplace']) assert.equal((await call(path)).status, 503, path);
   assert.equal((await call('/results-checkers?order=MH-fixture')).status, 204);
   assert.equal((await call(endpoint, 'synthetic-admin', input)).status, 409);
   assert.deepEqual(await operatingStatus(), before);

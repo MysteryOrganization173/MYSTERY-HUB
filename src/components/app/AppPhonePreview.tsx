@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Check, Clock, Gift, Globe, Home, Wifi } from 'lucide-react';
+import { ArrowRight, Check, Clock, Gift, Globe, Home, Wifi, HelpCircle } from 'lucide-react';
 import { BrandMark } from '../common/BrandLogo';
 import { getCloudinaryUrl, getCloudinarySrcSet } from '../../utils/cloudinary';
 
@@ -13,7 +13,7 @@ const PHONE_REGION = { x: 669, y: 0, width: 1003, height: 941 };
  * "available now" list and tab bar. No balances, orders, names or numbers, so nothing in it can be mistaken for an
  * account. Decorative: the page states everything in it as text.
  */
-export const AppPhonePreview: React.FC<{ className?: string }> = ({ className = '' }) => {
+export const AppPhonePreview: React.FC<{ className?: string; dataOnly?: boolean }> = ({ className = '', dataOnly = false }) => {
   const [artFailed, setArtFailed] = useState(false);
   return <div className={`mh-applp-phone ${className}`} aria-hidden="true">
     <div className="mh-applp-phone-screen">
@@ -29,17 +29,16 @@ export const AppPhonePreview: React.FC<{ className?: string }> = ({ className = 
           sizes="(min-width: 1024px) 320px, 260px" alt="" loading="lazy" decoding="async" onError={() => setArtFailed(true)}
         />}
         <div className="mh-applp-phone-copy">
-          <p><span />Digital services for everyday life in Ghana</p>
-          <strong>Everything digital.<br /><em>One trusted place.</em></strong>
-          <span className="mh-applp-phone-cta"><Globe />Create a Free Website<ArrowRight /></span>
-          <span className="mh-applp-phone-cta is-secondary"><Wifi />Buy Data</span>
+          <p><span />{dataOnly ? 'Mobile data for Ghana' : 'Digital services for everyday life in Ghana'}</p>
+          <strong>{dataOnly ? <>Data bundles.<br /><em>Stay connected.</em></> : <>Everything digital.<br /><em>One trusted place.</em></>}</strong>
+          {dataOnly ? <><span className="mh-applp-phone-cta"><Wifi />Browse Data Bundles<ArrowRight /></span><span className="mh-applp-phone-cta is-secondary"><Clock />Track an Order</span></> : <><span className="mh-applp-phone-cta"><Globe />Create a Free Website<ArrowRight /></span><span className="mh-applp-phone-cta is-secondary"><Wifi />Buy Data</span></>}
         </div>
       </div>
       <ul className="mh-applp-phone-live">
-        {['Data & airtime', 'Free business website', 'Order tracking'].map(item => <li key={item}><Check />{item}</li>)}
+        {(dataOnly ? ['MTN, AirtelTigo & Telecel', 'Order tracking', 'Help & support'] : ['Data & airtime', 'Free business website', 'Order tracking']).map(item => <li key={item}><Check />{item}</li>)}
       </ul>
       <div className="mh-applp-phone-tabs">
-        {[[Home, 'Home'], [Wifi, 'Data'], [Globe, 'Website'], [Gift, 'Earn'], [Clock, 'Orders']].map(([Icon, label], index) => {
+        {(dataOnly ? [[Home, 'Home'], [Wifi, 'Data'], [Clock, 'Orders'], [HelpCircle, 'Help']] : [[Home, 'Home'], [Wifi, 'Data'], [Globe, 'Website'], [Gift, 'Earn'], [Clock, 'Orders']]).map(([Icon, label], index) => {
           const TabIcon = Icon as typeof Home;
           return <span key={label as string} className={index === 0 ? 'is-active' : ''}><TabIcon />{label as string}</span>;
         })}
