@@ -120,7 +120,9 @@ function FeaturedData({ purchasesOpen, recovery }: { purchasesOpen: boolean; rec
   const bundles = useDirectCatalog();
   const welcomeOffer = useWelcomeOffer(bundles);
   const { openCheckout, openDataPage, setActivePage, openAuth } = useApp();
-  const serviceStatus = useServiceStatus();
+  const snapshot = useServiceStatus(!recovery);
+  // During offline recovery the global purchase gate is authoritative; a shipped or cached network pause is not live evidence.
+  const serviceStatus = recovery ? { ...snapshot, controls: [] } : snapshot;
   const [network, setNetwork] = useOpenNetworkChoice<NetworkId>('data', NETWORK_IDS, serviceStatus);
   const incident = serviceControl('data', network, serviceStatus);
   const [instantAvailable, setInstantAvailable] = useState(false);
