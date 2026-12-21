@@ -50,7 +50,7 @@ test('direct routes, alternate preview paths, methods and public APIs are gated'
   for(const p of ['/api/referrals/capture','/api/finance/topups','/api/finance/transfer','/api/websites/fixture/store-checkout','/api/experiences/greetings','/api/commercial/products']) {
     assert.equal((await http(p,'POST',{})).status,503,p);
   }
-  for(const p of ['/','/data','/help','/orders','/airtime','/afa','/website-builder','/marketplace','/creative-studio','/about','/services','/earn','/results-checkers','/results-checkers?order=MH-fixture']) assert.equal((await http(p)).status,204,p);
+  for(const p of ['/','/data','/help','/orders','/airtime','/afa','/website-builder','/marketplace','/creative-studio','/about','/services','/earn','/developers','/developers/reference/payments','/results-checkers','/results-checkers?order=MH-fixture']) assert.equal((await http(p)).status,204,p);
   assert.equal((await http('/api/account/orders')).status,401);
   assert.equal((await http('/api/orders/lookup/MH-FIXTURE')).status,404);
   assert.equal((await http('/api/payments/verify/MH_FIXTURE')).status,404);

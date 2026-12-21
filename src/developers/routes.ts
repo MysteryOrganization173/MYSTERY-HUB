@@ -5,10 +5,12 @@ export const guide = base + '/docs';
 export const reference = base + '/reference';
 export const sandbox = base + '/sandbox';
 
+export const developerPathPattern = /^\/developers(?:\/[a-z0-9-]+){0,2}\/?$/;
+
 export function developerPath(presentation: WebsitePresentation, path: string, query: URLSearchParams) {
   return (
     presentation === 'FULL_WEBSITE' &&
-    /^\/developers(?:\/[a-z0-9-]+){0,2}\/?$/.test(path) &&
+    developerPathPattern.test(path) &&
     ![
       'owner_preview',
       'isolated_template_preview',

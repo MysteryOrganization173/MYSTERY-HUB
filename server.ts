@@ -50,6 +50,9 @@ app.get('/health', (_req, res) => {
 });
 
 const databaseReady = mountDatabaseMode(app, database);
+if (database.provisionalRecovery || database.offlineStorefront) {
+  app.use(createPublicHtmlRouter(path.resolve(__dirname, 'dist')));
+}
 app.get('/api/operating-mode', async (_req,res) => {
   const status = await operatingStatus();
   const databaseAvailable = status.revision !== 'unavailable' && await databaseReady();
@@ -128,7 +131,9 @@ app.use('/api/mystery-ai/feedback', mysteryAiFeedbackRouter);
 // Setup Vite in development or static serving in production
 async function startServer() {
   if (database.maintenance) {
-    app.listen(PORT, () => console.log('Mystery Hub is running in database maintenance mode.'));
+    app.listen(PORT, () => console.log(database.offlineStorefront
+      ? 'Mystery Hub is serving the public storefront without a database connection or workers.'
+      : 'Mystery Hub is running in database maintenance mode without workers.'));
     return;
   }
   await requireRestoredDatabase(database.expectedName);

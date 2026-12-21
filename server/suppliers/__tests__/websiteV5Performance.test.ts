@@ -15,7 +15,9 @@ test('the entry script picks one surface and loads only that code',()=>{
   // 3.7.3: the head script (utils/startupHints) starts the app download on app pages and never on business websites;
   // performanceMobile373 runs the script itself for every path.
   const vite=readFileSync('vite.config.ts','utf8');
-  assert.match(vite,/startupHints\(loadEnv\(/,'other pages start downloading the app straight away');
+  assert.match(vite,/startupHints\(env\)/,'ordinary builds start downloading the app straight away');
+  assert.match(vite,/const provisional = env\.VITE_DATABASE_PROVISIONAL_RECOVERY/);
+  assert.match(vite,/provisional === 'true' \? \[\] : \[startupHints/,'recovery builds omit the early app download');
   assert.match(readFileSync('src/utils/startupHints.ts','utf8'),/if\(\$\{NO_APP_PATHS\.sites\}\.test\(p\)\|\|/,'but never on business websites');
 });
 

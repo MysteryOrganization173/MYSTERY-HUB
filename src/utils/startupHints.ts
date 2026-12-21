@@ -1,3 +1,4 @@
+import { developerPathPattern } from '../developers/routes.js';
 import { websitePresentationOverride } from '../../shared/websitePresentation.js';
 
 /**
@@ -45,6 +46,7 @@ export type SeasonPart = 'shell' | 'pack' | 'home' | 'member';
 
 /** Paths main.tsx serves without the app. Kept in step with main.tsx (a test reads main.tsx for each of these rules). */
 export const NO_APP_PATHS = {
+  developers: developerPathPattern,
   sites: /^\/sites\/[^\/?#]/,
   greeting: /^\/g(?:\/|$)/i,
   creator: /^\/greetings\/?$/i,
@@ -64,7 +66,8 @@ export function startupHintsScript({ app, seasons, serifHref, apiBase, provision
   const base = apiBase.replace(/\/$/, '');
   // Written as plain ES5 so it runs in every browser that can open the page, before anything else.
   return `(function(){var p=location.pathname,q=location.search;`
-    + `if(${NO_APP_PATHS.sites}.test(p)||${NO_APP_PATHS.greeting}.test(p)||${NO_APP_PATHS.creator}.test(p)||${NO_APP_PATHS.countdown}.test(p)||${NO_APP_PATHS.templatePreview}.test(q))return;`
+    + `if(document.querySelector&&document.querySelector('meta[name="mysteryhub-provisional-recovery"][content="true"]'))return;`
+    + `if(${NO_APP_PATHS.sites}.test(p)||${NO_APP_PATHS.greeting}.test(p)||${NO_APP_PATHS.creator}.test(p)||${NO_APP_PATHS.countdown}.test(p)||${NO_APP_PATHS.templatePreview}.test(q)||${NO_APP_PATHS.developers}.test(p))return;`
     + `var h=document.head,seen={};`
     + `function add(rel,href,as,cors){if(seen[rel+href])return;seen[rel+href]=1;var l=document.createElement('link');l.rel=rel;if(as)l.as=as;if(cors)l.crossOrigin='';l.href=href;h.appendChild(l)}`
     // Module preloads and style preloads are crossorigin like the scripts and stylesheets Vite inserts later;

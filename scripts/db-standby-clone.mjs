@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync, renameSync } from 'node:fs';
+import { createReadStream, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, renameSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  StandbyError, appSchema, beginSnapshot, compareSnapshots, connect, displayError,
+  StandbyError, SUPABASE_HOST, appSchema, beginSnapshot, compareSnapshots, connect, databaseConfig, displayError,
   inspectSnapshot, migrationEndpoints, permissionsCheck, compatibleLocale, databaseMetadata, verifySessionSource,
 } from './db-standby-preflight.mjs';
 
@@ -60,6 +61,83 @@ async function probeSnapshot() {
       '--snapshot='+snapshot,'--file=/dev/null'],source,'Read-only exported snapshot test');
     console.log('PostgreSQL 17 pg_dump imported the source snapshot. No application rows were copied.');
   } finally { await client.end(); }
+}
+
+async function archiveHistoricalSource() {
+  const env=process.env;
+  const source=databaseConfig(env.MYSTERY_SOURCE_DATABASE_URL,env.MYSTERY_SOURCE_CA_FILE,env,true);
+  if (!source.local && (source.database!=='postgres' || (!source.sessionPooler && source.host!==SUPABASE_HOST))) {
+    throw new StandbyError('Historical export requires the verified original Supabase database.');
+  }
+  for (const tool of ['pg_dump','pg_restore']) checkClient(tool,source);
+  const dir=workspace();
+  const partial=path.join(dir,'application.partial');
+  const dump=path.join(dir,'application.dump');
+  const client=await connect(source);
+  try {
+    await beginSnapshot(client);
+    await verifySessionSource(client,source);
+    const {rows:[{snapshot,captured_at}]}=await client.query(
+      'SELECT pg_export_snapshot() AS snapshot,transaction_timestamp() AS captured_at');
+    if ((await client.query('SELECT EXISTS (SELECT FROM pg_largeobject_metadata) AS present')).rows[0].present) {
+      throw new StandbyError('Database large objects need explicit inventory before a schema-scoped archive can be treated as complete.');
+    }
+    const {rows:[{schemas,tables}]}=await client.query(`
+      SELECT array_agg(n.nspname::text ORDER BY n.nspname) AS schemas,
+        (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE ${appSchema('n')} AND c.relkind IN ('r','p')) AS tables
+      FROM pg_namespace n WHERE ${appSchema('n')}`);
+    const pg=await databaseMetadata(client);
+    const extensions=(await client.query(`SELECT e.extname,e.extversion,n.nspname AS schema
+      FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace ORDER BY e.extname`)).rows;
+    const privileges=(await client.query(`
+      SELECT 'schema' AS kind,n.nspname AS schema,NULL::text AS object,pg_get_userbyid(n.nspowner) AS owner,n.nspacl AS acl
+      FROM pg_namespace n WHERE ${appSchema('n')}
+      UNION ALL SELECT 'relation',n.nspname,c.relname,pg_get_userbyid(c.relowner),c.relacl
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE ${appSchema('n')} AND c.relkind IN ('r','p','v','m','S')
+      UNION ALL SELECT 'routine',n.nspname,p.proname||'('||pg_get_function_identity_arguments(p.oid)||')',
+        pg_get_userbyid(p.proowner),p.proacl FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE ${appSchema('n')}
+      UNION ALL SELECT 'column',n.nspname,c.relname||'.'||a.attname,pg_get_userbyid(c.relowner),a.attacl
+      FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE ${appSchema('n')} AND a.attnum>0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
+      UNION ALL SELECT 'default',n.nspname,d.defaclobjtype::text,pg_get_userbyid(d.defaclrole),d.defaclacl
+      FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace
+      WHERE ${appSchema('n')} OR d.defaclnamespace=0
+      UNION ALL SELECT 'database',NULL,datname,pg_get_userbyid(datdba),datacl
+      FROM pg_database WHERE datname=current_database() ORDER BY 1,2,3`)).rows;
+    const policies=(await client.query(`SELECT schemaname,tablename,policyname,permissive,roles,cmd,qual,with_check
+      FROM pg_policies WHERE schemaname=ANY($1::text[]) ORDER BY 1,2,3`,[schemas])).rows;
+    const roles=(await client.query(`SELECT rolname,rolsuper,rolinherit,rolcreaterole,rolcreatedb,rolcanlogin,rolbypassrls
+      FROM pg_roles ORDER BY rolname`)).rows;
+    const memberships=(await client.query(`SELECT pg_get_userbyid(roleid) AS role,pg_get_userbyid(member) AS member,
+      admin_option,inherit_option,set_option FROM pg_auth_members ORDER BY 1,2`)).rows;
+    writeFileSync(partial,'',{flag:'wx',mode:0o600});
+    run('pg_dump',['--no-password','--format=custom','--no-owner','--no-acl','--lock-wait-timeout=5s',
+      '--snapshot='+snapshot,...schemas.map(name=>'--schema='+name),'--file='+partial],source,'Consistent application backup');
+    const inventory=run('pg_restore',['--list',partial],source,'Archive inventory');
+    run('pg_restore',['--exit-on-error','--file=/dev/null',partial],source,'Full archive decode');
+    const hash=createHash('sha256');
+    for await (const chunk of createReadStream(partial)) hash.update(chunk);
+    const checksum=hash.digest('hex');
+    writeFileSync(path.join(dir,'inventory.txt'),inventory,{mode:0o600});
+    writeFileSync(path.join(dir,'metadata.json'),JSON.stringify({
+      capturedAt:captured_at,sourceDatabase:source.database,sourceProject:source.local?null:'fcvydpuuwbciuulrvizk',
+      transport:source.sessionPooler?'session-pooler':source.local?'loopback-test':'direct',
+      pg,schemas,applicationTables:tables,extensions,privileges,policies,roles,memberships,
+      restoreStatus:'archive-decoded; isolated restore pending',
+    },null,2)+'\n',{mode:0o600});
+    const evidenceChecksums=['inventory.txt','metadata.json'].map(name=>
+      createHash('sha256').update(readFileSync(path.join(dir,name))).digest('hex')+'  '+name);
+    writeFileSync(path.join(dir,'SHA256SUMS'),[checksum+'  application.dump',...evidenceChecksums].join('\n')+'\n',{mode:0o600});
+    renameSync(partial,dump);
+    console.log(`Archive created and decoded in ${path.basename(dir)} at ${captured_at.toISOString()} (${tables} application tables).`);
+    console.log('SHA-256 '+checksum+'. Verify the checksum and rehearse an isolated restore before modifying production.');
+  } finally {
+    rmSync(partial,{force:true});
+    await client.end();
+  }
 }
 
 const emptyGuard = name => `
@@ -161,7 +239,8 @@ async function main() {
   const args=process.argv.slice(2);
   if (!args.length) await cloneStandby();
   else if (args.length===1 && args[0]==='--probe-source') await probeSnapshot();
-  else throw new StandbyError('Use --probe-source for a read-only snapshot test or no arguments for the isolated clone.');
+  else if (args.length===1 && args[0]==='--archive-source') await archiveHistoricalSource();
+  else throw new StandbyError('Use --archive-source for a historical backup, --probe-source for a read-only snapshot test, or no arguments for an isolated clone.');
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) main().catch(displayError);

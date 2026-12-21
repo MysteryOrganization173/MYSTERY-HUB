@@ -79,8 +79,13 @@ function appSharePage(): Plugin {
 }
 
 export default defineConfig(({mode}) => {
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
+  const provisional = env.VITE_DATABASE_PROVISIONAL_RECOVERY;
+  if (provisional !== undefined && provisional !== 'true' && provisional !== 'false') {
+    throw new Error('Invalid provisional recovery frontend configuration.');
+  }
   return {
-    plugins: [react(), tailwindcss(), startupHints(loadEnv(mode, process.cwd(), 'VITE_')), appSharePage()],
+    plugins: [react(), tailwindcss(), ...(provisional === 'true' ? [] : [startupHints(env)]), appSharePage()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

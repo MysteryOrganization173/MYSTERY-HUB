@@ -3,9 +3,13 @@ export interface OperatingStatus {
   mode: OperatingMode;
   revision: string;
   newPaystackPayments: boolean;
+  provisionalRecovery?: true;
 }
 
 export const restrictedStatus: OperatingStatus = { mode: 'DATA_ONLY', revision: 'unavailable', newPaystackPayments: false };
+export const provisionalStatus: OperatingStatus = {
+  mode: 'DATA_ONLY', revision: 'provisional-recovery', newPaystackPayments: false, provisionalRecovery: true,
+};
 export const paymentPausedMessage = 'New payments are temporarily unavailable. You can still track an existing order or contact support.';
 export const servicePausedMessage = 'This service is temporarily unavailable. Data bundles, order tracking and support remain available.';
 

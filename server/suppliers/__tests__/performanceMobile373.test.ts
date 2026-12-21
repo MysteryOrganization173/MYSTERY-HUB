@@ -35,28 +35,37 @@ const INPUT: StartupHintsInput = {
 
 interface Link { rel: string; href: string; as?: string; crossOrigin?: string }
 type SignedIn = boolean | 'session' | 'blocked';
-function runHints(url: string, { signedIn = false, answer, ok = true, noFetch = false, databaseAvailable = true }: { signedIn?: SignedIn; answer?: unknown; ok?: boolean; noFetch?: boolean; databaseAvailable?: boolean } = {}) {
+function runHints(url: string, { signedIn = false, answer, ok = true, noFetch = false, databaseAvailable = true, provisional = false }: { signedIn?: SignedIn; answer?: unknown; ok?: boolean; noFetch?: boolean; databaseAvailable?: boolean; provisional?: boolean } = {}) {
   const { pathname, search } = new URL(url, 'https://www.example.test');
   const links: Link[] = [], requests: { url: string; init: unknown }[] = [];
+  const storageReads: string[] = [];
   const sandbox: Record<string, unknown> = {
     location: { pathname, search },
     AbortSignal,
-    document: { head: { appendChild: (l: Link) => { links.push(l); } }, createElement: () => ({}) },
+    document: { head: { appendChild: (l: Link) => { links.push(l); } }, createElement: () => ({}),
+      querySelector: (selector: string) => provisional && selector.includes('mysteryhub-provisional-recovery') ? {} : null },
     // "Remember me" keeps the session in localStorage, otherwise in sessionStorage (AppContext); storage can also throw.
-    localStorage: { getItem: (key: string) => { if (signedIn === 'blocked') throw new Error('SecurityError'); return signedIn === true && key === 'mystery_hub_session_token' ? 'token' : null; } },
-    sessionStorage: { getItem: (key: string) => { if (signedIn === 'blocked') throw new Error('SecurityError'); return signedIn === 'session' && key === 'mystery_hub_session_token' ? 'token' : null; } },
+    localStorage: { getItem: (key: string) => { storageReads.push(key); if (signedIn === 'blocked') throw new Error('SecurityError'); return signedIn === true && key === 'mystery_hub_session_token' ? 'token' : null; } },
+    sessionStorage: { getItem: (key: string) => { storageReads.push(key); if (signedIn === 'blocked') throw new Error('SecurityError'); return signedIn === 'session' && key === 'mystery_hub_session_token' ? 'token' : null; } },
   };
   if (!noFetch) sandbox.fetch = (u: string, init: unknown) => { requests.push({ url: u, init }); return Promise.resolve({ ok, json: async () => u.endsWith('/api/operating-mode')
     ? { mode: 'FULL_PLATFORM', revision: 'fixture', newPaystackPayments: false, databaseAvailable } : answer }); };
   sandbox.window = sandbox;
   vm.runInNewContext(startupHintsScript(INPUT), sandbox);
-  return { links, requests, sandbox, done: async () => { await (sandbox[EARLY_SEASON_KEY] as Promise<unknown> | undefined); await flush(); } };
+  return { links, requests, storageReads, sandbox, done: async () => { await (sandbox[EARLY_SEASON_KEY] as Promise<unknown> | undefined); await flush(); } };
 }
 const hrefs = (links: Link[], rel?: string) => links.filter(l => !rel || l.rel === rel).map(l => l.href);
 const ACTIVE = { active: true, scheduledPack: 'christmas-2026', serverTime: '2026-12-10T09:00:00Z' };
 
+test('head script makes no requests or cached session reads in provisional recovery', () => {
+  const run = runHints('/', {provisional:true, answer:ACTIVE, signedIn:true});
+  assert.deepEqual(run.links, []);
+  assert.deepEqual(run.requests, []);
+  assert.deepEqual(run.storageReads, []);
+});
+
 test('head script: business websites, previews, Greetings and Countdown download nothing and ask nothing', async () => {
-  for (const url of ['/sites/kofi-bakes', '/sites/kofi-bakes/menu', '/g/abc123', '/g', '/G/abc', '/greetings', '/greetings/', '/countdown', '/Countdown/', '/?isolated_template_preview=t1', '/?x=1&preview_template_id=t2', '/data?preview_template_id=t3#top']) {
+  for (const url of ['/developers', '/developers/reference/payments', '/sites/kofi-bakes', '/sites/kofi-bakes/menu', '/g/abc123', '/g', '/G/abc', '/greetings', '/greetings/', '/countdown', '/Countdown/', '/?isolated_template_preview=t1', '/?x=1&preview_template_id=t2', '/data?preview_template_id=t3#top']) {
     const run = runHints(url, { answer: ACTIVE });
     await run.done();
     assert.deepEqual(run.links, [], url);
@@ -72,7 +81,7 @@ test('head script: the rules are the same ones main.tsx uses to serve those page
   const main = read('src/main.tsx');
   // Every surface main.tsx serves without App.tsx is listed here (both directions), apart from campaign links.
   const surfaces = [...main.matchAll(/import\('\.\/([^']+)'\)/g)].map(m => m[1]).filter(f => !/\.css$/.test(f)).sort();
-  assert.deepEqual(surfaces, ['App.tsx', 'components/common/CampaignRedirect', 'components/website/IsolatedTemplatePreview', 'components/website/PublicPublishedSite', 'countdown/CountdownPage', 'greetings/CreatorPage', 'greetings/RecipientPage'], 'a new surface in main.tsx needs a rule in NO_APP_PATHS');
+  assert.deepEqual(surfaces, ['App.tsx', 'components/common/CampaignRedirect', 'components/website/IsolatedTemplatePreview', 'components/website/PublicPublishedSite', 'countdown/CountdownPage', 'developers/Portal', 'greetings/CreatorPage', 'greetings/RecipientPage'], 'a new surface in main.tsx needs a rule in NO_APP_PATHS');
   for (const rule of [NO_APP_PATHS.greeting, NO_APP_PATHS.creator, NO_APP_PATHS.countdown]) assert.ok(main.includes(String(rule).replace(/\/i$/, '/i.test(window.location.pathname)')), String(rule));
   assert.ok(main.includes("pathname.match(/^\\/sites\\/([^/?#]+)/)"), 'business websites');
   for (const name of ['isolated_template_preview', 'preview_template_id']) { assert.ok(main.includes(`params.get('${name}')`), name); assert.ok(NO_APP_PATHS.templatePreview.source.includes(name), name); }

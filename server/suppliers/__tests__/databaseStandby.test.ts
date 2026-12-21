@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { ExperienceStore } from '../../db/experienceStore.js';
 import { greetingInput } from '../../services/experienceValidation.js';
 import assert from 'node:assert/strict';
@@ -19,6 +19,7 @@ import { OrdersStore } from '../../db/ordersStore.js';
 import { hashSessionToken, hashPassword, verifyPassword } from '../../utils/crypto.js';
 import { assertSafeTestDatabase } from '../../utils/environment.js';
 import { opsOrder } from './adminOperationsFixtures.js';
+import { createPublicHtmlRouter } from '../../routes/publicHtml.js';
 
 const sourceAddress = 'postgresql://operator:synthetic@'+SUPABASE_HOST+'/postgres';
 const neonAddress = 'postgresql://operator:synthetic@'+NEON_HOST+'/mysteryhub_standby_icu?sslmode=require';
@@ -119,6 +120,95 @@ test('maintenance refuses HTTP callbacks and checkout while exposing sanitized d
   } finally { await new Promise<void>(resolve=>server.close(()=>resolve())); }
 });
 
+test('provisional recovery protects historical data and serves only a recovery shell and metadata',async()=>{
+  assert.throws(()=>databaseMode({DATABASE_PROVISIONAL_RECOVERY:'true',DATABASE_EXPECTED_NAME:'postgres'}),/requires database maintenance/);
+  assert.throws(()=>databaseMode({DATABASE_PROVISIONAL_RECOVERY:'maybe'}),/Invalid provisional/);
+  const flags={
+    NODE_ENV:'production',DATABASE_PROVISIONAL_RECOVERY:'true',DATABASE_MAINTENANCE:'true',
+    DATABASE_EXPECTED_NAME:'postgres',
+  };
+  assert.doesNotThrow(()=>databaseMode({...flags,DATABASE_URL:sourceAddress+'?sslmode=verify-full'}));
+  for(const url of [sourceAddress.replace(SUPABASE_HOST,'db.unrelated.supabase.co'),sourceAddress.replace('/postgres',':6543/postgres')]){
+    assert.throws(()=>databaseMode({...flags,DATABASE_URL:url+'?sslmode=verify-full'}),/verified Mystery Hub Supabase/);
+  }
+  const app=express();
+  const dist=mkdtempSync(join(tmpdir(),'mh-provisional-html-'));
+  (await import('node:fs')).writeFileSync(join(dist,'index.html'),'<!doctype html><html><head></head><body><div id="root"></div></body></html>');
+  let probes=0,applicationCalls=0;
+  mountDatabaseMode(app,databaseMode({...flags,NODE_ENV:'test'}),async name=>{
+    assert.equal(name,'postgres');
+    probes++;
+    return true;
+  });
+  app.use(createPublicHtmlRouter(dist));
+  app.use((_req,res)=>{applicationCalls++;res.sendStatus(200);});
+  const http=app.listen(0,'127.0.0.1');
+  try{
+    await once(http,'listening');
+    const address=http.address();
+    assert.ok(address&&typeof address!=='string');
+    const base='http://127.0.0.1:'+address.port;
+    const ready=await fetch(base+'/ready');
+    assert.deepEqual(await ready.json(),{status:'database_reachable',maintenance:true,provisionalRecovery:true});
+    await fetch(base+'/ready');
+    assert.equal(probes,1);
+    const mode=await fetch(base+'/api/operating-mode');
+    assert.equal(mode.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await mode.json(),{mode:'DATA_ONLY',revision:'provisional-recovery',newPaystackPayments:false,provisionalRecovery:true,presentation:'FULL_WEBSITE',databaseAvailable:false});
+    for(const path of ['/','/data','/help','/orders','/admin','/marketplace','/creative-studio','/developers/docs','/developers/reference/payments','/developers/sandbox']){
+      const shell=await fetch(base+path);
+      assert.equal(shell.status,200);
+      assert.equal(shell.headers.get('x-robots-tag'),'noindex, nofollow');
+      assert.match(await shell.text(),/name="mysteryhub-provisional-recovery"/);
+    }
+    for (const path of ['/sites/example?owner_preview=1', '/sites/example', '/g/shared', '/c/shared', '/wallet', '/marketplace?owner_preview=1']) {
+      const shell = await fetch(base+path);
+      assert.equal(shell.status, 503, path);
+      assert.match(await shell.text(), /name="mysteryhub-provisional-recovery"/);
+    }
+    for(const [method,path] of [
+      ['GET','/api/auth/me'],['POST','/api/auth/login'],['POST','/api/auth/register'],
+      ['GET','/api/orders/lookup/MH-FIXTURE'],['GET','/api/payments/verify/fixture'],
+      ['POST','/api/payments/initialize'],['POST','/api/webhooks/paystack'],
+      ['POST','/api/webhooks/success-biz-hub'],['GET','/api/sms/arkesel/callback'],
+      ['GET','/api/admin/operations/assistance'],['POST','/api/checkout-assistance'],['POST','/admin'],
+    ]){
+      const blocked=await fetch(base+path,{method});
+      assert.equal(blocked.status,503,method+' '+path);
+      assert.equal(blocked.headers.get('retry-after'),'60');
+      assert.equal((await blocked.json()).code,'PROVISIONAL_RECOVERY');
+    }
+    assert.equal(applicationCalls,0);
+  } finally {
+    await new Promise<void>(resolve=>http.close(()=>resolve()));
+    rmSync(dist,{recursive:true,force:true});
+  }
+});
+
+test('offline storefront never probes or allows operations even with an unusable saved URL', async () => {
+  const env = {NODE_ENV:'production', DATABASE_MAINTENANCE:'true', DATABASE_OFFLINE_STOREFRONT:'true',
+    DATABASE_EXPECTED_NAME:'old_writer', DATABASE_URL:'malformed-synthetic'};
+  assert.throws(() => databaseMode({...env, DATABASE_MAINTENANCE:'false'}), /requires maintenance/);
+  assert.throws(() => databaseMode({...env, DATABASE_PROVISIONAL_RECOVERY:'true'}), /no connected recovery/);
+  assert.throws(() => databaseMode({...env, DATABASE_OFFLINE_STOREFRONT:'false'}), /verify-full TLS/);
+  const app = express();
+  const check = mountDatabaseMode(app, databaseMode(env), async () => assert.fail('offline release attempted a database probe'));
+  app.use((_req, res) => res.sendStatus(204));
+  const http = app.listen(0, '127.0.0.1');
+  try {
+    await once(http,'listening');
+    const address = http.address();
+    assert.ok(address && typeof address !== 'string');
+    const base = 'http://127.0.0.1:'+address.port;
+    assert.equal(await check(), false);
+    const ready = await fetch(base+'/ready');
+    assert.equal(ready.status, 503);
+    assert.deepEqual(await ready.json(), {status:'unavailable', maintenance:true, provisionalRecovery:true, databaseConnected:false});
+    assert.equal((await fetch(base+'/api/auth/me')).status, 503);
+    assert.equal((await fetch(base+'/api/webhooks/paystack',{method:'POST'})).status, 503);
+  } finally { await new Promise<void>(resolve=>http.close(()=>resolve())); }
+});
+
 const source=process.env.MYSTERY_PORTABILITY_POSTGRES_URL;
 const prefix = /^\/mh_source_test$/;
 async function runMigration(script:string, from:string, to:string, dir:string, args:string[]=[], sourceCa?:string) {
@@ -194,6 +284,28 @@ test('PostgreSQL 17 archive restores and reverses the complete app, and rejects 
       assert.equal(invalid.code,1);
       assert.match(invalid.stderr,/read-only snapshot test/);
       assert.deepEqual(readdirSync(dir),[]);
+    });
+
+    await t.test('historical backup verifies archive, inventory and metadata without writing a destination',async()=>{
+      const result=await runMigration('db-standby-clone',source!,target,dir,['--archive-source']);
+      assert.equal(result.code,0,result.stderr);
+      assert.match(result.stdout,/Archive created and decoded/);
+      const [folder]=readdirSync(dir);
+      const archive=join(dir,folder);
+      try {
+        const files=readdirSync(archive).sort();
+        assert.deepEqual(files,['SHA256SUMS','application.dump','inventory.txt','metadata.json']);
+        const proof=readFileSync(join(archive,'SHA256SUMS'),'utf8');
+        for(const name of files.filter(name=>name!=='SHA256SUMS')){
+          const digest=createHash('sha256').update(readFileSync(join(archive,name))).digest('hex');
+          assert.ok(proof.includes(digest+'  '+name));
+          assert.equal(statSync(join(archive,name)).mode&0o777,0o600);
+        }
+        const metadata=readFileSync(join(archive,'metadata.json'),'utf8');
+        assert.equal(JSON.parse(metadata).sourceDatabase,'mh_source_test');
+        assert.doesNotMatch(metadata,/standby@example|synthetic-standby-passphrase|local-owner-only/);
+        assert.equal((await dest.query("SELECT to_regclass('public.orders') AS existing")).rows[0].existing,null);
+      } finally { rmSync(archive,{recursive:true,force:true}); }
     });
 
     const poolerUrl=process.env.MYSTERY_STANDBY_TEST_POOLER_URL;

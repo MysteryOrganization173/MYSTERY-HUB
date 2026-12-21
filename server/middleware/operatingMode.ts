@@ -1,3 +1,4 @@
+import { developerPath } from '../../src/developers/routes.js';
 import { fullWebsiteInformationPath } from '../../shared/websitePresentation.js';
 import { websitePresentation } from '../services/websitePresentation.js';
 import type { RequestHandler } from 'express';
@@ -34,7 +35,7 @@ export const enforceOperatingMode: RequestHandler = async (req,res,next) => {
   }
   const search = new URLSearchParams(req.originalUrl.split('?').slice(1).join('?'));
   const corePage = dataPublicPage(req.path,search);
-  const informationRoute = fullWebsiteInformationPath(req.path,search);
+  const informationRoute = fullWebsiteInformationPath(req.path,search) || developerPath('FULL_WEBSITE', req.path, search);
   if (corePage || informationRoute) {
     if ((req.method === 'GET' || req.method === 'HEAD') && await websitePresentation(status.revision !== 'unavailable') === 'FULL_WEBSITE') {
       res.locals.websiteInformation = true;

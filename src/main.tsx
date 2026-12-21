@@ -48,7 +48,7 @@ async function renderStorefront(status: StorefrontStatus) {
   const fullOperations = operations && status.operating.mode === 'FULL_PLATFORM';
   const developers = developerPath(status.presentation, window.location.pathname, params);
   const information = developers || websiteInformationPath(status.presentation, window.location.pathname, new URLSearchParams(window.location.search));
-  if (status.provisionalRecovery || (!information && (!fullOperations || status.presentation === 'DATA_ONLY_WEBSITE'))) {
+  if (!information && (!fullOperations || status.presentation === 'DATA_ONLY_WEBSITE')) {
     document.title = 'Service temporarily unavailable | Mystery Hub';
     let robots = document.querySelector<HTMLMetaElement>('meta[data-storefront-unavailable]');
     if (!robots) {
@@ -59,7 +59,7 @@ async function renderStorefront(status: StorefrontStatus) {
       <h1 className="text-3xl font-bold">Service temporarily unavailable</h1>
       <p>{status.provisionalRecovery ? 'Mystery Hub is in maintenance. Please contact support for help.' : 'You can still explore Mystery Hub and find help with an existing order.'}</p>
       <nav className="flex flex-wrap gap-4 text-emerald-300">
-        {!status.provisionalRecovery && <><a href="/">Home</a><a href="/data">Data Bundles</a><a href="/help">Help</a></>}
+        <a href="/">Home</a><a href="/data">Data Bundles</a><a href="/help">Help</a>
         <a href={BUSINESS_CONFIG.contact.emailLink}>Contact support</a>
       </nav>
     </main>);
