@@ -230,7 +230,7 @@ export default function App() {
 
   return (
     <AppProvider>
-      {databaseAvailable && !provisionalAccounts && (fullOperations || presentation === 'DATA_ONLY_WEBSITE') ? <SeasonProvider><AppContent /></SeasonProvider> : <AppContent />}
+      {(presentation === 'DATA_ONLY_WEBSITE' || (databaseAvailable && !provisionalAccounts && fullOperations)) ? <SeasonProvider><AppContent /></SeasonProvider> : <AppContent />}
     </AppProvider>
   );
 }
