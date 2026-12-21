@@ -4,6 +4,7 @@ import '../kit/kit.css';
 import './dataOnlyHome.css';
 import { ArrowRight, Check, LayoutList, MessageCircle, MessageSquareText, PackageSearch, PauseCircle, ReceiptText, ShieldCheck, Zap, ArrowUpRight } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
+import { useDatabaseAvailable, useOperatingMode } from '../../../context/OperatingMode';
 import { BUSINESS_CONFIG } from '../../../config/business';
 import type { SeasonPhase, SeasonStatus } from '../../../../shared/seasonal';
 import { isChristmasTime, seasonCountdown } from '../copy';
@@ -62,10 +63,10 @@ function useOnScreen(ref: React.RefObject<HTMLElement | null>) {
 
 /* ───────────────────────── Hero ───────────────────────── */
 
-function Hero({ status, purchasesOpen }: { status: SeasonStatus; purchasesOpen: boolean }) {
+function Hero({ status, purchasesOpen, recovery }: { status: SeasonStatus; purchasesOpen: boolean; recovery: boolean }) {
   // Only networks the Service Control Center has not paused are listed as available.
   const serviceStatus = useServiceStatus();
-  const available = [...NETWORKS.filter(n => !serviceControl('data', n.id, serviceStatus)?.blocksPurchases).map(n => n.label), 'Order tracking'];
+  const available = recovery ? NETWORKS.map(n => n.label) : [...NETWORKS.filter(n => !serviceControl('data', n.id, serviceStatus)?.blocksPurchases).map(n => n.label), 'Order tracking'];
   const { setActivePage } = useApp();
   const ref = useRef<HTMLElement>(null);
   useOnScreen(ref);
@@ -96,13 +97,13 @@ function Hero({ status, purchasesOpen }: { status: SeasonStatus; purchasesOpen: 
           <h1 id="xd-hero-title" className="xh-hero-title">Data bundles.<br /><span>Stay connected.</span></h1>
           <p className="xh-hero-lede">{purchasesOpen
             ? 'Bundles for MTN, AirtelTigo and Telecel. Check the total before you pay, then follow every order to delivery.'
-            : 'Browse MTN, AirtelTigo and Telecel bundles and this month’s prices, and follow any order you have already placed.'}</p>
+            : recovery ? 'Browse MTN, AirtelTigo and Telecel bundles. Need help with an existing order? Contact our support team.' : 'Browse MTN, AirtelTigo and Telecel bundles and this month’s prices, and follow any order you have already placed.'}</p>
           <div className="xh-hero-actions">
             <a href="/data" onClick={go('data')} className="mh-button xh-btn-primary">{purchasesOpen ? 'Buy Data' : 'Browse Data Bundles'}<ArrowRight className="w-4 h-4" aria-hidden /></a>
-            <a href="/orders#mh-track-order" onClick={e => { if (!plain(e)) return; e.preventDefault(); openTrackOrder(setActivePage); }} className="mh-button-secondary xh-btn-quiet">Track an Order</a>
+            {recovery ? <a href="/help" className="mh-button-secondary xh-btn-quiet">Get Support</a> : <a href="/orders#mh-track-order" onClick={e => { if (!plain(e)) return; e.preventDefault(); openTrackOrder(setActivePage); }} className="mh-button-secondary xh-btn-quiet">Track an Order</a>}
           </div>
           {/* While payments are paused, the status line under the header says so (App.tsx), once for the whole page. */}
-          <ul className="xh-hero-live" aria-label="Available now">{available.map(item => <li key={item}><Check className="w-3.5 h-3.5" aria-hidden="true" />{item}</li>)}</ul>
+          <ul className="xh-hero-live" aria-label={recovery ? 'Supported networks' : 'Available now'}>{available.map(item => <li key={item}><Check className="w-3.5 h-3.5" aria-hidden="true" />{item}</li>)}</ul>
         </div>
       </div>
     </section>
@@ -115,7 +116,7 @@ const NETWORKS: { id: NetworkId; label: string }[] = [{ id: 'mtn', label: 'MTN' 
 const NETWORK_IDS = NETWORKS.map((n) => n.id);
 const STEP_ICONS: Record<StepIcon, typeof ReceiptText> = { receipt: ReceiptText, shield: ShieldCheck, track: PackageSearch, browse: LayoutList, pause: PauseCircle };
 
-function FeaturedData({ purchasesOpen }: { purchasesOpen: boolean }) {
+function FeaturedData({ purchasesOpen, recovery }: { purchasesOpen: boolean; recovery: boolean }) {
   const bundles = useDirectCatalog();
   const welcomeOffer = useWelcomeOffer(bundles);
   const { openCheckout, openDataPage, setActivePage, openAuth } = useApp();
@@ -124,15 +125,20 @@ function FeaturedData({ purchasesOpen }: { purchasesOpen: boolean }) {
   const incident = serviceControl('data', network, serviceStatus);
   const [instantAvailable, setInstantAvailable] = useState(false);
   useEffect(() => {
+    if (recovery) return;
     let on = true;
     getInstantBundlesOnServer().then(res => { if (on && res.success && res.available && res.products.length > 0) setInstantAvailable(true); }).catch(() => undefined);
     return () => { on = false; };
-  }, []);
+  }, [recovery]);
   const popular = bundles.filter(b => b.network === network && b.isPopular).slice(0, 4);
   const index = NETWORKS.findIndex(n => n.id === network);
   // Only while the server applies a campaign: its name and the largest Data saving it gives (never typed in).
-  const campaign = directCampaign();
-  const steps = dataOnlySteps(purchasesOpen);
+  const campaign = recovery ? null : directCampaign();
+  const steps = recovery ? [
+    { icon: 'browse' as const, title: 'Explore data bundles', desc: 'Browse the reference packages while checkout is paused.' },
+    { icon: 'pause' as const, title: 'Payments are temporarily paused', desc: 'No payment can be started right now.' },
+    { icon: 'track' as const, title: 'Contact support', desc: 'Keep your existing order reference handy.' },
+  ] : dataOnlySteps(purchasesOpen);
   return (
     <section className="xh-sec xh-data" aria-labelledby="xh-data-title">
       <div className="xh-wrap">
@@ -140,12 +146,12 @@ function FeaturedData({ purchasesOpen }: { purchasesOpen: boolean }) {
           <div>
             <p className="xh-kicker">{campaign ? <>{campaign.title}{campaign.maxSavingPercent ? <> · Up to {campaign.maxSavingPercent}% off selected data bundles</> : null}</> : 'Data bundles'}</p>
             <h2 id="xh-data-title">Stay close <em>all season</em></h2>
-            <p className="xh-head-lede">{purchasesOpen ? 'Pick a bundle. You confirm the recipient number and total before you pay.' : 'Every price here is the current catalogue price. New payments are temporarily unavailable, so checkout will not start a payment.'}</p>
+            <p className="xh-head-lede">{purchasesOpen ? 'Pick a bundle. You confirm the recipient number and total before you pay.' : recovery ? 'Reference packages and prices only; current prices and availability will be confirmed when checkout reopens.' : 'Every price here is the current catalogue price. New payments are temporarily unavailable, so checkout will not start a payment.'}</p>
           </div>
         </div>
         <div className="xh-data-layout">
           <div className="xh-data-welcome">
-            <WelcomeCard offer={welcomeOffer} bundles={bundles} catalogConfirmed={directCatalogConfirmed()} onCreateAccount={() => openAuth('signup')} headingId="xh-welcome-title" />
+            {!recovery && <WelcomeCard offer={welcomeOffer} bundles={bundles} catalogConfirmed={directCatalogConfirmed()} onCreateAccount={() => openAuth('signup')} headingId="xh-welcome-title" />}
           </div>
           <div className="xh-tray">
             <div className="xh-net" role="group" aria-label="Choose network" style={{ '--xh-i': index, '--net': GHANA_NETWORKS[network].brandColor } as React.CSSProperties}>
@@ -158,13 +164,13 @@ function FeaturedData({ purchasesOpen }: { purchasesOpen: boolean }) {
               ))}
             </div>
             <div className="xh-bundles" key={network}>
-              {popular.map(b => <CompactBundleRow key={b.id} bundle={b} directWelcomeOffer={welcomeOffer} onBuy={bundle => openCheckout(bundle)} />)}
+              {popular.map(b => <CompactBundleRow key={b.id} bundle={b} directWelcomeOffer={recovery ? null : welcomeOffer} readOnly={recovery} onBuy={bundle => openCheckout(bundle)} />)}
               {incident?.blocksPurchases ? <ServiceInlineNotice control={incident}> Other networks are available.</ServiceInlineNotice>
                 : popular.length === 0 && <p className="xh-empty" role="status">No popular bundles to show for this network. Browse all bundles to check availability.</p>}
             </div>
             <div className="xh-tray-foot">
               <button type="button" onClick={() => openDataPage('data', network)} className="xh-link">View all {GHANA_NETWORKS[network].name} bundles<ArrowRight className="w-4 h-4" aria-hidden /></button>
-              {instantAvailable && <button type="button" onClick={() => openDataPage('instant')} className="xh-instant"><Zap className="w-3.5 h-3.5" aria-hidden="true" />Browse Instant Bundles</button>}
+              {!recovery && instantAvailable && <button type="button" onClick={() => openDataPage('instant')} className="xh-instant"><Zap className="w-3.5 h-3.5" aria-hidden="true" />Browse Instant Bundles</button>}
             </div>
           </div>
           <aside className="xh-receipt" aria-labelledby="xh-receipt-title">
@@ -176,7 +182,7 @@ function FeaturedData({ purchasesOpen }: { purchasesOpen: boolean }) {
                 return <li key={title}><span className="xh-receipt-n" aria-hidden="true">{i + 1}</span><div><strong><Icon className="w-4 h-4" aria-hidden="true" />{title}</strong><p>{desc}</p></div></li>;
               })}
             </ol>
-            <button type="button" onClick={() => openTrackOrder(setActivePage)} className="xh-receipt-link">Track an existing order<ArrowRight className="w-4 h-4" aria-hidden /></button>
+            {recovery ? <a href="/help" className="xh-receipt-link">Contact support<ArrowRight className="w-4 h-4" aria-hidden /></a> : <button type="button" onClick={() => openTrackOrder(setActivePage)} className="xh-receipt-link">Track an existing order<ArrowRight className="w-4 h-4" aria-hidden /></button>}
           </aside>
         </div>
       </div>
@@ -186,7 +192,7 @@ function FeaturedData({ purchasesOpen }: { purchasesOpen: boolean }) {
 
 /* ───────────────────────── Help with orders, and the questions people ask now ───────────────────────── */
 
-function Help({ purchasesOpen }: { purchasesOpen: boolean }) {
+function Help({ purchasesOpen, recovery }: { purchasesOpen: boolean; recovery: boolean }) {
   const { setActivePage } = useApp();
   return (
     <section className="xh-sec xh-help" aria-labelledby="xh-help-title">
@@ -194,9 +200,9 @@ function Help({ purchasesOpen }: { purchasesOpen: boolean }) {
         <div className="xh-letter-card">
           <p className="xh-kicker xh-kicker-ink">Help when you need it</p>
           <h2 id="xh-help-title">Already placed an order?</h2>
-          <p>Keep your order reference handy. You can check its status and receipt any time, or contact our support team by WhatsApp or SMS.</p>
+          <p>{recovery ? 'Keep your order reference handy. Online order tracking is temporarily unavailable; contact our support team by WhatsApp or SMS.' : 'Keep your order reference handy. You can check its status and receipt any time, or contact our support team by WhatsApp or SMS.'}</p>
           <div className="xh-letter-actions">
-            <button type="button" onClick={() => openTrackOrder(setActivePage)} className="mh-button xh-btn-primary">Track an Order<ArrowRight className="w-4 h-4" aria-hidden /></button>
+            {!recovery && <button type="button" onClick={() => openTrackOrder(setActivePage)} className="mh-button xh-btn-primary">Track an Order<ArrowRight className="w-4 h-4" aria-hidden /></button>}
             <a href={BUSINESS_CONFIG.contact.supportWhatsAppUrl} target="_blank" rel="noopener noreferrer" className="xh-btn-ink"><MessageCircle className="w-4 h-4" aria-hidden />WhatsApp Support<span className="sr-only"> (opens WhatsApp)</span></a>
             <a href={BUSINESS_CONFIG.contact.smsLink} className="xh-btn-ink"><MessageSquareText className="w-4 h-4" aria-hidden="true" />SMS {BUSINESS_CONFIG.contact.supportSmsDisplay}<span className="sr-only"> (opens your messages app)</span></a>
           </div>
@@ -210,7 +216,10 @@ function Help({ purchasesOpen }: { purchasesOpen: boolean }) {
             </div>
             <a href="/help" onClick={e => { if (!plain(e)) return; e.preventDefault(); setActivePage('help'); }} className="xh-link">View All FAQs<ArrowUpRight className="w-4 h-4" aria-hidden /></a>
           </div>
-          <FaqAccordion questions={dataOnlyFaqs(purchasesOpen)} />
+          <FaqAccordion questions={recovery ? [
+            { id: 'payments-paused', question: 'Can I buy a bundle right now?', answer: 'New payments are temporarily unavailable. You can explore reference packages.' },
+            { id: 'tracking', question: 'How can I track my order?', answer: 'Contact support with your order reference while online tracking is unavailable.' },
+          ] : dataOnlyFaqs(purchasesOpen)} />
         </div>
       </div>
     </section>
@@ -232,12 +241,15 @@ export function DataOnlyChristmasHome({ status }: { status: SeasonStatus }) {
   useEffect(loadSeasonalSerif, []);
   useReveal(root, 'guest-data-only');
   const purchasesOpen = usePurchasesOpen();
+  const databaseAvailable = useDatabaseAvailable();
+  const { provisionalAccounts } = useOperatingMode();
+  const recovery = !databaseAvailable || Boolean(provisionalAccounts);
   const christmas = isChristmasTime(status);
   return (
     <div ref={root} className="xh-home xd-home" data-phase={status.phase}>
-      <Hero status={status} purchasesOpen={purchasesOpen} />
-      <FeaturedData purchasesOpen={purchasesOpen} />
-      <Help purchasesOpen={purchasesOpen} />
+      <Hero status={status} purchasesOpen={purchasesOpen && !recovery} recovery={recovery} />
+      <FeaturedData purchasesOpen={purchasesOpen && !recovery} recovery={recovery} />
+      <Help purchasesOpen={purchasesOpen && !recovery} recovery={recovery} />
       <SignOff christmas={christmas} />
     </div>
   );
