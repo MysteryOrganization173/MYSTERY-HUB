@@ -38,7 +38,8 @@ import { modified } from '../common/DataOnlyNavigation';
  */
 export function DataOnlyHome() {
   const {provisionalAccounts} = useOperatingMode();
-  if (provisionalAccounts) return <DataOnlyGuestHome />;
+  const databaseAvailable = useDatabaseAvailable();
+  if (!databaseAvailable || provisionalAccounts) return <SeasonalDataOnlyHome publicOnly fallback={<DataOnlyGuestHome />} />;
   return <DataOnlyAccountHome />;
 }
 
