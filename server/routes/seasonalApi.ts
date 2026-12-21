@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { parseSeasonSetting, serverSeasonStatus } from '../../shared/seasonal.js';
 import { greetingCreationAvailable, greetingCreationOffered } from '../services/experienceService.js';
 
@@ -9,6 +9,17 @@ import { greetingCreationAvailable, greetingCreationOffered } from '../services/
  * and no preview, query parameter or account can turn it on for other visitors.
  */
 export const seasonalRouter = Router();
+
+// Recovery presentation is public calendar/configuration only. Never query storage or advertise greetings.
+export function recoverySeasonalStatus(_req: Request, res: Response) {
+  const now = new Date();
+  const { active, pack, phase, date, daysToChristmas, daysToNewYear, source } = serverSeasonStatus(process.env.SEASONAL_EXPERIENCE, now);
+  res.set('Cache-Control', 'no-store').json({
+    active, pack, phase, date, daysToChristmas, daysToNewYear, source,
+    scheduledPack: parseSeasonSetting(process.env.SEASONAL_EXPERIENCE),
+    serverTime: now.toISOString(), greetings: { createPath: null },
+  });
+}
 
 seasonalRouter.get('/status', async (_req, res) => {
   try {

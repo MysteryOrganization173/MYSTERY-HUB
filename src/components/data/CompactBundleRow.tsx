@@ -14,21 +14,24 @@ interface CompactBundleRowProps {
   bundle: DataBundle;
   onBuy: (bundle: DataBundle) => void;
   directWelcomeOffer?: WelcomeOffer | null;
+  readOnly?: boolean;
 }
 
 export const CompactBundleRow: React.FC<CompactBundleRowProps> = ({
   bundle,
   onBuy,
   directWelcomeOffer,
+  readOnly = false,
 }) => {
-  const welcomePrice = welcomePriceForBundle(bundle, directWelcomeOffer);
+  const welcomePrice = readOnly ? null : welcomePriceForBundle(bundle, directWelcomeOffer);
   // One price per row: the eligible first-order price, else a server campaign price, else the bundle price.
-  const campaignPrice = welcomePrice ? null : campaignPriceForBundle(bundle);
+  const campaignPrice = readOnly || welcomePrice ? null : campaignPriceForBundle(bundle);
   const network = GHANA_NETWORKS[bundle.network];
   const [tapped, confirmTap] = useTapFeedback();
   // While new payments are paused the row still opens checkout's review (the price and the pause), but never says Buy.
-  const verb = usePurchasesOpen() ? 'Buy' : 'View';
-  const buy = () => { confirmTap(); onBuy(bundle); };
+  const purchasesOpen = usePurchasesOpen();
+  const verb = readOnly ? 'Paused' : purchasesOpen ? 'Buy' : 'View';
+  const buy = () => { if (!readOnly) { confirmTap(); onBuy(bundle); } };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -42,10 +45,10 @@ export const CompactBundleRow: React.FC<CompactBundleRowProps> = ({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={buy}
-      onKeyDown={handleKeyDown}
+      role={readOnly ? undefined : "button"}
+      tabIndex={readOnly ? undefined : 0}
+      onClick={readOnly ? undefined : buy}
+      onKeyDown={readOnly ? undefined : handleKeyDown}
       data-tapped={tapped}
       aria-label={`${verb} ${bundle.dataAmount} ${network.name} data${welcomePrice ? '. '+welcomePrice.description : campaignPrice ? '. '+campaignPrice.description : ` for GH₵${bundle.priceGhc.toFixed(2)}`}`}
       className="mh-press group relative rounded-2xl border border-slate-800/90 hover:border-[#00c365]/50 bg-[#0e141a] hover:bg-[#111922] p-2.5 min-[390px]:p-3 sm:p-3.5 flex items-center justify-between gap-2.5 sm:gap-3 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00c365] active:bg-[#131d26]"
@@ -92,7 +95,7 @@ export const CompactBundleRow: React.FC<CompactBundleRowProps> = ({
           className="mh-buy min-h-11 px-2.5 min-[360px]:px-3.5 rounded-xl border border-[#00c365]/50 bg-[#00c365]/[0.14] text-[#5ae6a0] group-hover:bg-[#00c365] group-hover:border-[#00c365] group-hover:text-[#03160c] group-focus-visible:bg-[#00c365] group-focus-visible:text-[#03160c] font-bold text-sm flex items-center justify-center gap-1 shrink-0"
         >
           <span>{verb}</span>
-          <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 max-[389px]:hidden" />
+          {!readOnly && <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 max-[389px]:hidden" />}
         </span>
       </div>
     </div>

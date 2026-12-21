@@ -89,9 +89,9 @@ export function SeasonalMemberHome({ view, fallback }: { view: MemberHomeViewPro
 }
 
 /** The signed-out Data-only homepage in season; `fallback` (the ordinary Data-only homepage) otherwise or on failure. */
-export function SeasonalDataOnlyHome({ fallback }: { fallback: ReactNode }) {
+export function SeasonalDataOnlyHome({ fallback, publicOnly = false }: { fallback: ReactNode; publicOnly?: boolean }) {
   const season = useSeason();
-  if (!season.active || season.status.pack !== 'christmas-2026') return <>{fallback}</>;
+  if (!(publicOnly ? season.shellActive : season.active) || season.status.pack !== 'christmas-2026') return <>{fallback}</>;
   return <SeasonalBoundary fallback={fallback}><Suspense fallback={<div className="mh-season-home-wait" aria-busy="true" />}><DataOnlyChristmasHome status={season.status} /></Suspense></SeasonalBoundary>;
 }
 

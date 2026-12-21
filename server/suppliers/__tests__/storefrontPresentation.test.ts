@@ -7,6 +7,7 @@ import { FinanceStore } from '../../db/financeStore.js';
 import { enforceOperatingMode } from '../../middleware/operatingMode.js';
 import { adminServiceControlRouter } from '../../routes/serviceControlApi.js';
 import { mountDatabaseMode } from '../../services/databaseReadiness.js';
+import { recoverySeasonalStatus } from '../../routes/seasonalApi.js';
 import { operatingStatus } from '../../services/operatingMode.js';
 import { websitePresentation } from '../../services/websitePresentation.js';
 import { resolveStorefrontStatus } from '../../../src/utils/storefrontStatus.js';
@@ -132,4 +133,27 @@ test('database maintenance intercepts presentation and protected routes before a
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
+});
+
+
+test('recovery seasonal status serves calendar only, while protected requests remain closed', async t => {
+  const saved = process.env.SEASONAL_EXPERIENCE;
+  process.env.SEASONAL_EXPERIENCE = 'christmas-2026';
+  t.after(() => { if (saved === undefined) delete process.env.SEASONAL_EXPERIENCE; else process.env.SEASONAL_EXPERIENCE = saved; });
+  const app = express();
+  app.get('/api/seasonal/status', recoverySeasonalStatus);
+  mountDatabaseMode(app, { maintenance: true, expectedName: undefined, offlineStorefront: true }, async () => { throw new Error('Unexpected DB probe'); });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+  const response = await fetch(origin + '/api/seasonal/status');
+  assert.equal(response.status, 200);
+  const season = await response.json();
+  assert.equal(season.scheduledPack, 'christmas-2026');
+  assert.equal(season.greetings.createPath, null);
+  for (const [path, method] of [['/api/seasonal/status','POST'], ['/api/auth/login','POST'], ['/api/webhooks/paystack','POST'], ['/api/orders/my-orders','GET']]) {
+    assert.equal((await fetch(origin + path, { method })).status, 503, path);
+  }
+  assert.equal((await fetch(origin + '/ready')).status, 503);
 });

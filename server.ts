@@ -1,3 +1,4 @@
+import { recoverySeasonalStatus } from './server/routes/seasonalApi.js';
 import { provisionalAccountsGate, provisionalAccountsStatus, verifyProvisionalAccounts } from './server/services/provisionalAccounts.js';
 import {websitePresentation} from './server/services/websitePresentation.js';
 import {paidDelayedOrdersRouter,adminPaidDelayedOrdersRouter} from './server/routes/paidDelayedOrdersApi.js';
@@ -41,6 +42,11 @@ const PORT = process.env.PORT || 3000;
 const database = databaseMode(process.env);
 
 app.use(corsMiddleware);
+
+// Public seasonal presentation must remain independent of recovery readiness and authorization.
+if (database.offlineStorefront || database.provisionalRecovery || database.provisionalAccounts) {
+  app.get('/api/seasonal/status', recoverySeasonalStatus);
+}
 
 // Root-level health check endpoint for monitoring & Render checks
 app.get('/health', (_req, res) => {
