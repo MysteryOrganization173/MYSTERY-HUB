@@ -71,7 +71,7 @@ if (database.provisionalAccounts) {
   app.get('/api/operating-mode', async (_req,res) => res.set('Cache-Control','no-store').json({
     ...provisionalAccountsStatus, presentation:'DATA_ONLY_WEBSITE', databaseAvailable:await checkAccounts(),
   }));
-  app.use(provisionalAccountsGate);
+  app.use(provisionalAccountsGate(checkAccounts));
   app.use(express.json({limit:'16kb'}));
   app.use('/api', apiRouter);
   app.use(createPublicHtmlRouter(path.resolve(__dirname, 'dist')));

@@ -42,19 +42,21 @@ const authMethods: Record<string, string> = {
   '/api/auth/change-password': 'POST', '/api/auth/profile': 'PATCH', '/api/auth/receipt-email': 'PUT',
 };
 
-export const provisionalAccountsGate: RequestHandler = (req, res, next) => {
-  res.locals.operatingStatus = provisionalAccountsStatus;
-  res.locals.recoveryPresentation = 'DATA_ONLY_WEBSITE';
-  if (!/^\/api(?:\/|$)/i.test(req.path) && (req.method === 'GET' || req.method === 'HEAD')) {
-    next();
-    return;
-  }
-  if (authMethods[req.path] === req.method) {
-    res.set('Cache-Control', 'no-store');
-    next();
-    return;
-  }
-  res.status(503).set({'Cache-Control':'no-store','Retry-After':'60'}).json({
-    code:'PROVISIONAL_ACCOUNTS_ONLY', error:'This service is temporarily unavailable.',
-  });
-};
+export function provisionalAccountsGate(isReady: () => Promise<boolean>): RequestHandler {
+  return async (req, res, next) => {
+    res.locals.operatingStatus = provisionalAccountsStatus;
+    res.locals.recoveryPresentation = 'DATA_ONLY_WEBSITE';
+    if (!/^\/api(?:\/|$)/i.test(req.path) && (req.method === 'GET' || req.method === 'HEAD')) {
+      next();
+      return;
+    }
+    if (authMethods[req.path] === req.method && await isReady().catch(() => false)) {
+      res.set('Cache-Control', 'no-store');
+      next();
+      return;
+    }
+    res.status(503).set({'Cache-Control':'no-store','Retry-After':'60'}).json({
+      code:'PROVISIONAL_ACCOUNTS_ONLY', error:'This service is temporarily unavailable.',
+    });
+  };
+}

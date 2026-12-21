@@ -32,7 +32,8 @@ test('provisional accounts fails closed when flags, merchant policy, or TLS do n
 
 test('provisional account HTTP gate excludes all payment, tracking, supplier and staff dispatch', async () => {
   const app = express();
-  app.use(provisionalAccountsGate, (_req,res) => res.sendStatus(204));
+  let ready = true;
+  app.use(provisionalAccountsGate(async () => ready), (_req,res) => res.sendStatus(204));
   const server = app.listen(0,'127.0.0.1');
   await once(server,'listening');
   const address = server.address();
@@ -46,6 +47,9 @@ test('provisional account HTTP gate excludes all payment, tracking, supplier and
     }
     assert.equal((await fetch(base+'/api/auth/login',{method:'POST'})).status,204);
     assert.equal((await fetch(base+'/api/auth/me')).status,204);
+    ready = false;
+    assert.equal((await fetch(base+'/api/auth/login',{method:'POST'})).status,503);
+    assert.equal((await fetch(base+'/api/auth/me')).status,503);
   } finally { await new Promise<void>(resolve=>server.close(()=>resolve())); }
 });
 
@@ -68,7 +72,7 @@ test('isolated PostgreSQL accounts use the existing lifecycle and cannot promote
     query: (config: pg.QueryConfig) => pool.query({...config, values:[database,'mh_provisional_runtime']}),
   } as Pick<pg.Pool,'query'>), true);
   const app = express();
-  app.use(provisionalAccountsGate, express.json());
+  app.use(provisionalAccountsGate(async () => true), express.json());
   app.use('/api', apiRouter);
   const server = app.listen(0,'127.0.0.1');
   await once(server,'listening');
