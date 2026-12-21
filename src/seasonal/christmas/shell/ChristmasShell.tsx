@@ -10,7 +10,7 @@ import { isChristmasPhase, type SeasonStatus } from '../../../../shared/seasonal
 import { loadSeasonalSerif } from '../font';
 import { isInstalledApp } from '../../../pwa/appEnvironment';
 import { openNotificationSettings } from '../../../components/pwa/NotificationsEntry';
-import { useOperatingMode } from '../../../context/OperatingMode';
+import { useDatabaseAvailable, useOperatingMode } from '../../../context/OperatingMode';
 import { openTrackOrder, revealOnPage } from '../../../utils/revealOnPage';
 
 /**
@@ -201,7 +201,8 @@ export function ChristmasFooter({ status }: { status: SeasonStatus }) {
  */
 export function DataOnlyChristmasFooter({ status, page }: { status: SeasonStatus; page: string }) {
   const { setActivePage, openDataPage } = useApp();
-  const { newPaystackPayments } = useOperatingMode();
+  const { newPaystackPayments, provisionalAccounts } = useOperatingMode();
+  const recovery = !useDatabaseAvailable() || Boolean(provisionalAccounts);
   const { contact } = BUSINESS_CONFIG;
   const christmas = isChristmasPhase(status.phase);
   const year = new Date().getFullYear();
@@ -269,7 +270,7 @@ export function DataOnlyChristmasFooter({ status, page }: { status: SeasonStatus
         <div className="xs-footer-legal">
           {newPaystackPayments
             ? <p className="xs-footer-pay"><ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" /><span>Secure Mobile Money checkout</span>{['MTN MoMo', 'Telecel Cash', 'AT Money'].map(method => <b key={method}>{method}</b>)}</p>
-            : <p className="xs-footer-pay"><PauseCircle className="h-4 w-4 shrink-0" aria-hidden="true" /><span>New payments are temporarily unavailable. Order tracking, receipts and support remain open.</span></p>}
+            : <p className="xs-footer-pay"><PauseCircle className="h-4 w-4 shrink-0" aria-hidden="true" /><span>{recovery ? 'New payments and online order tracking are temporarily unavailable. Contact support for help.' : 'New payments are temporarily unavailable. Order tracking, receipts and support remain open.'}</span></p>}
           <p className="xs-footer-copy">© {year} Mystery Hub · {contact.supportLocation}
             <a href="/admin" onClick={event => go(event, () => setActivePage('admin'))} className="xs-footer-staff">Staff Portal</a></p>
         </div>
