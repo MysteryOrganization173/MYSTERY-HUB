@@ -172,7 +172,7 @@ export class ServiceControlService {
       try { FulfilmentService.resolveRoute({ service: scope.service, network: scope.network }); } catch { route = 'unavailable'; }
       return { ...scope, control, ...(scope.id==='data:mtn'?{restorationAvailable:Boolean(this.restorationReader()) && supplierFundingEnabled()}:{}), blocksPurchases: blocksPurchases(control.state), products: dataProducts ? { enabled, total: dataProducts.length } : null, paymentPermitted: sharedMerchantCheckoutAvailable(scope.service), route };
     });
-    const audit = (await AdminAuditStore.findRecent(300)).filter((a) => a.action.startsWith('service_control_') || a.action.startsWith('service_announcement_')).slice(0, 30);
+    const audit = (await AdminAuditStore.findRecent(300)).filter((a) => a.action.startsWith('service_control_') || a.action.startsWith('service_announcement_') || a.action === 'website_presentation_changed').slice(0, 30);
     return { serverDate: accraDate(this.now()), controls: { version: controls.version, source: controls.source, unreadable: Boolean(controls.unreadable) }, announcements: { version: announcements.version, source: announcements.source, items: announcements.items }, scopes, audit };
   }
 

@@ -1,3 +1,4 @@
+import {websitePresentation} from './server/services/websitePresentation.js';
 import {paidDelayedOrdersRouter,adminPaidDelayedOrdersRouter} from './server/routes/paidDelayedOrdersApi.js';
 import {recipientWatchRouter,adminRecipientWatchRouter} from './server/routes/recipientWatchApi.js';
 import {enforceOperatingMode} from './server/middleware/operatingMode.js';
@@ -48,12 +49,15 @@ app.get('/health', (_req, res) => {
   });
 });
 
-mountDatabaseMode(app, database);
-if (database.provisionalRecovery) {
+const databaseReady = mountDatabaseMode(app, database);
+if (database.provisionalRecovery || database.offlineStorefront) {
   app.use(createPublicHtmlRouter(path.resolve(__dirname, 'dist')));
 }
 app.get('/api/operating-mode', async (_req,res) => {
-  res.set('Cache-Control','no-store').json(await operatingStatus());
+  const status = await operatingStatus();
+  const databaseAvailable = status.revision !== 'unavailable' && await databaseReady();
+  const presentation = await websitePresentation(databaseAvailable);
+  res.set('Cache-Control','no-store').json({ ...status, presentation, databaseAvailable });
 });
 app.use(enforceOperatingMode);
 app.use(campaignShortRouter);
@@ -127,9 +131,9 @@ app.use('/api/mystery-ai/feedback', mysteryAiFeedbackRouter);
 // Setup Vite in development or static serving in production
 async function startServer() {
   if (database.maintenance) {
-    app.listen(PORT, () => console.log(database.provisionalRecovery
-      ? 'Mystery Hub is serving provisional recovery without account access or workers.'
-      : 'Mystery Hub is running in database maintenance mode.'));
+    app.listen(PORT, () => console.log(database.offlineStorefront
+      ? 'Mystery Hub is serving the public storefront without a database connection or workers.'
+      : 'Mystery Hub is running in database maintenance mode without workers.'));
     return;
   }
   await requireRestoredDatabase(database.expectedName);

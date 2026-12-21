@@ -1,3 +1,4 @@
+import {useWebsitePresentation} from '../../context/WebsitePresentation';
 import {PaidDelayedOrder} from './PaidDelayedOrder';
 import {RecipientWatchPanel} from './RecipientWatchPanel';
 import {CheckoutAssistance} from './CheckoutAssistance';
@@ -69,7 +70,7 @@ export const CheckoutModal: React.FC = () => {
     showToast,
   } = useApp();
   const {mode,newPaystackPayments} = useOperatingMode();
-  const dataOnly = mode === 'DATA_ONLY';
+  const dataOnly = useWebsitePresentation() === 'DATA_ONLY_WEBSITE' || mode === 'DATA_ONLY';
   const serviceStatus = useServiceStatus();
   const { initializeServerPayment, isInitializing, loadingPhase } = usePaystack(`${sessionToken||'guest'}:${isCheckoutOpen}:${checkoutBundle?.id||''}`);
 

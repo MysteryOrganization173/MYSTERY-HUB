@@ -1,3 +1,4 @@
+import type {WebsitePresentation} from '../../../../shared/websitePresentation';
 import type {OperatingMode, OperatingStatus} from '../../../../shared/operatingMode';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { commercialRequest } from '../../../services/commercialApi';
@@ -44,15 +45,28 @@ const errorText = (e: any) => e?.status === 409 ? `${e.message} Your edits are s
   : 'We could not get an answer from the server, so this may or may not have been saved. Refresh to check before trying again.';
 const loadErrorText = (e: any) => typeof e?.status === 'number' ? errorText(e) : 'We could not reach the server. Check the connection, then refresh.';
 
+type PresentationView = { presentation: WebsitePresentation; revision: string; source: 'deployment' | 'preference' };
+
 export function AdminServiceControlCenter({ token }: { token: string }) {
   const [operating,setOperating] = useState<OperatingStatus|null>(null);
   const [modeBusy,setModeBusy] = useState(false);
+  const [presentation, setPresentation] = useState<PresentationView | null>(null);
+  const [presentationBusy, setPresentationBusy] = useState(false);
+  const [presentationError, setPresentationError] = useState('');
   const [view, setView] = useState<AdminView | null>(null);
   const [loading, setLoading] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [sheet, setSheet] = useState<{ kind: 'control'; scope: ScopeView } | { kind: 'announcement'; item: Announcement | null } | null>(null);
   const generation = useRef(0);
   const refresh = useCallback(async () => {
     const mine = ++generation.current; setLoading(true); setError('');
+    setPresentationError('');
+    const presentationRequest = commercialRequest('admin/service-control/website-presentation', token)
+      .then(value => { if (generation.current === mine) setPresentation(value); })
+      .catch(() => {
+        if (generation.current !== mine) return;
+        setPresentation(null);
+        setPresentationError('The website presentation preference could not be loaded. The deployment setting still applies.');
+      });
     try {
       const [next,mode] = await Promise.all([commercialRequest('admin/service-control', token),commercialRequest('admin/service-control/operating-mode',token)]);
       if (generation.current !== mine) return;
@@ -60,10 +74,10 @@ export function AdminServiceControlCenter({ token }: { token: string }) {
       setView(next);
       setOperating(mode);
     } catch (e) { if (generation.current === mine) setError(loadErrorText(e)); } // the last confirmed view stays; every save is version-checked
-    finally { if (generation.current === mine) setLoading(false); }
+    finally { await presentationRequest; if (generation.current === mine) setLoading(false); }
   }, [token]);
   // A different session never sees the previous one's view, and a late answer for it is dropped.
-  useEffect(() => { setView(null); setOperating(null); setSheet(null); setNotice(''); void refresh(); return () => { generation.current++; }; }, [refresh]);
+  useEffect(() => { setView(null); setOperating(null); setPresentation(null); setSheet(null); setNotice(''); void refresh(); return () => { generation.current++; }; }, [refresh]);
 
   const save = async (path: 'control' | 'announcement', body: Record<string, unknown>, done: string) => {
     const result = await commercialRequest(`admin/service-control/${path}`, token, { ...body, confirmed: true });
@@ -76,23 +90,59 @@ export function AdminServiceControlCenter({ token }: { token: string }) {
   const paused = view?.scopes.filter((s) => s.blocksPurchases).length ?? 0, delayed = view?.scopes.filter((s) => s.control.state === 'delayed').length ?? 0;
   const changeMode = async (mode:OperatingMode) => {
     if (!operating || modeBusy) return;
-    const confirmation=window.prompt(`Type ${mode} to change the public storefront. Payment approval is managed separately.`);
+    const confirmation=window.prompt(`Type ${mode} to change operational service access. Website presentation and payment approval are managed separately.`);
     if (confirmation !== mode) return;
     setModeBusy(true);setError('');
     try {
       setOperating(await commercialRequest('admin/service-control/operating-mode',token,{mode,confirmation,expectedRevision:operating.revision}));
-      setNotice('Public operating mode updated.');
+      setNotice('Operating mode updated.');
     } catch (e) { setError(errorText(e)); }
     finally { setModeBusy(false); }
   };
+  const changePresentation = async (value: WebsitePresentation) => {
+    if (!presentation || presentationBusy) return;
+    const confirmation = window.prompt(`Type ${value} to confirm this website presentation.`);
+    if (confirmation !== value) return;
+    const mine = generation.current;
+    setPresentationBusy(true);
+    setPresentationError('');
+    setNotice('');
+    try {
+      const saved = await commercialRequest('admin/service-control/website-presentation', token, {
+        presentation: value, confirmation, expectedRevision: presentation.revision,
+      });
+      if (generation.current === mine) {
+        setPresentation(saved);
+        setNotice('Website presentation updated.');
+      }
+    } catch (e) {
+      if (generation.current === mine) setPresentationError(errorText(e));
+    } finally {
+      setPresentationBusy(false);
+    }
+  };
   return (
     <AdminPanel id="service-control-center" title="Service Control Center" description="Pause or reopen new purchases by service and network, and tell customers. Existing orders, payments, recovery and refunds are never affected." actions={<RefreshButton onClick={() => void refresh()} busy={loading} />}>
+      <section className="mb-4 space-y-2 rounded-xl border border-emerald-500/20 p-4">
+        <h3 className="font-semibold">Website presentation</h3>
+        {presentation && <>
+          <p>{presentation.presentation === 'FULL_WEBSITE' ? 'Full Mystery Hub website' : 'Data-only website'}</p>
+          <p className="text-sm text-slate-300">This setting controls public pages and navigation. Operations and payment authorization have their own controls.</p>
+          {presentation.source === 'deployment'
+            ? <p className="text-sm text-slate-300">A deployment setting controls presentation. Remove the override to edit the saved preference here.</p>
+            : <AdminButton disabled={loading || presentationBusy} onClick={() => void changePresentation(presentation.presentation === 'FULL_WEBSITE' ? 'DATA_ONLY_WEBSITE' : 'FULL_WEBSITE')}>
+              {presentation.presentation === 'FULL_WEBSITE' ? 'Show data-only website' : 'Show full website'}
+            </AdminButton>}
+        </>}
+        {presentationError && <p role="alert" className="text-sm text-rose-200">{presentationError}</p>}
+      </section>
       {operating && <section className="mb-4 space-y-2 rounded-xl border border-emerald-500/20 p-4">
-        <h3 className="font-semibold">Public operating mode</h3>
-        <p>{operating.mode === 'DATA_ONLY' ? 'Data only' : 'Full platform'} · {operating.newPaystackPayments ? 'New Paystack attempts permitted by configuration' : 'New Paystack payments paused'}</p>
+        <h3 className="font-semibold">Operational mode</h3>
+        <p>{operating.revision === 'unavailable' ? 'Configuration unavailable. Data-only restrictions apply.' : operating.mode === 'DATA_ONLY' ? 'Data services only' : 'Full platform'}</p>
+        <p><strong>New Paystack payments</strong> · {operating.newPaystackPayments ? 'Permitted by configuration' : 'Paused'}</p>
         <p className="text-sm text-slate-400">Restoring the full platform leaves individual payment, supplier and merchant approval controls in force.</p>
-        <AdminButton disabled={modeBusy || loading} onClick={()=>void changeMode(operating.mode==='DATA_ONLY'?'FULL_PLATFORM':'DATA_ONLY')}>
-          {operating.mode==='DATA_ONLY'?'Restore full platform':'Switch to Data only'}
+        <AdminButton disabled={modeBusy || loading || operating.revision === 'unavailable'} onClick={()=>void changeMode(operating.mode==='DATA_ONLY'?'FULL_PLATFORM':'DATA_ONLY')}>
+          {operating.mode==='DATA_ONLY'?'Allow full platform operations':'Restrict to data operations'}
         </AdminButton>
       </section>}
       <div className="space-y-5">

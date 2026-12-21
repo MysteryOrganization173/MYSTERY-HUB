@@ -76,9 +76,11 @@ export function subscribeServiceStatus(fn: () => void): () => void {
   };
 }
 
-export function useServiceStatus(): ServiceStatus {
-  const status = useSyncExternalStore(subscribeServiceStatus, getServiceStatus, getServiceStatus);
-  useEffect(() => { void refreshServiceStatus(!current.confirmed); }, []);
+const noSubscription = () => () => {};
+
+export function useServiceStatus(enabled = true): ServiceStatus {
+  const status = useSyncExternalStore(enabled ? subscribeServiceStatus : noSubscription, getServiceStatus, getServiceStatus);
+  useEffect(() => { if (enabled) void refreshServiceStatus(!current.confirmed); }, [enabled]);
   return status;
 }
 

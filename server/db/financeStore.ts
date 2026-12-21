@@ -118,12 +118,12 @@ export class FinanceStore {
     if(!pool&&process.env.NODE_ENV==='production')throw new FinanceError('Financial database unavailable.',503);
     return pool?(await pool.query('SELECT value FROM finance_config WHERE id=$1',[id])).rows[0]?.value:structuredClone(memory.config[id]);
   }
-  static async transaction<T>(userId:string,work:(tx:FinanceTx)=>Promise<T>):Promise<T> {
+  static async transaction<T>(userId:string,work:(tx:FinanceTx)=>Promise<T>, { ensureAccount = true } = {}):Promise<T> {
     const pool=getPool();
     if(!pool&&process.env.NODE_ENV==='production') throw new FinanceError('Financial database unavailable.',503);
     if(pool) {
       const client=await pool.connect();
-      try {await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`finance:${userId}`]);const tx=new FinanceTx(userId,client);await tx.account();const result=await work(tx);await client.query('COMMIT');return result;}
+      try {await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`finance:${userId}`]);const tx=new FinanceTx(userId,client);if(ensureAccount)await tx.account();const result=await work(tx);await client.query('COMMIT');return result;}
       catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
     }
     // A copy commits only on success, providing actual rollback semantics in isolated tests.

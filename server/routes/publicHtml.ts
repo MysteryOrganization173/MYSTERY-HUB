@@ -1,4 +1,6 @@
-import {dataOnlySocialHead} from '../../src/utils/socialMetadata.js';
+import { websiteInformationPath } from '../../shared/websitePresentation.js';
+import { developerPath } from '../../src/developers/routes.js';
+import {dataOnlySocialHead, pageIndexingHead} from '../../src/utils/socialMetadata.js';
 import express from 'express';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -25,16 +27,29 @@ export function createPublicHtmlRouter(distDirectory: string, readers: PublicMet
       res.status(404).type('text').send('Not found'); return;
     }
     try {
+      const presentation = res.locals.recoveryPresentation;
+      if (presentation) {
+        const search = new URLSearchParams(req.originalUrl.slice(req.path.length));
+        const developers = developerPath(presentation, req.path, search);
+        const allowed = developers || websiteInformationPath(presentation, req.path, search);
+        const home = presentation === 'DATA_ONLY_WEBSITE' ? dataOnlySocialHead('home') : pageIndexingHead('/');
+        const head = developers ? { ...home, title: 'Mystery Hub Developers', url: new URL('/developers', home.url).href }
+          : allowed && presentation === 'FULL_WEBSITE' ? pageIndexingHead(req.path) : home;
+        const html = injectSocialHead(index, {...head, noindex: true}, false);
+        res.set('X-Robots-Tag', 'noindex, nofollow');
+        if (!allowed) res.set('Retry-After', '60');
+        res.status(allowed ? 200 : 503).type('html').send(
+          html.replace('<head>', '<head><meta name="mysteryhub-provisional-recovery" content="true">'),
+        );
+        return;
+      }
       const dataPage = req.path.toLowerCase().split('/')[1];
       const page = dataPage==='results-checkers' ? 'orders' : dataPage==='data'||dataPage==='help'||dataPage==='orders'||dataPage==='admin' ? dataPage : 'home';
       const { head, status, customerSite } = res.locals.operatingStatus?.mode==='DATA_ONLY' ?
-        {head:dataOnlySocialHead(page),status:200,customerSite:false} : await resolvePublicSocialMetadata(req.originalUrl, readers);
-      const provisional=res.locals.operatingStatus?.provisionalRecovery===true;
-      if (head.noindex||provisional) res.set('X-Robots-Tag', 'noindex, nofollow');
-      const html=injectSocialHead(index, head, customerSite);
-      res.status(status).type('html').send(provisional
-        ?html.replace('<head>','<head><meta name="mysteryhub-provisional-recovery" content="true">')
-        :html);
+        {head:res.locals.websiteInformation && page !== 'orders' && page !== 'admin'
+          ? pageIndexingHead(req.path) : dataOnlySocialHead(page),status:200,customerSite:false} : await resolvePublicSocialMetadata(req.originalUrl, readers);
+      if (head.noindex) res.set('X-Robots-Tag', 'noindex, nofollow');
+      res.status(status).type('html').send(injectSocialHead(index, head, customerSite));
     } catch {
       // Never serve stale owner/product metadata or leak internal errors/PII in responses or logs.
       res.status(503).set('Retry-After', '30').type('html').send('<!doctype html><html><head><meta name="robots" content="noindex"><title>Page temporarily unavailable</title></head><body>Please try again shortly.</body></html>');

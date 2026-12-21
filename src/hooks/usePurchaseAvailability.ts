@@ -1,3 +1,4 @@
+import { useWebsitePresentation } from '../context/WebsitePresentation';
 import { useSignedInUser } from '../context/AppContext';
 import { useOperatingMode } from '../context/OperatingMode';
 
@@ -12,5 +13,6 @@ import { useOperatingMode } from '../context/OperatingMode';
 export function usePurchasesOpen(kind: 'data' | 'instant' = 'data'): boolean {
   const { mode, newPaystackPayments } = useOperatingMode();
   const user = useSignedInUser();
-  return newPaystackPayments || (mode === 'FULL_PLATFORM' && kind === 'data' && Boolean(user));
+  const presentation = useWebsitePresentation();
+  return newPaystackPayments || (presentation === 'FULL_WEBSITE' && mode === 'FULL_PLATFORM' && kind === 'data' && Boolean(user));
 }

@@ -1,3 +1,6 @@
+import { developerPathPattern } from '../developers/routes.js';
+import { websitePresentationOverride } from '../../shared/websitePresentation.js';
+
 /**
  * 3.7.3 · The first script in the page's <head>, written into index.html at build time (vite.config.ts).
  *
@@ -7,7 +10,7 @@
  * 1. Starts downloading the app (its JavaScript and styles, without running them) alongside the entry script, as the
  *    3.x preload did, now from the top of the head (in the lab this did not make ordinary pages appear sooner on a
  *    slow connection, which is already full at that moment; it costs nothing and helps where latency dominates).
- * 2. On the homepage, asks the server for the seasonal status straight away instead of after the app has downloaded.
+ * 2. On the homepage, starts the operating-status request and warms the season only after readiness is confirmed.
  *    The answer is kept on `window` for SeasonProvider, which still decides everything (see `earlySeasonAnswer`), and
  *    is the same request the app would make (same URL and headers, so the browser's copy serves the app's own check).
  * 3. When that answer says a pack applies today, starts downloading the seasonal homepage (the guest or the member
@@ -36,11 +39,14 @@ export interface StartupHintsInput {
   serifHref: string;
   /** VITE_API_BASE_URL at build time ('' when the API is on the same origin). */
   apiBase: string;
+  provisionalRecovery?: boolean;
+  presentationOverride?: string;
 }
 export type SeasonPart = 'shell' | 'pack' | 'home' | 'member';
 
 /** Paths main.tsx serves without the app. Kept in step with main.tsx (a test reads main.tsx for each of these rules). */
 export const NO_APP_PATHS = {
+  developers: developerPathPattern,
   sites: /^\/sites\/[^\/?#]/,
   greeting: /^\/g(?:\/|$)/i,
   creator: /^\/greetings\/?$/i,
@@ -50,17 +56,18 @@ export const NO_APP_PATHS = {
 } as const;
 
 /** Where SeasonProvider finds the early answer. */
+export const EARLY_OPERATING_KEY = '__mhOperatingEarly';
 export const EARLY_SEASON_KEY = '__mhSeasonEarly';
 
 /** JSON that is safe inside an inline <script> (build-time values only, but `<` never reaches the HTML parser). */
 const inline = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
 
-export function startupHintsScript({ app, seasons, serifHref, apiBase }: StartupHintsInput): string {
+export function startupHintsScript({ app, seasons, serifHref, apiBase, provisionalRecovery, presentationOverride }: StartupHintsInput): string {
   const base = apiBase.replace(/\/$/, '');
   // Written as plain ES5 so it runs in every browser that can open the page, before anything else.
   return `(function(){var p=location.pathname,q=location.search;`
     + `if(document.querySelector&&document.querySelector('meta[name="mysteryhub-provisional-recovery"][content="true"]'))return;`
-    + `if(${NO_APP_PATHS.sites}.test(p)||${NO_APP_PATHS.greeting}.test(p)||${NO_APP_PATHS.creator}.test(p)||${NO_APP_PATHS.countdown}.test(p)||${NO_APP_PATHS.templatePreview}.test(q))return;`
+    + `if(${NO_APP_PATHS.sites}.test(p)||${NO_APP_PATHS.greeting}.test(p)||${NO_APP_PATHS.creator}.test(p)||${NO_APP_PATHS.countdown}.test(p)||${NO_APP_PATHS.templatePreview}.test(q)||${NO_APP_PATHS.developers}.test(p))return;`
     + `var h=document.head,seen={};`
     + `function add(rel,href,as,cors){if(seen[rel+href])return;seen[rel+href]=1;var l=document.createElement('link');l.rel=rel;if(as)l.as=as;if(cors)l.crossOrigin='';l.href=href;h.appendChild(l)}`
     // Module preloads and style preloads are crossorigin like the scripts and stylesheets Vite inserts later;
@@ -71,16 +78,20 @@ export function startupHintsScript({ app, seasons, serifHref, apiBase }: Startup
     + `var n=p.toLowerCase().replace(/\\/+/g,'/');if(n.length>1)n=n.replace(/\\/+$/,'');`
     // Only the homepage asks early: elsewhere the season adds details that wait for the page anyway, and asking early
     // there made the page itself later in the lab (see the release document).
-    + `if(!window.fetch||(n!=='/'&&n!=='/index.html'))return;`
-    // Signed in on this device: AppContext keeps the session in localStorage ("remember me") or in sessionStorage.
+    + `if(${Boolean(provisionalRecovery)}||!window.fetch||!window.AbortSignal||!AbortSignal.timeout||(n!=='/'&&n!=='/index.html'))return;`
+    + `window.${EARLY_OPERATING_KEY}=fetch(${inline(base + '/api/operating-mode')},{cache:'no-store',signal:AbortSignal.timeout(5000)})`
+    + `.then(function(r){return r.ok?r.json():null})['catch'](function(){return null});`
+    + `window.${EARLY_SEASON_KEY}=window.${EARLY_OPERATING_KEY}.then(function(o){`
+    + `if(!o||o.provisionalRecovery===true||o.databaseAvailable!==true||!o.revision||o.revision==='unavailable'||(o.mode!=='FULL_PLATFORM'&&o.mode!=='DATA_ONLY')||typeof o.newPaystackPayments!=='boolean')return null;`
+    + `if(o.mode==='DATA_ONLY'&&(${inline(websitePresentationOverride(presentationOverride) ?? null)}||o.presentation)!=='DATA_ONLY_WEBSITE')return null;`
     + `var S=${inline(seasons)},k='mystery_hub_session_token',signedIn=false;`
     + `try{signedIn=!!localStorage.getItem(k)}catch(e){}if(!signedIn)try{signedIn=!!sessionStorage.getItem(k)}catch(e){}`
-    + `window.${EARLY_SEASON_KEY}=fetch(${inline(base + '/api/seasonal/status')},{headers:{Accept:'application/json'}})`
+    + `return fetch(${inline(base + '/api/seasonal/status')},{headers:{Accept:'application/json'}})`
     + `.then(function(r){return r.ok?r.json():null}).then(function(d){`
     + `if(!d||typeof d!=='object')return null;window.${EARLY_SEASON_KEY}Answer={data:d,at:Date.now()};`
     + `var s=d.active===true&&typeof d.scheduledPack==='string'&&Object.prototype.hasOwnProperty.call(S,d.scheduledPack)&&S[d.scheduledPack];if(!s)return d;`
     + `warm(s.shell);if(!signedIn)warm(s.pack);warm(signedIn?s.member:s.home);`
-    + `add('stylesheet',${inline(serifHref)});return d})['catch'](function(){return null})})();`;
+    + `add('stylesheet',${inline(serifHref)});return d})})['catch'](function(){return null})})();`;
 }
 
 /** The early answer, if it arrived before the app started: `{ data, at }` as the page received it, else null. */

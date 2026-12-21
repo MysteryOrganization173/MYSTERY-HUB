@@ -154,12 +154,17 @@ test('provisional recovery protects historical data and serves only a recovery s
     assert.equal(probes,1);
     const mode=await fetch(base+'/api/operating-mode');
     assert.equal(mode.headers.get('cache-control'),'no-store');
-    assert.deepEqual(await mode.json(),{mode:'DATA_ONLY',revision:'provisional-recovery',newPaystackPayments:false,provisionalRecovery:true});
-    for(const path of ['/','/data','/help','/orders','/admin','/sites/example?owner_preview=1']){
+    assert.deepEqual(await mode.json(),{mode:'DATA_ONLY',revision:'provisional-recovery',newPaystackPayments:false,provisionalRecovery:true,presentation:'FULL_WEBSITE',databaseAvailable:false});
+    for(const path of ['/','/data','/help','/orders','/admin','/marketplace','/creative-studio','/developers/docs','/developers/reference/payments','/developers/sandbox']){
       const shell=await fetch(base+path);
       assert.equal(shell.status,200);
       assert.equal(shell.headers.get('x-robots-tag'),'noindex, nofollow');
       assert.match(await shell.text(),/name="mysteryhub-provisional-recovery"/);
+    }
+    for (const path of ['/sites/example?owner_preview=1', '/sites/example', '/g/shared', '/c/shared', '/wallet', '/marketplace?owner_preview=1']) {
+      const shell = await fetch(base+path);
+      assert.equal(shell.status, 503, path);
+      assert.match(await shell.text(), /name="mysteryhub-provisional-recovery"/);
     }
     for(const [method,path] of [
       ['GET','/api/auth/me'],['POST','/api/auth/login'],['POST','/api/auth/register'],
@@ -178,6 +183,30 @@ test('provisional recovery protects historical data and serves only a recovery s
     await new Promise<void>(resolve=>http.close(()=>resolve()));
     rmSync(dist,{recursive:true,force:true});
   }
+});
+
+test('offline storefront never probes or allows operations even with an unusable saved URL', async () => {
+  const env = {NODE_ENV:'production', DATABASE_MAINTENANCE:'true', DATABASE_OFFLINE_STOREFRONT:'true',
+    DATABASE_EXPECTED_NAME:'old_writer', DATABASE_URL:'malformed-synthetic'};
+  assert.throws(() => databaseMode({...env, DATABASE_MAINTENANCE:'false'}), /requires maintenance/);
+  assert.throws(() => databaseMode({...env, DATABASE_PROVISIONAL_RECOVERY:'true'}), /no connected recovery/);
+  assert.throws(() => databaseMode({...env, DATABASE_OFFLINE_STOREFRONT:'false'}), /verify-full TLS/);
+  const app = express();
+  const check = mountDatabaseMode(app, databaseMode(env), async () => assert.fail('offline release attempted a database probe'));
+  app.use((_req, res) => res.sendStatus(204));
+  const http = app.listen(0, '127.0.0.1');
+  try {
+    await once(http,'listening');
+    const address = http.address();
+    assert.ok(address && typeof address !== 'string');
+    const base = 'http://127.0.0.1:'+address.port;
+    assert.equal(await check(), false);
+    const ready = await fetch(base+'/ready');
+    assert.equal(ready.status, 503);
+    assert.deepEqual(await ready.json(), {status:'unavailable', maintenance:true, provisionalRecovery:true, databaseConnected:false});
+    assert.equal((await fetch(base+'/api/auth/me')).status, 503);
+    assert.equal((await fetch(base+'/api/webhooks/paystack',{method:'POST'})).status, 503);
+  } finally { await new Promise<void>(resolve=>http.close(()=>resolve())); }
 });
 
 const source=process.env.MYSTERY_PORTABILITY_POSTGRES_URL;

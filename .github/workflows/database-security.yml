@@ -119,6 +119,9 @@ jobs:
           MYSTERY_CAMPAIGN_POSTGRES_URL: postgresql://app_owner:local-owner-only@127.0.0.1:5432/mystery_campaign_test
         run: node --import tsx --test server/suppliers/__tests__/decemberCampaignPostgres.test.ts
 
+      - name: Verify storefront presentation and authorization separation
+        run: node --import tsx scripts/runTests.ts server/suppliers/__tests__/storefrontPresentation.test.ts
+
       - name: Verify Service Control Center concurrent saves and atomic audit in PostgreSQL
         env:
           MYSTERY_SERVICE_CONTROL_POSTGRES_URL: postgresql://app_owner:local-owner-only@127.0.0.1:5432/mystery_service_control_test

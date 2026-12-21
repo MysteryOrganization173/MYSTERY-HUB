@@ -1,16 +1,24 @@
 import type { Express } from 'express';
 import { getPool } from '../db/connection.js';
 import { postgresTlsConfig } from '../db/postgresTls.js';
+import { defaultWebsitePresentation, websitePresentationOverride } from '../../shared/websitePresentation.js';
 import { provisionalStatus } from '../../shared/operatingMode.js';
 
-type Config = { maintenance: boolean; expectedName: string | undefined; provisionalRecovery?: true };
+type Config = { maintenance: boolean; expectedName: string | undefined; provisionalRecovery?: true; offlineStorefront?: true };
 
 export function databaseMode(env: NodeJS.ProcessEnv): Config {
   const mode = env.DATABASE_MAINTENANCE;
   const recovery = env.DATABASE_PROVISIONAL_RECOVERY;
+  const offline = env.DATABASE_OFFLINE_STOREFRONT;
   const expectedName = env.DATABASE_EXPECTED_NAME;
   if (mode !== undefined && mode !== 'true' && mode !== 'false') throw new Error('Invalid database maintenance configuration.');
   if (recovery !== undefined && recovery !== 'true' && recovery !== 'false') throw new Error('Invalid provisional recovery configuration.');
+  if (offline !== undefined && offline !== 'true' && offline !== 'false') throw new Error('Invalid offline storefront configuration.');
+  // This path cannot open a pool, so it can serve public content while the connection is being corrected.
+  if (offline === 'true') {
+    if (mode !== 'true' || recovery === 'true') throw new Error('Offline storefront requires maintenance and no connected recovery.');
+    return { maintenance: true, expectedName: undefined, offlineStorefront: true };
+  }
   if (recovery==='true' && mode!=='true') throw new Error('Provisional recovery requires database maintenance.');
   if ((mode==='true' || expectedName!==undefined) && !/^[a-z0-9_]{1,63}$/.test(expectedName||'')) {
     throw new Error('A verified database name is required for the database switch.');
@@ -83,11 +91,12 @@ export async function requireRestoredDatabase(expectedName: string | undefined) 
 /** Register before application routes so maintenance cannot acknowledge callbacks or start writes. */
 export function mountDatabaseMode(app: Express, mode: Config,
   probe = mode.provisionalRecovery?provisionalDatabase:restoredDatabase) {
+  let checkReady = async () => !mode.maintenance;
   if (mode.expectedName) {
     const expectedName = mode.expectedName;
     let snapshot = { ready:false, expires:0 };
     let inFlight: Promise<boolean> | undefined;
-    app.get('/ready', async (_request, response) => {
+    checkReady = async () => {
       if (snapshot.expires<=Date.now()) {
         inFlight ??= Promise.resolve().then(()=>probe(expectedName)).catch(()=>false).then(ready=>{
           snapshot={ready,expires:Date.now()+(mode.provisionalRecovery?30_000:2_000)};
@@ -96,20 +105,31 @@ export function mountDatabaseMode(app: Express, mode: Config,
         });
         await inFlight;
       }
-      response.set('Cache-Control','no-store').status(snapshot.ready?200:503).json({
-        status:snapshot.ready?(mode.provisionalRecovery?'database_reachable':'ready'):'unavailable',
+      return snapshot.ready;
+    };
+    app.get('/ready', async (_request, response) => {
+      const ready = await checkReady();
+      response.set('Cache-Control','no-store').status(ready?200:503).json({
+        status:ready?(mode.provisionalRecovery?'database_reachable':'ready'):'unavailable',
         maintenance:mode.maintenance,
         ...(mode.provisionalRecovery?{provisionalRecovery:true}:{}),
       });
     });
   }
-  if (mode.provisionalRecovery) {
+  if (mode.provisionalRecovery || mode.offlineStorefront) {
     const noStore={'Cache-Control':'no-store'};
     app.get('/api/health',(_req,res)=>res.set(noStore).json({status:'ok',service:'mysteryhub-api',provisionalRecovery:true}));
-    app.get('/api/operating-mode',(_req,res)=>res.set(noStore).json(provisionalStatus));
+    const presentation = websitePresentationOverride(process.env.VITE_WEBSITE_PRESENTATION) ?? defaultWebsitePresentation;
+    if (mode.offlineStorefront) app.get('/ready', (_req, res) => res.set(noStore).status(503).json({
+      status: 'unavailable', maintenance: true, provisionalRecovery: true, databaseConnected: false,
+    }));
+    app.get('/api/operating-mode',(_req,res)=>res.set(noStore).json({
+      ...provisionalStatus, presentation, databaseAvailable: false,
+    }));
     app.use((req,res,next)=>{
       if ((req.method==='GET'||req.method==='HEAD')&&!/^\/api(?:\/|$)/i.test(req.path)) {
         res.locals.operatingStatus=provisionalStatus;
+        res.locals.recoveryPresentation=presentation;
         next();
         return;
       }
@@ -117,9 +137,10 @@ export function mountDatabaseMode(app: Express, mode: Config,
         code:'PROVISIONAL_RECOVERY',error:'Account services and order processing are temporarily paused.',
       });
     });
-    return;
+    return async () => false;
   }
   if (mode.maintenance) app.use((_request,response)=>{
     response.set({'Cache-Control':'no-store','Retry-After':'60'}).status(503).json({error:'Mystery Hub is temporarily in maintenance.'});
   });
+  return checkReady;
 }

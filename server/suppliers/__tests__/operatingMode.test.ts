@@ -39,8 +39,7 @@ test('Admin changes are versioned and the public restriction does not control th
 });
 
 test('direct routes, alternate preview paths, methods and public APIs are gated',async()=>{
-  for(const p of ['/airtime','/afa','/website-builder/edit/fixture','/sites/fixture','/marketplace/item','/creative-studio',
-    '/results-checkers','/g/example','/greetings','/countdown','/earn','/wallet','/c/example','/?isolated_template_preview=fixture',
+  for(const p of ['/website-builder/edit/fixture','/sites/fixture','/marketplace/item','/g/example','/greetings','/countdown','/wallet','/c/example','/?isolated_template_preview=fixture',
     '/data?owner_preview=1','/assets/%2e%2e%2fapp/index.html']) {
     const r=await http(p);assert.equal(r.status,503,p);assert.match(r.headers.get('x-robots-tag')!,/noindex/);
   }
@@ -51,7 +50,7 @@ test('direct routes, alternate preview paths, methods and public APIs are gated'
   for(const p of ['/api/referrals/capture','/api/finance/topups','/api/finance/transfer','/api/websites/fixture/store-checkout','/api/experiences/greetings','/api/commercial/products']) {
     assert.equal((await http(p,'POST',{})).status,503,p);
   }
-  for(const p of ['/','/data','/help','/orders','/results-checkers?order=MH-fixture']) assert.equal((await http(p)).status,204,p);
+  for(const p of ['/','/data','/help','/orders','/airtime','/afa','/website-builder','/marketplace','/creative-studio','/about','/services','/earn','/developers','/developers/reference/payments','/results-checkers','/results-checkers?order=MH-fixture']) assert.equal((await http(p)).status,204,p);
   assert.equal((await http('/api/account/orders')).status,401);
   assert.equal((await http('/api/orders/lookup/MH-FIXTURE')).status,404);
   assert.equal((await http('/api/payments/verify/MH_FIXTURE')).status,404);

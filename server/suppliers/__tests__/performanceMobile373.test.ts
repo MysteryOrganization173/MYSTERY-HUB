@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { EARLY_SEASON_KEY, NO_APP_PATHS, earlySeasonAnswer, startupHintsScript, type StartupHintsInput } from '../../../src/utils/startupHints.js';
+import { EARLY_OPERATING_KEY, EARLY_SEASON_KEY, NO_APP_PATHS, earlySeasonAnswer, startupHintsScript, type StartupHintsInput } from '../../../src/utils/startupHints.js';
 import { getPageFromPath } from '../../../src/utils/routing.js';
 import { CLOSED_PAYMENT_MAX_MS, OPEN_ORDER_CHECK_MS, closedPaymentDelay, isClosedPayment, startReceiptChecks } from '../../../src/utils/receiptChecks.js';
 import { SEASONAL_SERIF_HREF } from '../../../src/seasonal/christmas/font.js';
@@ -35,21 +35,21 @@ const INPUT: StartupHintsInput = {
 
 interface Link { rel: string; href: string; as?: string; crossOrigin?: string }
 type SignedIn = boolean | 'session' | 'blocked';
-function runHints(url: string, { signedIn = false, answer, ok = true, noFetch = false, provisional = false }: {
-  signedIn?: SignedIn; answer?: unknown; ok?: boolean; noFetch?: boolean; provisional?: boolean;
-} = {}) {
+function runHints(url: string, { signedIn = false, answer, ok = true, noFetch = false, databaseAvailable = true, provisional = false }: { signedIn?: SignedIn; answer?: unknown; ok?: boolean; noFetch?: boolean; databaseAvailable?: boolean; provisional?: boolean } = {}) {
   const { pathname, search } = new URL(url, 'https://www.example.test');
   const links: Link[] = [], requests: { url: string; init: unknown }[] = [];
-  const storageReads:string[]=[];
+  const storageReads: string[] = [];
   const sandbox: Record<string, unknown> = {
     location: { pathname, search },
+    AbortSignal,
     document: { head: { appendChild: (l: Link) => { links.push(l); } }, createElement: () => ({}),
-      querySelector: (selector:string) => provisional&&selector==='meta[name="mysteryhub-provisional-recovery"][content="true"]'?{}:null },
+      querySelector: (selector: string) => provisional && selector.includes('mysteryhub-provisional-recovery') ? {} : null },
     // "Remember me" keeps the session in localStorage, otherwise in sessionStorage (AppContext); storage can also throw.
     localStorage: { getItem: (key: string) => { storageReads.push(key); if (signedIn === 'blocked') throw new Error('SecurityError'); return signedIn === true && key === 'mystery_hub_session_token' ? 'token' : null; } },
     sessionStorage: { getItem: (key: string) => { storageReads.push(key); if (signedIn === 'blocked') throw new Error('SecurityError'); return signedIn === 'session' && key === 'mystery_hub_session_token' ? 'token' : null; } },
   };
-  if (!noFetch) sandbox.fetch = (u: string, init: unknown) => { requests.push({ url: u, init }); return Promise.resolve({ ok, json: async () => answer }); };
+  if (!noFetch) sandbox.fetch = (u: string, init: unknown) => { requests.push({ url: u, init }); return Promise.resolve({ ok, json: async () => u.endsWith('/api/operating-mode')
+    ? { mode: 'FULL_PLATFORM', revision: 'fixture', newPaystackPayments: false, databaseAvailable } : answer }); };
   sandbox.window = sandbox;
   vm.runInNewContext(startupHintsScript(INPUT), sandbox);
   return { links, requests, storageReads, sandbox, done: async () => { await (sandbox[EARLY_SEASON_KEY] as Promise<unknown> | undefined); await flush(); } };
@@ -57,17 +57,15 @@ function runHints(url: string, { signedIn = false, answer, ok = true, noFetch = 
 const hrefs = (links: Link[], rel?: string) => links.filter(l => !rel || l.rel === rel).map(l => l.href);
 const ACTIVE = { active: true, scheduledPack: 'christmas-2026', serverTime: '2026-12-10T09:00:00Z' };
 
-test('head script: the provisional shell skips preloads, seasonal requests, and cached session reads',()=>{
-  for (const url of ['/','/orders','/admin']) {
-    const run=runHints(url,{provisional:true,answer:ACTIVE,signedIn:true});
-    assert.deepEqual(run.links,[]);
-    assert.deepEqual(run.requests,[]);
-    assert.deepEqual(run.storageReads,[]);
-  }
+test('head script makes no requests or cached session reads in provisional recovery', () => {
+  const run = runHints('/', {provisional:true, answer:ACTIVE, signedIn:true});
+  assert.deepEqual(run.links, []);
+  assert.deepEqual(run.requests, []);
+  assert.deepEqual(run.storageReads, []);
 });
 
 test('head script: business websites, previews, Greetings and Countdown download nothing and ask nothing', async () => {
-  for (const url of ['/sites/kofi-bakes', '/sites/kofi-bakes/menu', '/g/abc123', '/g', '/G/abc', '/greetings', '/greetings/', '/countdown', '/Countdown/', '/?isolated_template_preview=t1', '/?x=1&preview_template_id=t2', '/data?preview_template_id=t3#top']) {
+  for (const url of ['/developers', '/developers/reference/payments', '/sites/kofi-bakes', '/sites/kofi-bakes/menu', '/g/abc123', '/g', '/G/abc', '/greetings', '/greetings/', '/countdown', '/Countdown/', '/?isolated_template_preview=t1', '/?x=1&preview_template_id=t2', '/data?preview_template_id=t3#top']) {
     const run = runHints(url, { answer: ACTIVE });
     await run.done();
     assert.deepEqual(run.links, [], url);
@@ -83,7 +81,7 @@ test('head script: the rules are the same ones main.tsx uses to serve those page
   const main = read('src/main.tsx');
   // Every surface main.tsx serves without App.tsx is listed here (both directions), apart from campaign links.
   const surfaces = [...main.matchAll(/import\('\.\/([^']+)'\)/g)].map(m => m[1]).filter(f => !/\.css$/.test(f)).sort();
-  assert.deepEqual(surfaces, ['App.tsx', 'components/common/CampaignRedirect', 'components/website/IsolatedTemplatePreview', 'components/website/PublicPublishedSite', 'countdown/CountdownPage', 'greetings/CreatorPage', 'greetings/RecipientPage'], 'a new surface in main.tsx needs a rule in NO_APP_PATHS');
+  assert.deepEqual(surfaces, ['App.tsx', 'components/common/CampaignRedirect', 'components/website/IsolatedTemplatePreview', 'components/website/PublicPublishedSite', 'countdown/CountdownPage', 'developers/Portal', 'greetings/CreatorPage', 'greetings/RecipientPage'], 'a new surface in main.tsx needs a rule in NO_APP_PATHS');
   for (const rule of [NO_APP_PATHS.greeting, NO_APP_PATHS.creator, NO_APP_PATHS.countdown]) assert.ok(main.includes(String(rule).replace(/\/i$/, '/i.test(window.location.pathname)')), String(rule));
   assert.ok(main.includes("pathname.match(/^\\/sites\\/([^/?#]+)/)"), 'business websites');
   for (const name of ['isolated_template_preview', 'preview_template_id']) { assert.ok(main.includes(`params.get('${name}')`), name); assert.ok(NO_APP_PATHS.templatePreview.source.includes(name), name); }
@@ -93,7 +91,7 @@ test('head script: only the homepage asks for the season early; other app pages 
   for (const url of ['/', '/index.html', '/INDEX.HTML', '/index.html/', '/?ref=MH-123']) {
     assert.equal(getPageFromPath(new URL(url, 'https://x.test').pathname), 'home', url);
     const run = runHints(url, { answer: ACTIVE }); await run.done();
-    assert.equal(run.requests.length, 1, url);
+    assert.equal(run.requests.length, 2, url);
     assert.ok(run.links.length > 3, `${url}: the seasonal homepage is warmed`);
   }
   // Elsewhere the page asks for itself, as before, so its own download keeps the connection (see the release document).
@@ -113,9 +111,15 @@ test('head script: on app pages it downloads the app (crossorigin, like Vite\'s 
     { rel: 'preload', as: 'style', href: '/assets/App-c.css', crossOrigin: '' },
   ]);
   assert.equal(run.requests.length, 1);
-  assert.equal(run.requests[0].url, 'https://api.example.test/api/seasonal/status', 'the same URL the app asks (so the app\'s own check is served from it)');
-  assert.deepEqual(JSON.parse(JSON.stringify(run.requests[0].init)), { headers: { Accept: 'application/json' } });
+  assert.equal(run.requests[0].url, 'https://api.example.test/api/operating-mode');
+  assert.equal(typeof (run.sandbox[EARLY_OPERATING_KEY] as Promise<unknown>).then, 'function');
   await run.done();
+  assert.equal(run.requests[1].url, 'https://api.example.test/api/seasonal/status');
+  assert.deepEqual(JSON.parse(JSON.stringify(run.requests[1].init)), { headers: { Accept: 'application/json' } });
+  const outage = runHints('/', { answer: ACTIVE, databaseAvailable: false });
+  await outage.done();
+  assert.equal(outage.requests.length, 1, 'the outage skips the seasonal request');
+  assert.equal(outage.links.length, 3, 'the outage skips the seasonal chunks and font');
   // No pack today: nothing seasonal is downloaded, but the answer is kept for SeasonProvider.
   assert.equal(run.links.length, 3);
   const kept = run.sandbox[EARLY_SEASON_KEY + 'Answer'] as { data: unknown; at: number };

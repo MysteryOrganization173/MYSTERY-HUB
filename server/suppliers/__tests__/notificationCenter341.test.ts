@@ -101,7 +101,7 @@ test('settings: the device is turned on with the same card; blocked, unsupported
 
 test('the bell is for members, carries no count, and opens the one Notification Center', () => {
   const nav = source('src/components/common/Navbar.tsx');
-  assert.match(nav, /\{user && <button type="button" onClick=\{\(\) => \{ closeMenus\(\); setSearchOpen\(false\); openNotificationCenter\(\); \}\}/);
+  assert.match(nav, /\{fullOperations && user && <button type="button" onClick=\{\(\) => \{ closeMenus\(\); setSearchOpen\(false\); openNotificationCenter\(\); \}\}/);
   // The bell holds the icon and nothing else: no number, no dot.
   assert.match(nav, /aria-label="Notifications" title="Notifications"><Bell className="w-\[18px\] h-\[18px\]" aria-hidden="true" \/><\/button>\}/);
   assert.doesNotMatch(nav, /unread|badge/i);

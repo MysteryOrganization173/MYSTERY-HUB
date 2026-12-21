@@ -1,3 +1,6 @@
+import { developerPath } from '../../src/developers/routes.js';
+import { fullWebsiteInformationPath } from '../../shared/websitePresentation.js';
+import { websitePresentation } from '../services/websitePresentation.js';
 import type { RequestHandler } from 'express';
 import { operatingStatus } from '../services/operatingMode.js';
 import { dataPublicPage, servicePausedMessage } from '../../shared/operatingMode.js';
@@ -25,14 +28,21 @@ export const enforceOperatingMode: RequestHandler = async (req,res,next) => {
       /^\/(?:@vite|@react-refresh|src|node_modules)\b/.test(req.path) && process.env.NODE_ENV !== 'production') {next();return;}
   const status = await operatingStatus();
   res.locals.operatingStatus = status;
-  if (status.mode === 'FULL_PLATFORM') { next();return; }
   if (/^\/api(?:\/|$)/i.test(req.path)) {
-    if (dataApiAllowed(req.method,req.path)) { next();return; }
+    if (status.mode === 'FULL_PLATFORM' || dataApiAllowed(req.method,req.path)) { next();return; }
     res.status(503).set('Cache-Control','no-store').json({code:'SERVICE_SUSPENDED',error:servicePausedMessage});
     return;
   }
   const search = new URLSearchParams(req.originalUrl.split('?').slice(1).join('?'));
-  if (dataPublicPage(req.path,search)) { next();return; }
+  const corePage = dataPublicPage(req.path,search);
+  const informationRoute = fullWebsiteInformationPath(req.path,search) || developerPath('FULL_WEBSITE', req.path, search);
+  if (corePage || informationRoute) {
+    if ((req.method === 'GET' || req.method === 'HEAD') && await websitePresentation(status.revision !== 'unavailable') === 'FULL_WEBSITE') {
+      res.locals.websiteInformation = true;
+      next();return;
+    }
+    if (corePage) { next();return; }
+  } else if (status.mode === 'FULL_PLATFORM') { next();return; }
   res.status(503).set({'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}).type('html').send(
     '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Service temporarily unavailable | Mystery Hub</title><h1>Service temporarily unavailable</h1><p><a href="/data">Data bundles</a> · <a href="/orders">Track an order</a> · <a href="/help">Support</a></p></html>'
   );

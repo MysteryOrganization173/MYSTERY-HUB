@@ -1,3 +1,4 @@
+import { CodeXml, ArrowUpRight } from 'lucide-react';
 import React from 'react';
 import './homepage.css';
 import '../offers/welcomeAdvert.css';
@@ -15,6 +16,7 @@ import { InstallAppPromo } from '../pwa/InstallAppPromo';
 import { CreativeStudioEntry } from '../creative/CreativeStudioEntry';
 import { useSeason } from '../../seasonal/SeasonProvider';
 import { SeasonalHome } from '../../seasonal/Seasonal';
+import { useDatabaseAvailable, useFullOperations } from '../../context/OperatingMode';
 import { DataOnlyHome } from './DataOnlyHome';
 
 export const HomePage: React.FC<{dataOnly?:boolean}> = ({dataOnly}) => {
@@ -22,9 +24,12 @@ export const HomePage: React.FC<{dataOnly?:boolean}> = ({dataOnly}) => {
   // Seasonal Experience: while a season is on for a signed-out visitor, the homepage is the season's own
   // composition (lazy-loaded; the ordinary homepage is its fallback). Off, nothing here changes.
   const season = useSeason();
+  const fullOperations = useFullOperations();
 
   // Emergency Data-only mode: its own guest and signed-in homepages, which read only what the Data scope permits.
   if (dataOnly) return <DataOnlyHome />;
+
+  if (!fullOperations) return <NormalGuestHome />;
 
   if (isAuthChecking) {
     // While a season is on, a returning customer's session check holds the season's quiet placeholder, so the page
@@ -56,17 +61,27 @@ export const HomePage: React.FC<{dataOnly?:boolean}> = ({dataOnly}) => {
 
 /** The ordinary signed-out homepage. It is also the fallback if the seasonal homepage cannot load. */
 export function NormalGuestHome() {
+  const databaseAvailable = useDatabaseAvailable();
+  const fullOperations = useFullOperations();
   return (
     <div className="home-page space-y-0">
       <Hero />
       <QuickServicesBar />
-      <HomeFeaturedData />
+      {databaseAvailable && <HomeFeaturedData />}
       {/* P0-C: install card (renders nothing where installing cannot work). Layout around it belongs to Homepage V3. */}
       <div className="home-container home-install-band empty:hidden"><InstallAppPromo /></div>
-      <HomeWebsiteSection />
-      <HomeMarketplaceSection />
+      <HomeWebsiteSection readOnly={!fullOperations} />
+      <HomeMarketplaceSection readOnly={!fullOperations} />
       <div className="home-container home-creative-entry mt-2 mb-10 sm:mb-14"><CreativeStudioEntry variant="home" /></div>
       <HomeComingSoonSection />
+      <div className="home-container my-10">
+        <a href="/developers" className="flex items-center gap-4 rounded-2xl border border-emerald-400/20 bg-emerald-400/5 p-5 sm:p-7 hover:border-emerald-400/60">
+          <CodeXml className="shrink-0 text-emerald-400" size={30}/>
+          <div><h2 className="text-xl font-semibold">Mystery Hub Developers</h2>
+            <p className="mt-1 text-sm text-slate-300">Explore planned APIs and try a simulated data bundle request.</p></div>
+          <ArrowUpRight className="ml-auto shrink-0 text-emerald-300"/>
+        </a>
+      </div>
       <div className="home-container home-help">
         <WhyMysteryHub />
         <HomeFaqPreview />

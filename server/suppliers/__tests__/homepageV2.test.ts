@@ -26,9 +26,9 @@ test('homepage V2 keeps prices and offers on their authoritative sources', () =>
 test('service directory lists only live services with honest status labels', () => {
   const services = home('QuickServicesBar.tsx');
   for (const id of ['data', 'airtime', 'website', 'earn', 'afa', 'marketplace']) assert.match(services, new RegExp(`id: '${id}'`));
-  assert.match(services, /tag: 'Free plan'/);
-  assert.match(services, /tag: 'Enquiry'/);
-  assert.match(services, /tag: 'Check Status'/);
+  assert.match(services, /tag: fullOperations \? 'Free plan' : 'Explore'/);
+  assert.match(services, /tag: fullOperations \? 'Enquiry' : 'Explore'/);
+  assert.match(services, /tag: fullOperations \? 'Check Status' : 'Explore'/);
   assert.doesNotMatch(services, /coming_soon|Coming Soon/);
   const future = home('HomeComingSoonSection.tsx');
   assert.match(future, /status === 'coming_soon'/);

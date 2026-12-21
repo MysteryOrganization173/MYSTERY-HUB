@@ -3,8 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useOperatingMode } from './context/OperatingMode';
+import { useDatabaseAvailable, useFullOperations, useOperatingMode } from './context/OperatingMode';
 import { DataOnlyNavigation, DataOnlyFooter, DataOnlyMobileNav } from './components/common/DataOnlyNavigation';
+import { useWebsitePresentation } from './context/WebsitePresentation';
+import { websiteInformationPath } from '../shared/websitePresentation';
+import { PublicServiceInformation } from './components/service/PublicServiceInformation';
 import { dataPublicPage, paymentPausedMessage } from '../shared/operatingMode';
 import React, { useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
@@ -64,12 +67,22 @@ function useOnceTrue(condition: boolean) {
 }
 
 const AppContent: React.FC = () => {
-  const { activePage: requestedPage, selectedTemplatePreview, isMysteryAiOpen, isCheckoutOpen, isStatusModalOpen, isAuthModalOpen } = useApp();
-  const {mode,newPaystackPayments} = useOperatingMode();
-  const dataOnly = mode === 'DATA_ONLY';
-  const checkerReceipt = dataOnly && requestedPage==='checkers' &&
-    dataPublicPage(window.location.pathname,new URLSearchParams(window.location.search));
-  const activePage = dataOnly && !checkerReceipt && !['home','data','orders','help','admin'].includes(requestedPage) ? 'home' : requestedPage;
+  const { activePage: requestedPage, selectedTemplatePreview, isMysteryAiOpen, isCheckoutOpen, isStatusModalOpen, isAuthModalOpen, dataProductMode } = useApp();
+  const {newPaystackPayments} = useOperatingMode();
+  const databaseAvailable = useDatabaseAvailable();
+  const presentation = useWebsitePresentation();
+  const dataOnly = presentation === 'DATA_ONLY_WEBSITE';
+  const fullOperations = useFullOperations();
+  const richFeatures = fullOperations && !dataOnly;
+  const query = new URLSearchParams(window.location.search);
+  const information = websiteInformationPath(presentation, window.location.pathname, query);
+  const checkerReceipt = requestedPage === 'checkers' && dataPublicPage(window.location.pathname, query);
+  const pageAllowed = information || richFeatures;
+  // Even if an internal shortcut navigates here, these applications require full operations.
+  const privatePage = ['business', 'editor', 'wallet'].includes(requestedPage);
+  const allowed = pageAllowed && (!privatePage || richFeatures);
+  const activePage = allowed ? requestedPage : undefined;
+  const navigationPage = activePage ?? requestedPage;
   const templatePreviewNeeded = useOnceTrue(Boolean(selectedTemplatePreview));
   const assistantNeeded = useOnceTrue(isMysteryAiOpen);
   // Seasonal Experience: only the customer shell below carries the season. The editor, Admin and My Business
@@ -94,7 +107,7 @@ const AppContent: React.FC = () => {
   }
 
   // Isolated Admin Experience
-  if (activePage === 'admin') {
+  if (activePage === 'admin' && databaseAvailable) {
     return (
       <>
         <SEOHead />
@@ -120,7 +133,7 @@ const AppContent: React.FC = () => {
         <main id="main-content" tabIndex={-1} className="min-w-0 outline-none">
           <BusinessWorkspacePage />
         </main>
-        {!dataOnly && templatePreviewNeeded && <TemplatePreviewModal />}
+        {richFeatures && templatePreviewNeeded && <TemplatePreviewModal />}
         <AuthModal />
         <AccountControls />
         {/* 3.4.1: My Account links to the Notification Center, so it opens wherever My Account does. Without the
@@ -134,83 +147,89 @@ const AppContent: React.FC = () => {
   return (
     <div className="mh-app min-h-screen bg-[#0b0f12] text-slate-100 flex flex-col font-sans selection:bg-[#00c365] selection:text-black" {...seasonShellAttributes(season, activePage)}>
       <SEOHead />
-      <SeasonalShellLayer page={activePage} />
+      <SeasonalShellLayer page={navigationPage} />
       {/* 3-zone Header Contract */}
-      {!dataOnly && <GrowthTracker />}
+      {richFeatures && <GrowthTracker />}
       <a href="#main-content" className="fixed -top-20 left-4 focus:top-3 z-[120] mh-button">Skip to content</a>
-      {dataOnly ? <DataOnlyNavigation page={activePage} /> : <Navbar />}
+      {dataOnly ? <DataOnlyNavigation page={navigationPage} /> : <Navbar />}
       {/* 3.6.3: announcements from the Service Control Center, under the header on the pages each one names. */}
-      {!dataOnly && <AnnouncementBar page={activePage} />}
+      {richFeatures && <AnnouncementBar page={navigationPage} />}
       {!newPaystackPayments && (activePage==='data' || activePage==='home') &&
-        <p role="status" className="border-b border-amber-500/20 bg-amber-400/10 px-4 py-3 text-center text-sm text-amber-100">{paymentPausedMessage}</p>}
+        <p role="status" className="border-b border-amber-500/20 bg-amber-400/10 px-4 py-3 text-center text-sm text-amber-100">{databaseAvailable ? paymentPausedMessage : 'New payments are temporarily unavailable. Contact support for help with an existing order.'}</p>}
 
       {/* Main Content Area */}
       <main id="main-content" tabIndex={-1} className="flex-1 min-w-0">
-        {activePage === 'home' && <HomePage dataOnly={dataOnly} />}
-        {activePage === 'data' && <DataPage />}
-        {activePage === 'website' && <WebsiteBuilderPage />}
-        {activePage === 'marketplace' && <MarketplacePage />}
-        {activePage === 'creative' && <CreativeStudioPage />}
-        {activePage === 'checkers' && <ResultsCheckersPage />}
-        {activePage === 'services' && <MoreServicesPage />}
-        {activePage === 'afa' && <AfaRegistrationPage />}
-        {activePage === 'about' && <AboutPage />}
-        {activePage === 'help' && <HelpPage />}
-        {activePage === 'orders' && <OrdersPage />}
-        {activePage === 'earn' && <MysteryEarnPage />}
-        {activePage === 'wallet' && <WalletPage />}
-        {activePage === 'app' && <AppLandingPage />}
+        {!allowed ? <section className="help-intro home-container">
+          <h1>Service temporarily unavailable</h1>
+          <p>Visit <a className="underline" href="/help">Help &amp; FAQs</a> for support.</p>
+        </section> : <>
+          {activePage === 'home' && <HomePage dataOnly={dataOnly} />}
+          {activePage === 'data' && (!databaseAvailable || dataProductMode === 'airtime' && !richFeatures
+            ? <PublicServiceInformation service={dataProductMode === 'airtime' ? 'airtime' : 'data'} /> : <DataPage />)}
+          {activePage === 'website' && (richFeatures ? <WebsiteBuilderPage /> : <PublicServiceInformation service="website" />)}
+          {activePage === 'marketplace' && (richFeatures ? <MarketplacePage /> : <PublicServiceInformation service="marketplace" />)}
+          {activePage === 'creative' && (richFeatures ? <CreativeStudioPage /> : <PublicServiceInformation service="creative" />)}
+          {activePage === 'checkers' && (databaseAvailable && (richFeatures || checkerReceipt)
+            ? <ResultsCheckersPage /> : <PublicServiceInformation service="checkers" />)}
+          {activePage === 'services' && <MoreServicesPage />}
+          {activePage === 'afa' && (richFeatures ? <AfaRegistrationPage /> : <PublicServiceInformation service="afa" />)}
+          {activePage === 'about' && <AboutPage />}
+          {activePage === 'help' && <HelpPage />}
+          {activePage === 'orders' && (databaseAvailable ? <OrdersPage /> : <PublicServiceInformation service="orders" />)}
+          {activePage === 'earn' && (richFeatures ? <MysteryEarnPage /> : <PublicServiceInformation service="earn" />)}
+          {activePage === 'admin' && <PublicServiceInformation service="admin" />}
+          {activePage === 'wallet' && <WalletPage />}
+          {activePage === 'app' && <AppLandingPage />}
+        </>}
       </main>
 
       {/* Footer (the season's own footer while a pack applies; the ordinary one otherwise) */}
-      {dataOnly ? <SeasonalDataOnlyFooter page={activePage} fallback={<DataOnlyFooter />} /> : <SeasonalFooter fallback={<Footer />} />}
+      {dataOnly ? <SeasonalDataOnlyFooter page={navigationPage} fallback={<DataOnlyFooter />} /> : <SeasonalFooter fallback={<Footer />} />}
 
       {/* Mobile Sticky Bottom Nav (<15% viewport height cap) */}
-      {dataOnly ? <DataOnlyMobileNav page={activePage} /> : <MobileNav />}
+      {dataOnly ? <DataOnlyMobileNav page={navigationPage} /> : <MobileNav />}
 
       {/* Global Interactive Overlays */}
-      <CheckoutModal />
-      <OrderStatusModal />
-      {!dataOnly && <AnnouncementModal page={activePage} blocked={isCheckoutOpen || isStatusModalOpen || isAuthModalOpen} />}
-      {!dataOnly && templatePreviewNeeded && <TemplatePreviewModal />}
-      {!dataOnly && <WaitlistModal />}
-      <AuthModal />
-      <AccountControls />
-      {!dataOnly && <MarketplaceInquiryModal />}
+      {databaseAvailable && <><CheckoutModal /><OrderStatusModal /></>}
+      {richFeatures && <AnnouncementModal page={navigationPage} blocked={isCheckoutOpen || isStatusModalOpen || isAuthModalOpen} />}
+      {richFeatures && templatePreviewNeeded && <TemplatePreviewModal />}
+      {richFeatures && <WaitlistModal />}
+      {databaseAvailable && <><AuthModal /><AccountControls /></>}
+      {richFeatures && <MarketplaceInquiryModal />}
       <ToastContainer />
-      {!dataOnly && assistantNeeded && <MysteryAiAssistant />}
-      {!dataOnly && <AppLaunchLayer />}
-      {!dataOnly && <InvitationLayer />}
-      {!dataOnly && <NotificationsEntryHost />}
-      {!dataOnly && <NotificationCenterHost />}
+      {richFeatures && assistantNeeded && <MysteryAiAssistant />}
+      {richFeatures && <AppLaunchLayer />}
+      {richFeatures && <InvitationLayer />}
+      {richFeatures && <NotificationsEntryHost />}
+      {richFeatures && <NotificationCenterHost />}
     </div>
   );
 };
 
 export default function App() {
-  const {mode} = useOperatingMode();
+  const fullOperations = useFullOperations();
+  const presentation = useWebsitePresentation();
+  const databaseAvailable = useDatabaseAvailable();
   // Check if running inside an isolated preview iframe
   const searchParams = new URLSearchParams(window.location.search);
   const isolatedTemplateId =
     searchParams.get('isolated_template_preview') ||
     searchParams.get('preview_template_id');
 
-  if (mode === 'FULL_PLATFORM' && isolatedTemplateId) {
+  if (fullOperations && presentation === 'FULL_WEBSITE' && isolatedTemplateId) {
     return <IsolatedTemplatePreview templateId={isolatedTemplateId} />;
   }
 
   // Check if viewing a public published website (/sites/:slug)
   const pathname = window.location.pathname;
   const siteSlugMatch = pathname.match(/^\/sites\/([^/?#]+)/);
-  if (mode === 'FULL_PLATFORM' && siteSlugMatch && siteSlugMatch[1]) {
+  if (fullOperations && presentation === 'FULL_WEBSITE' && siteSlugMatch && siteSlugMatch[1]) {
     return <PublicPublishedSite slug={siteSlugMatch[1]} />;
   }
 
   return (
     <AppProvider>
-      <SeasonProvider>
-        <AppContent />
-      </SeasonProvider>
+      {databaseAvailable && (fullOperations || presentation === 'DATA_ONLY_WEBSITE') ? <SeasonProvider><AppContent /></SeasonProvider> : <AppContent />}
     </AppProvider>
   );
 }
