@@ -201,10 +201,33 @@ test('PostgreSQL transactional notification lifecycle and operational security',
    assert.equal(config.status,200);
    assert.equal((await config.json()).enabled,true);
    const device={subscription:{...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/STAFF-FIXTURE'}};
+   // Customer opt-in is available in DATA_ONLY, but never enrolls a device for staff alerts.
+   assert.equal((await request('/api/notifications/subscriptions',undefined,'PUT',device)).status,401);
+   assert.equal((await request('/api/notifications/inbox')).status,401);
+   assert.equal((await request('/api/notifications/inbox',tokens.buyer1)).status,200);
+   const preferencesBeforeLegacy=await service.preferences('admin');
    const legacy=await request('/api/notifications/subscriptions',tokens.admin,'PUT',device);
-   assert.equal(legacy.status,503);assert.equal((await legacy.json()).code,'SERVICE_SUSPENDED');
-   assert.equal((await request('/api/notifications/subscriptions',tokens.buyer1,'PUT',device)).status,503);
-   assert.equal((await request('/api/notifications/guest',undefined,'PUT',device)).status,503);
+   assert.equal(legacy.status,200);
+   const {deviceId:legacyDevice}=await legacy.json();
+   assert.equal((await staffOperationalRead('admin',tokens.admin)).devices.find(d=>d.id===legacyDevice)?.enrolled,false);
+   assert.deepEqual(await service.preferences('admin'),preferencesBeforeLegacy);
+   const customerDevice={subscription:{...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/DATA-ONLY-CUSTOMER'}};
+   const customer=await request('/api/notifications/subscriptions',tokens.buyer1,'PUT',customerDevice);
+   assert.equal(customer.status,200);
+   const {deviceId:customerId}=await customer.json();
+   assert.equal((await request('/api/notifications/subscriptions/'+customerId,tokens.buyer1,'DELETE')).status,200);
+   const originalGuest=process.env.WEB_PUSH_GUEST_NEWS;
+   const guestDevice={subscription:{...subscription,endpoint:'https://fcm.googleapis.com/fcm/send/DATA-ONLY-GUEST'},consent:{purposes:['marketing'],copyVersion:'invite-3.4-1'}};
+   try{
+    process.env.WEB_PUSH_GUEST_NEWS='false';
+    assert.equal((await request('/api/notifications/guest',undefined,'PUT',guestDevice)).status,503);
+    process.env.WEB_PUSH_GUEST_NEWS='true';
+    assert.equal((await request('/api/notifications/guest',undefined,'PUT',device)).status,400);
+    assert.equal((await request('/api/notifications/guest',undefined,'PUT',{...guestDevice,consent:{purposes:['transactional'],copyVersion:'invite-3.4-1'}})).status,400);
+    const guest=await request('/api/notifications/guest',undefined,'PUT',guestDevice);
+    assert.equal(guest.status,200);
+    await service.guestUnsubscribe((await guest.json()).credential);
+   }finally{if(originalGuest===undefined)delete process.env.WEB_PUSH_GUEST_NEWS;else process.env.WEB_PUSH_GUEST_NEWS=originalGuest;}
    assert.equal((await request('/api/marketplace/products')).status,503);
    assert.equal((await request(staffPath,undefined)).status,401);
    assert.equal((await request(staffPath,tokens.buyer1)).status,403);
