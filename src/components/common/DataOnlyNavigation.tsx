@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, CircleHelp, Download, Home, LayoutDashboard, LogOut, Mail, Menu, MessageCircle, PackageSearch, ReceiptText, User as UserIcon, Wifi, X, type LucideIcon } from 'lucide-react';
+import { CodeXml, ChevronDown, CircleHelp, Download, Home, LayoutDashboard, LogOut, Mail, Menu, MessageCircle, PackageSearch, ReceiptText, User as UserIcon, Wifi, X, type LucideIcon } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { ShareAppButton } from '../app/ShareAppButton';
 import { openNotificationSettings } from '../pwa/NotificationsEntry';
@@ -110,7 +110,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
           <SeasonalShell slot="logo-hat" />
         </a>
 
-        <nav aria-label="Main" className="hidden items-center gap-3 text-sm xl:gap-5 font-medium text-slate-300 lg:flex">
+        <nav aria-label="Main" className="hidden items-center gap-2 text-xs xl:text-sm xl:gap-5 font-medium text-slate-300 lg:flex">
           {DESTINATIONS.map(destination => {
             const current = isCurrent(destination);
             return (
@@ -121,6 +121,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
               </a>
             );
           })}
+          <a className="inline-flex items-center gap-1 min-h-11 text-emerald-300" href="/developers"><CodeXml size={16}/>Developers</a>
         </nav>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
@@ -182,6 +183,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
                 <section aria-labelledby="data-menu-site">
                   <h2 id="data-menu-site" className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Data and orders</h2>
                   <ul className="space-y-0.5">
+                    <li><a href="/developers" className="mh-menu-link flex min-h-11 items-center gap-3 px-3 text-sm text-emerald-300"><CodeXml size={16}/>Developers</a></li>
                     {DESTINATIONS.map(destination => {
                       const current = isCurrent(destination);
                       return <li key={destination.key}>
@@ -282,6 +284,7 @@ export function DataOnlyFooter() {
         <nav aria-label="Footer">
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Data and orders</h2>
           <ul className="space-y-0.5">
+            <li><a href="/developers" className="inline-flex min-h-11 items-center hover:text-emerald-300">Developers</a></li>
             {DESTINATIONS.slice(1).map(destination => <li key={destination.key}><a href={destination.href} onClick={event => link(event, destination)} className="inline-flex min-h-11 items-center hover:text-emerald-300">{destination.label}</a></li>)}
           </ul>
         </nav>

@@ -1,5 +1,5 @@
 import { websiteInformationPath } from '../../shared/websitePresentation.js';
-import { developerPath } from '../../src/developers/routes.js';
+import { developerPath, pageNames } from '../../src/developers/routes.js';
 import {dataOnlySocialHead, pageIndexingHead} from '../../src/utils/socialMetadata.js';
 import express from 'express';
 import { readFileSync } from 'node:fs';
@@ -30,7 +30,7 @@ export function createPublicHtmlRouter(distDirectory: string, readers: PublicMet
       const presentation = res.locals.recoveryPresentation;
       if (presentation) {
         const search = new URLSearchParams(req.originalUrl.slice(req.path.length));
-        const developers = developerPath(presentation, req.path, search);
+        const developers = developerPath('DATA_ONLY_WEBSITE', req.path, search);
         const allowed = developers || websiteInformationPath(presentation, req.path, search);
         const home = presentation === 'DATA_ONLY_WEBSITE' ? dataOnlySocialHead(/^\/app(?:\/index\.html)?\/?$/i.test(req.path) ? 'app' : 'home') : pageIndexingHead('/');
         const head = developers ? { ...home, title: 'Mystery Hub Developers', url: new URL('/developers', home.url).href }
@@ -42,6 +42,15 @@ export function createPublicHtmlRouter(distDirectory: string, readers: PublicMet
           res.locals.operatingStatus?.provisionalRecovery
             ? html.replace('<head>', '<head><meta name="mysteryhub-provisional-recovery" content="true">') : html,
         );
+        return;
+      }
+      if (res.locals.developerPage) {
+        const home = dataOnlySocialHead('home');
+        const route = req.path.replace(/\/$/, '');
+        const head = { ...home, title: (pageNames[route] ?? 'API roadmap') + ' | Mystery Hub Developers',
+          description: 'Explore mobile data bundle integration guides, preview pricing and run local API simulations for Ghana.',
+          url: new URL(route, home.url).href };
+        res.type('html').send(injectSocialHead(index, head));
         return;
       }
       const dataPage = req.path.toLowerCase().split('/')[1];

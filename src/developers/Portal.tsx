@@ -1,21 +1,14 @@
 import { useEffect, useState, useRef } from 'react';
-import {
-  ArrowRight,
-  ArrowLeft,
-  ArrowUpRight,
-  BookOpen,
-  Menu,
-  X,
-  Search,
-  Terminal,
-  ChevronRight,
-  CodeXml,
-} from 'lucide-react';
+import { ArrowRight, ArrowLeft, ArrowUpRight, Menu, X, Search, Terminal } from 'lucide-react';
 import { BrandLogo } from '../components/common/BrandLogo';
 import { base, guide, reference, sandbox } from './routes';
 import { articles, families, type Article } from './content';
-import { Circuit } from './Circuit';
-import { Example } from './Example';
+import { Home, Pricing, Product } from './Showcase';
+import { useFullOperations } from '../context/OperatingMode';
+import { useWebsitePresentation } from '../context/WebsitePresentation';
+import { product, pricing, start, pageNames } from './routes';
+import { example, operations } from './model';
+import { Exchange, Lab } from './Example';
 import './portal.css';
 
 const path = location.pathname.replace(/\/$/, '');
@@ -26,8 +19,11 @@ const directory = base + '#apis';
 const links = [
   ['Overview', base],
   ['Documentation', guide],
+  ['Data Bundles API', product],
   ['API reference', reference],
+  ['Pricing', pricing],
   ['Sandbox', sandbox],
+  ['Get started', start],
 ];
 const anchor = (title: string) => title.toLowerCase().replaceAll(' ', '-');
 
@@ -44,6 +40,31 @@ function SearchDocs() {
         index,
       })),
     )
+    .concat(
+      operations.map(([key, name, , route, body]) => ({
+        name,
+        body: route + ' · ' + body,
+        page: 'API reference',
+        url: reference + '#' + key,
+        index: 0,
+      })),
+      [
+        {
+          name: 'Pricing',
+          body: 'MTN standard 1 GB preview and volume pricing',
+          page: 'Pricing',
+          url: pricing,
+          index: 0,
+        },
+        {
+          name: 'Data Bundles API',
+          body: 'Explore a simulated purchase',
+          page: 'Product',
+          url: product,
+          index: 0,
+        },
+      ],
+    )
     .filter((r) =>
       term.trim()
         ? term
@@ -55,7 +76,14 @@ function SearchDocs() {
     );
   return (
     <>
-      <button className="find" aria-label="Search docs" onClick={() => dialog.current?.showModal()}>
+      <button
+        className="find"
+        aria-label="Search docs"
+        onClick={() => {
+          dialog.current?.showModal();
+          dialog.current?.querySelector('input')?.focus();
+        }}
+      >
         <Search />
         <span>Search docs</span>
       </button>
@@ -111,6 +139,15 @@ function Header() {
           <BrandLogo size="md" priority="high" />
           <span>Developers</span>
         </a>
+        <a
+          title="Return to the Mystery Hub storefront"
+          className="backHub"
+          href="/"
+          aria-label="Back to Mystery Hub"
+        >
+          <ArrowLeft />
+          <span>Mystery Hub</span>
+        </a>
         <SearchDocs />
         <button
           ref={menuButton}
@@ -125,9 +162,14 @@ function Header() {
         <nav aria-label="Developers" id="dev-menu" className={open ? 'open' : ''}>
           {links.map(([name, url]) => (
             <a
+              className={url === start ? 'get' : undefined}
               key={url}
               aria-current={
-                url === path || (url === guide && path.startsWith(guide + '/')) ? 'page' : undefined
+                url === path ||
+                (url === reference && path === reference + '/payments') ||
+                (url === guide && path !== start && path.startsWith(guide + '/'))
+                  ? 'page'
+                  : undefined
               }
               href={url}
             >
@@ -142,89 +184,9 @@ function Header() {
     </header>
   );
 }
-function Home() {
-  return (
-    <>
-      <section className="hero">
-        <div className="wrap">
-          <div className="intro">
-            <div className="eyebrow">
-              <Terminal />
-              Developer preview
-            </div>
-            <h1>
-              Build with
-              <br />
-              <span>Mystery Hub</span>
-            </h1>
-            <p>
-              Explore the APIs we’re planning for Ghana’s digital services. Start with mobile data bundles,
-              right inside your own app.
-            </p>
-            <div className="actions">
-              <a className="action primary" href={guide}>
-                <BookOpen />
-                Read the docs
-                <ArrowRight />
-              </a>
-              <a className="action" href={sandbox}>
-                <Terminal />
-                Try sandbox
-              </a>
-            </div>
-          </div>
-          <Circuit />
-        </div>
-      </section>
-      <section id="apis" className="wrap directory">
-        <h2>Explore APIs</h2>
-        <p>Preview the first integration and discover what’s planned.</p>
-        <div className="families">
-          {families.map(({ name, short, slug, Icon, color }, i) => (
-            <a href={familyUrl(slug)} key={slug}>
-              <div>
-                <Icon style={{ color }} />
-                <ArrowUpRight />
-              </div>
-              <h3>{name}</h3>
-              <p>{short}</p>
-              <small>{i === 0 ? 'Docs preview' : 'Planned'}</small>
-            </a>
-          ))}
-        </div>
-      </section>
-      <section className="wrap journey">
-        <div>
-          <div className="eyebrow">
-            <CodeXml />
-            Data Bundles API
-          </div>
-          <h2>From catalogue to delivery</h2>
-          <p>Plan how your server would handle a purchase. Live orders and API keys are unavailable.</p>
-          <a href={reference}>
-            View illustrative reference <ArrowRight />
-          </a>
-        </div>
-        <div>
-          {[
-            ['Browse packages', guide + '/data-bundles'],
-            ['Check recipient eligibility', guide + '/data-bundles#recipient-verification'],
-            ['Track an order', guide + '/orders'],
-          ].map(([name, url], i) => (
-            <a key={url} href={url}>
-              <span>0{i + 1}</span>
-              {name}
-              <ChevronRight />
-            </a>
-          ))}
-        </div>
-      </section>
-    </>
-  );
-}
 function Overview({ item }: { item: (typeof families)[number] }) {
-  const { name, Icon, color, slug, goal, example, decision } = item;
-  const data = slug === 'data-bundles';
+  const { name, Icon, color, goal, example, decision } = item;
+
   return (
     <article className="overview wrap">
       <a href={directory}>
@@ -243,18 +205,16 @@ function Overview({ item }: { item: (typeof families)[number] }) {
       <p>{decision}</p>
       <h2>Availability</h2>
       <p>
-        {data
-          ? 'Explore the illustrative catalogue and simulate a lookup today.'
-          : 'Only the Data Bundles family has sample requests today.'}{' '}
-        Live access, provider coverage and technical specifications are pending approval.
+        Only Data Bundles has sample requests today. Live access, provider coverage and technical
+        specifications are pending approval.
       </p>
       <div className="actions">
-        <a className="action primary" href={data ? guide + '/data-bundles' : guide}>
-          {data ? 'Data Bundles guide' : 'Read the docs'}
+        <a className="action primary" href={guide}>
+          Read the docs
           <ArrowRight />
         </a>
-        <a className="action" href={data ? sandbox : guide + '/security'}>
-          {data ? 'Try sandbox' : 'Security guide'}
+        <a className="action" href={guide + '/security'}>
+          Security guide
         </a>
       </div>
     </article>
@@ -271,6 +231,12 @@ function Topics() {
           </a>
         </div>
       ))}
+      <div>
+        <strong>Tools</strong>
+        <a href={reference}>API reference</a>
+        <a href={pricing}>Pricing</a>
+        <a href={sandbox}>Sandbox</a>
+      </div>
     </nav>
   );
 }
@@ -289,20 +255,28 @@ function Docs({ page }: { page: Article }) {
         <div className="eyebrow">{page.group} / Preview</div>
         <h1>{page.title}</h1>
         <p className="lead">{page.intro}</p>
-        {path === reference && (
-          <div className="method">
-            <b>GET</b> /example/packages
-          </div>
-        )}
         {page.sections.map(([title, body]) => (
           <section key={title} id={anchor(title)}>
             <h2>
               <a href={'#' + anchor(title)}>{title}</a>
             </h2>
             <p>{body}</p>
-            {(path === reference || title === 'Try a lookup') && <Example section={title} />}
           </section>
         ))}
+        {page.op && (
+          <section id="example">
+            <h2>Illustrative exchange</h2>
+            <Exchange result={example(page.op)} />
+            <a className="try" href={reference + '#' + page.op}>
+              View fields and errors <ArrowRight />
+            </a>
+          </section>
+        )}
+        {path.endsWith('/support') && (
+          <a className="try" href="/help">
+            Mystery Hub Help <ArrowRight />
+          </a>
+        )}
         {path !== sandbox && (
           <a className="try" href={sandbox}>
             <Terminal />
@@ -330,21 +304,28 @@ function Docs({ page }: { page: Article }) {
               {title}
             </a>
           ))}
+          {page.op && <a href="#example">Illustrative exchange</a>}
         </nav>
       </aside>
     </div>
   );
 }
 export function Portal() {
+  const fullOperations = useFullOperations();
+  const full = useWebsitePresentation() === 'FULL_WEBSITE' && fullOperations;
   useEffect(() => {
     document.title =
-      (article?.title ?? (family ? family.name + ' API' : path === base ? 'Overview' : 'Page unavailable')) +
+      (article?.title ??
+        pageNames[path] ??
+        (family ? family.name + ' API' : path === base ? 'Overview' : 'Page unavailable')) +
       ' | Mystery Hub Developers';
     const meta = document.querySelector('meta[name="description"]');
     if (meta)
       meta.setAttribute(
         'content',
-        article?.intro ?? family?.goal ?? 'Explore planned Mystery Hub APIs for digital services in Ghana.',
+        article?.intro ??
+          family?.goal ??
+          'Explore data bundle integration guides, preview pricing and simulate orders in Ghana.',
       );
     document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' });
   }, []);
@@ -356,10 +337,16 @@ export function Portal() {
       <Header />
       <main id="content">
         {path === base ? (
-          <Home />
+          <Home full={full} />
+        ) : path === product ? (
+          <Product />
+        ) : path === pricing ? (
+          <Pricing />
+        ) : path === sandbox || path === reference || path === reference + '/payments' ? (
+          <Lab interactive={path === sandbox} />
         ) : article ? (
           <Docs page={article} />
-        ) : family ? (
+        ) : full && family ? (
           <Overview item={family} />
         ) : (
           <article className="wrap overview">
@@ -376,7 +363,8 @@ export function Portal() {
             Mystery Hub
             <ArrowUpRight />
           </a>
-          <a href={directory}>Explore APIs</a>
+          <a href={product}>Data Bundles API</a>
+          <a href={pricing}>Pricing</a>
           <a href={guide}>Documentation</a>
           <a href="/help">Help</a>
         </div>

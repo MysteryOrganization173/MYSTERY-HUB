@@ -1,5 +1,6 @@
+import type { Op } from './model';
 import { Wifi, Smartphone, GraduationCap, Zap, Tv } from 'lucide-react';
-import { guide, reference, sandbox } from './routes';
+import { guide } from './routes';
 
 export const families = [
   {
@@ -66,6 +67,7 @@ export const families = [
 
 export type Article = {
   url: string;
+  op?: Op;
   group: string;
   title: string;
   intro: string;
@@ -74,6 +76,7 @@ export type Article = {
 export const articles: Article[] = [
   {
     url: guide,
+    op: 'networks',
     group: 'Start here',
     title: 'Introduction',
     intro:
@@ -81,7 +84,7 @@ export const articles: Article[] = [
     sections: [
       [
         'What you can try today',
-        'Read the integration guides and run a simulated package lookup in your browser. All examples use fictional data. You need no account, API key or payment.',
+        'Read the integration guides and run a simulated package lookup in your browser. The simulator uses fictional orders and credits. You need no account, API key or payment.',
       ],
       [
         'How an integration could work',
@@ -89,12 +92,13 @@ export const articles: Article[] = [
       ],
       [
         'Access and availability',
-        'A free, isolated sandbox and approval-based production access are planned. The API contract, provider coverage and commercial terms are still under review. Live orders and credentials are unavailable.',
+        'You can simulate orders now. Future activation is intended to be automatic once account requirements are met. The API contract, provider coverage and commercial terms are still under review. Live orders and credentials are unavailable.',
       ],
     ],
   },
   {
     url: guide + '/getting-started',
+    op: 'packages',
     group: 'Start here',
     title: 'Getting started',
     intro: 'Use the example catalogue to prototype a package picker without connecting to a provider.',
@@ -104,18 +108,62 @@ export const articles: Article[] = [
         'Open the reference and compare the request with the response. Use the package ID as the selection value and the allowance as the visible label. Two offers might share a label.',
       ],
       [
-        'Try an empty result',
-        'In the sandbox preview, select the empty catalogue. Clear any previous selection and disable confirmation. Explain that there are no packages for this network.',
+        'Submit a test order',
+        'Open Submit order in the sandbox. Choose Successful delivery and run it once. Record the demo ID. The balance drops from 100 to 75 credits and the order starts pending. Choose Track order and run again to see delivery.',
       ],
       [
         'Plan for uncertainty',
-        'Switch to the simulated error. A failed lookup tells you nothing about availability. Offer a retry and keep the selected network so the customer can recover without starting over.',
+        'Select Submit order, choose Repeat last request and run again. Compare the ID and balance. Now try Uncertain submission. The server outcome is unknown, so keep the reference and investigate before submitting another purchase.',
+      ],
+    ],
+  },
+  {
+    url: guide + '/access',
+    group: 'Start here',
+    title: 'Accounts and environments',
+    intro:
+      'Explore without signing in. The public sandbox runs in your browser and forgets its orders when you leave.',
+    sections: [
+      [
+        'Local sandbox',
+        'Choose synthetic recipients and networks. Every session starts with 100 credits. These units have no cash value. Reset clears the session without affecting the storefront.',
+      ],
+      [
+        'Future activation',
+        'Use your existing Mystery Hub account or create a normal account. The plan is automatic activation after contact verification, acceptance of developer terms and applicable account checks. There is no registration step for this preview.',
+      ],
+      [
+        'Production boundary',
+        'A future console would manage credentials. Access may be limited or suspended for abuse. Funding, live order processing and commercial terms await approval.',
+      ],
+    ],
+  },
+  {
+    url: guide + '/conventions',
+    group: 'Integration',
+    title: 'Request conventions',
+    op: 'packages',
+    intro:
+      'Read each example as a proposed exchange between your server and Mystery Hub. Paths and fields may change.',
+    sections: [
+      [
+        'Reading a request',
+        'GET examples put filters in the URL. POST examples use a JSON body. The reserved example.invalid host prevents these teaching snippets from addressing a live service.',
+      ],
+      [
+        'Interpreting a result',
+        'Inspect the HTTP status and the JSON body together. A 202 in the demo means the order was recorded. Only a delivered status represents fulfillment.',
+      ],
+      [
+        'Identifiers',
+        'Store network, package ID and purchase key alongside the returned order ID. Keep identifiers as strings and avoid deriving business rules from their spelling.',
       ],
     ],
   },
   {
     url: guide + '/data-bundles',
-    group: 'Data Bundles',
+    op: 'recipient',
+    group: 'Integration',
     title: 'Catalogue and recipients',
     intro:
       'Separate what a network offers from what one recipient can receive. A catalogue alone cannot confirm eligibility.',
@@ -136,7 +184,8 @@ export const articles: Article[] = [
   },
   {
     url: guide + '/orders',
-    group: 'Data Bundles',
+    op: 'order',
+    group: 'Integration',
     title: 'Order lifecycle',
     intro:
       'Design for the gap between submitting an order and learning whether the recipient received data. These are proposed workflow concepts.',
@@ -176,40 +225,87 @@ export const articles: Article[] = [
     ],
   },
   {
-    url: reference,
+    url: guide + '/balances',
     group: 'Integration',
-    title: 'List data packages',
-    intro:
-      'Illustrative API reference for a catalogue lookup. The path, fields and responses below are fictional and may change.',
+    title: 'Pricing and balances',
+    op: 'balance',
+    intro: 'Design a purchasing ledger separately from retail checkout. Developer funding is unavailable.',
     sections: [
       [
-        'Request',
-        'Filter a sample catalogue by network. This example has no body or credentials. Production authentication and headers are undecided.',
+        'Package pricing',
+        'Look up the exact network and package before displaying a quote. Reconfirm any changed price with the buyer. A single preview price does not establish a per-gigabyte tariff.',
       ],
       [
-        'Response',
-        'An empty packages array means the lookup succeeded with no matching offers. Package IDs are opaque strings.',
+        'Prepaid purchasing',
+        'The proposed developer balance would be restricted to eligible purchases. An earlier balance check cannot reserve funds. Two concurrent purchases could both see the same available amount.',
       ],
       [
-        'Errors',
-        'An invalid network produces a simulated validation error. Correct the selection before retrying. No production error codes have been assigned.',
+        'Demo accounting',
+        'The simulation uses 25 credits for a standard example. An unsuccessful supplier result returns them once. This teaches reconciliation without promising a production refund policy.',
       ],
     ],
   },
   {
-    url: sandbox,
+    url: guide + '/webhooks',
     group: 'Integration',
-    title: 'Sandbox preview',
+    title: 'Webhook events',
+    op: 'event',
     intro:
-      'Simulate a catalogue lookup locally. Choose a scenario and run it to see how your interface could respond. No request leaves this page.',
+      'Plan for delivery updates arriving on your server after an order request has finished. This preview sends no callbacks.',
     sections: [
       [
-        'Try a lookup',
-        'All values are synthetic. This browser demo has no connection to a live sandbox or supplier.',
+        'Receive safely',
+        'Verify the raw payload using the future documented verification method before trusting it. Keep event processing separate from the customer-facing request.',
       ],
       [
-        'Check your interface',
-        'Compare an empty result with an invalid network. Only the latter needs a correction. Neither should leave a previously selected package ready to buy.',
+        'Handle repeated events',
+        'Persist a unique event identifier with the update. If the same event arrives twice, acknowledge the repeat without repeating customer notifications or accounting entries.',
+      ],
+      [
+        'Resolve conflicts',
+        'A late pending event should never overwrite a confirmed delivery. If records disagree, fetch the latest status and flag the discrepancy for reconciliation.',
+      ],
+    ],
+  },
+  {
+    url: guide + '/errors',
+    group: 'Reliability',
+    title: 'Errors and retries',
+    op: 'status',
+    intro: 'Choose the next action based on whether the purchase could already have reached a supplier.',
+    sections: [
+      [
+        'Rejected before submission',
+        'In the simulator, 422 means a recipient or package needs correction. A 409 insufficient balance response creates no order. Return to selection instead of repeating the unchanged request.',
+      ],
+      [
+        'Unknown outcome',
+        'A connection can drop after a supplier receives the request. Keep the purchase key, pause automatic retries and check the original reference. Escalate uncertain outcomes with redacted evidence.',
+      ],
+      [
+        'Reconcile before retrying',
+        'Compare order status with the local ledger. For a confirmed failure, check the debit and any reversal before creating a new intent. Production retry intervals and limits remain undecided.',
+      ],
+    ],
+  },
+  {
+    url: guide + '/support',
+    group: 'Resources',
+    title: 'Support and FAQs',
+    intro:
+      'For existing retail orders, use Mystery Hub support with your order reference. Sandbox orders exist only in this tab.',
+    sections: [
+      [
+        'Do I need an account?',
+        'No account is required to read these guides or simulate purchases. Production activation will use a normal Mystery Hub account when available.',
+      ],
+      [
+        'Can I fund a balance?',
+        'No. The pricing preview describes an intended developer rate. Test credits cannot be purchased, transferred or redeemed.',
+      ],
+      [
+        'How do I report a problem?',
+        'Note the page, browser, scenario and steps needed to reproduce it. Use the Help link below. Remove phone numbers, credentials, receipts and personal details from screenshots.',
       ],
     ],
   },

@@ -34,8 +34,19 @@ export const enforceOperatingMode: RequestHandler = async (req,res,next) => {
     return;
   }
   const search = new URLSearchParams(req.originalUrl.split('?').slice(1).join('?'));
+  if (/^\/developers(?:\/|$)/.test(req.path)) {
+    const read = req.method === 'GET' || req.method === 'HEAD';
+    const full = read && status.mode === 'FULL_PLATFORM' && await websitePresentation(status.revision !== 'unavailable') === 'FULL_WEBSITE';
+    if (read && developerPath(full ? 'FULL_WEBSITE' : 'DATA_ONLY_WEBSITE', req.path, search)) {
+      res.locals.developerPage = true;
+      next(); return;
+    }
+    res.status(404).set({'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}).type('html').send(
+      '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page unavailable</title><h1>Page unavailable</h1><a href="/developers">Developers</a> · <a href="/">Mystery Hub</a></html>');
+    return;
+  }
   const corePage = dataPublicPage(req.path,search);
-  const informationRoute = fullWebsiteInformationPath(req.path,search) || developerPath('FULL_WEBSITE', req.path, search);
+  const informationRoute = fullWebsiteInformationPath(req.path,search);
   if (corePage || informationRoute) {
     if ((req.method === 'GET' || req.method === 'HEAD') && await websitePresentation(status.revision !== 'unavailable') === 'FULL_WEBSITE') {
       res.locals.websiteInformation = true;
