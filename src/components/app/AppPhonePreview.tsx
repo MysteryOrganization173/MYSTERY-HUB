@@ -4,7 +4,8 @@ import { BrandMark } from '../common/BrandLogo';
 import { SeasonalPhoneArtwork } from '../../seasonal/Seasonal';
 
 // The evergreen artwork has its own 4:3 composition for the small preview, not a crop of the desktop hero.
-const HERO_ARTWORK = '/images/app-preview-accra.webp';
+// Versioned public asset: /assets is allowed in Data-only and recovery operation, without relaxing any gate.
+const HERO_ARTWORK = '/assets/app-preview-accra-v1.webp';
 
 function EvergreenArtwork() {
   const [artFailed, setArtFailed] = useState(false);
