@@ -58,6 +58,23 @@ test('direct routes, alternate preview paths, methods and public APIs are gated'
   assert.equal(dataApiAllowed('POST','/api/webhooks/success-biz-hub'),true);
 });
 
+test('Data-only permits the precise customer push registration, settings and inbox routes, not arbitrary writes', () => {
+  const allowed = [
+    ['GET', '/api/notifications/config'], ['GET', '/api/notifications/preferences'],
+    ['GET', '/api/notifications/subscriptions'], ['PUT', '/api/notifications/subscriptions'],
+    ['PUT', '/api/notifications/preferences'], ['GET', '/api/notifications/guest'],
+    ['PUT', '/api/notifications/guest'], ['DELETE', '/api/notifications/guest'],
+    ['GET', '/api/notifications/inbox'], ['GET', '/api/notifications/inbox/01234567-89ab-4def-8123-456789abcdef'],
+    ['DELETE', '/api/notifications/subscriptions/01234567-89ab-4def-8123-456789abcdef'],
+  ];
+  for (const [method,path] of allowed) assert.equal(dataApiAllowed(method,path),true,`${method} ${path}`);
+  for (const [method,path] of [
+    ['POST','/api/notifications/subscriptions'], ['PUT','/api/notifications/inbox'],
+    ['GET','/api/notifications/inbox/invalid'], ['POST','/api/notifications/campaigns'],
+    ['PUT','/api/notifications/settings'], ['PUT','/api/notifications/guest/other'],
+  ]) assert.equal(dataApiAllowed(method,path),false,`${method} ${path}`);
+});
+
 test('legacy browser checkout is rejected before any provider call; no rewards on marked orders',async t=>{
   for(const body of [{productId:'mtn-1gb'},{productId:'instant-fixture'},{productId:'airtime'},{productId:'mtn-1gb',paymentMethod:'wallet'}]) {
     const r=await http('/api/payments/initialize','POST',body);

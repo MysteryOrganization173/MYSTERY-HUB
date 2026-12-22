@@ -200,9 +200,9 @@ const AppContent: React.FC = () => {
       <ToastContainer />
       {richFeatures && assistantNeeded && <MysteryAiAssistant />}
       {customerPromotions && <AppLaunchLayer dataOnly={dataOnly} />}
-      {customerPromotions && <InvitationLayer key={String(richFeatures)} allowNotifications={richFeatures} />}
-      {richFeatures && <NotificationsEntryHost />}
-      {richFeatures && <NotificationCenterHost />}
+      {customerPromotions && <InvitationLayer key={String(richFeatures)} allowNotifications={customerPromotions} />}
+      {customerPromotions && <NotificationsEntryHost />}
+      {customerPromotions && <NotificationCenterHost />}
     </div>
   );
 };

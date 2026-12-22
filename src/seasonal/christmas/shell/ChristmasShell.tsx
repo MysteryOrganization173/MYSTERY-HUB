@@ -207,7 +207,7 @@ export function DataOnlyChristmasFooter({ status, page }: { status: SeasonStatus
   const { contact } = BUSINESS_CONFIG;
   const christmas = isChristmasPhase(status.phase);
   const year = new Date().getFullYear();
-  const columns: { title: string; links: { label: string; href: string; open: () => void }[] }[] = [
+  const columns: { title: string; links: { label: string; href: string; open: () => void; button?: boolean }[] }[] = [
     { title: 'Data bundles', links: [
       { label: 'All bundles', href: ROUTE_PATH_MAP.data, open: () => setActivePage('data') },
       { label: 'MTN', href: ROUTE_PATH_MAP.data, open: () => openDataPage('data', 'mtn') },
@@ -222,6 +222,7 @@ export function DataOnlyChristmasFooter({ status, page }: { status: SeasonStatus
       { label: 'Help & FAQs', href: ROUTE_PATH_MAP.help, open: () => setActivePage('help') },
       { label: 'Privacy', href: `${ROUTE_PATH_MAP.help}#privacy`, open: () => revealOnPage(setActivePage, 'help', 'privacy') },
       { label: 'Get the app', href: ROUTE_PATH_MAP.app, open: () => setActivePage('app') },
+      ...(!recovery ? [{ label: 'Notifications', href: ROUTE_PATH_MAP.help, open: openNotificationSettings, button: true }] : []),
     ] },
   ];
   const go = (event: React.MouseEvent<HTMLAnchorElement>, open: () => void) => {
@@ -272,7 +273,9 @@ export function DataOnlyChristmasFooter({ status, page }: { status: SeasonStatus
           {columns.map(column => (
             <div key={column.title}>
               <h3>{column.title}</h3>
-              <ul>{column.links.map(link => <li key={link.label}><a href={link.href} onClick={event => go(event, link.open)}>{link.label}</a></li>)}</ul>
+              <ul>{column.links.map(link => <li key={link.label}>{link.button
+                ? <button type="button" className="xs-footer-linkbutton" onClick={link.open}>{link.label}</button>
+                : <a href={link.href} onClick={event => go(event, link.open)}>{link.label}</a>}</li>)}</ul>
             </div>
           ))}
         </nav>

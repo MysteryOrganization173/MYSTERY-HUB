@@ -315,7 +315,7 @@ test('15–16: a registered device is never asked again; a blocked browser is re
   } finally { stop(); }
   const layer = read('src/components/pwa/InvitationLayer.tsx');
   assert.match(layer, /useEffect\(\(\) => onNotificationChoice\(\(\) => setNotifyDone\(true\)\), \[\]\);/);
-  assert.match(layer, /notifications: Boolean\(notifyInvite\) && !notifyDone && !notificationInviteResting\(readSnooze\(STORAGE_KEYS\.notificationOptIn\), now\) && sessionAllows\('notifications', session, seen, now, \{ installedApp \}\),/);
+  assert.match(layer, /notifications: allowNotifications && Boolean\(notifyInvite\) && !notifyDone && !notificationInviteResting\(readSnooze\(STORAGE_KEYS\.notificationOptIn\), now\) && sessionAllows\('notifications', session, seen, now, \{ installedApp \}\),/);
   assert.match(layer, /notificationPermissionState\(\) !== invite\.permission/, 'a permission changed in another tab is assessed again');
 });
 
