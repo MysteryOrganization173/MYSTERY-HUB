@@ -50,6 +50,10 @@ export function createPublicHtmlRouter(distDirectory: string, readers: PublicMet
         const head = { ...home, title: (pageNames[route] ?? 'API roadmap') + ' | Mystery Hub Developers',
           description: 'Explore mobile data bundle integration guides, preview pricing and run local API simulations for Ghana.',
           url: new URL(route, home.url).href };
+        if (route === '/developers/console') {
+          head.noindex = true;
+          res.set('X-Robots-Tag','noindex, nofollow');
+        }
         res.type('html').send(injectSocialHead(index, head));
         return;
       }

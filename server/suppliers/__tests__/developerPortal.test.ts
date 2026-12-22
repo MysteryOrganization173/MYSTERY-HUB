@@ -67,7 +67,7 @@ test('data-only server opens just public developer HTML reads', async (t) => {
   }
   for (const path of [
     base + '?owner_preview=1',
-    base + '/console',
+    base + '/console/private',
     ...families.slice(1).map((f) => base + '/apis/' + f.slug),
   ])
     assert.equal((await fetch(origin + path)).status, 404, path);

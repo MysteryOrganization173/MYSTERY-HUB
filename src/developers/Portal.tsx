@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { lazy, Suspense, useEffect, useState, useRef } from 'react';
 import { ArrowRight, ArrowLeft, ArrowUpRight, Menu, X, Search, Terminal } from 'lucide-react';
 import { BrandLogo } from '../components/common/BrandLogo';
 import { base, guide, reference, sandbox } from './routes';
@@ -11,6 +11,9 @@ import { example, operations } from './model';
 import { Exchange, Lab } from './Example';
 import './portal.css';
 
+import { workspace, testGuide } from './routes';
+import { TestGuide } from './TestGuide';
+const Workspace = lazy(() => import('./Console').then((m) => ({ default: m.Console })));
 const path = location.pathname.replace(/\/$/, '');
 const familyUrl = (slug: string) => base + '/apis/' + slug;
 const article = articles.find((a) => a.url === path);
@@ -135,18 +138,14 @@ function Header() {
       }}
     >
       <div className="wrap">
-        <a href={base} className="identity">
-          <BrandLogo size="md" priority="high" />
-          <span>Developers</span>
-        </a>
-        <a
-          title="Return to the Mystery Hub storefront"
-          className="backHub"
-          href="/"
-          aria-label="Back to Mystery Hub"
-        >
-          <ArrowLeft />
-          <span>Mystery Hub</span>
+        <div className="identity">
+          <a href="/" aria-label="Mystery Hub storefront">
+            <BrandLogo size="md" priority="high" />
+          </a>
+          <a href={base}>Developers</a>
+        </div>
+        <a className="backHub" href={workspace}>
+          Console
         </a>
         <SearchDocs />
         <button
@@ -263,6 +262,7 @@ function Docs({ page }: { page: Article }) {
             <p>{body}</p>
           </section>
         ))}
+        {page.url === testGuide && <TestGuide />}
         {page.op && (
           <section id="example">
             <h2>Illustrative exchange</h2>
@@ -336,7 +336,11 @@ export function Portal() {
       </a>
       <Header />
       <main id="content">
-        {path === base ? (
+        {path === workspace ? (
+          <Suspense fallback={<p role="status">Opening console…</p>}>
+            <Workspace />
+          </Suspense>
+        ) : path === base ? (
           <Home full={full} />
         ) : path === product ? (
           <Product />

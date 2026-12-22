@@ -392,7 +392,7 @@ test('23: one read-only assessment per account per page life; nothing is fetched
   assert.equal(aborted.calls.configuration, 0, 'a cancelled assessment (sign-out, another account) stops before any request');
   const layer = read('src/components/pwa/InvitationLayer.tsx');
   assert.match(layer, /if \(assessment\.current\?\.key === accountKey\) return;\n\s+assessment\.current\?\.controller\.abort\(\);/, 'keyed by account and session; the previous request is cancelled');
-  assert.match(layer, /\}, \[accountKey, isAuthChecking, onCalmPage, reassess\]\);/, 'not re-run by engagement ticks or other re-renders');
+  assert.match(layer, /\}, \[allowNotifications, accountKey, isAuthChecking, onCalmPage, reassess\]\);/, 'not re-run by engagement ticks or other re-renders');
   assert.match(layer, /useEffect\(\(\) => \{ if \(shown\?\.kind === 'notifications'\) close\('ignored'\); \}, \[accountKey\]\);/, 'another account never inherits the card');
 });
 

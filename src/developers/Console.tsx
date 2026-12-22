@@ -1,0 +1,798 @@
+import { useEffect, useState, useRef, type FormEvent } from 'react';
+import {
+  LayoutDashboard,
+  KeyRound,
+  Activity,
+  Wallet,
+  Package,
+  Webhook,
+  Settings,
+  ShieldCheck,
+  ArrowRight,
+  Check,
+  Terminal,
+  LogOut,
+  RefreshCw,
+  BookOpen,
+  ChevronRight,
+} from 'lucide-react';
+import { type DeveloperProfile, previewTerms, previewVersion } from '../../shared/developerPreview';
+import { AuthFields } from '../components/auth/AuthFields';
+import { API_BASE_URL, loginOnServer, registerOnServer, logoutOnServer } from '../services/apiClient';
+import {
+  getActiveSessionToken,
+  SESSION_TOKEN_STORAGE_KEY,
+  USER_PROFILE_STORAGE_KEY,
+} from '../utils/authStorage';
+import { BUSINESS_CONFIG } from '../config/business';
+import { guide, reference, sandbox, pricing, testGuide } from './routes';
+import { TestGuide } from './TestGuide';
+import './console.css';
+
+const format = (s: string | null) =>
+  s ? new Date(s).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : 'Never';
+async function api<T>(route: string, body?: unknown): Promise<T> {
+  const token = getActiveSessionToken();
+  if (!token) throw new Error('Sign in to continue.');
+  const r = await fetch(API_BASE_URL + '/api/' + route, {
+    headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    method: body ? 'POST' : 'GET',
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (token !== getActiveSessionToken()) throw new Error('Session changed. Reload the console.');
+  const data = await r.json().catch(() => null);
+  if (!r.ok || !data)
+    throw Object.assign(new Error(data?.error || 'Service unavailable. Try again.'), { status: r.status });
+  return data;
+}
+function clearSession() {
+  for (const s of [localStorage, sessionStorage]) {
+    s.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    s.removeItem(USER_PROFILE_STORAGE_KEY);
+  }
+}
+function signOut() {
+  const token = getActiveSessionToken();
+  clearSession();
+  void logoutOnServer(token).finally(() => location.reload());
+}
+const sections = [
+  ['overview', 'Overview', LayoutDashboard],
+  ['keys', 'API keys', KeyRound],
+  ['requests', 'Requests', Activity],
+  ['balance', 'Purchasing balance', Wallet],
+  ['orders', 'Orders', Package],
+  ['webhooks', 'Webhooks', Webhook],
+  ['settings', 'Settings', Settings],
+  ['admin', 'Developer admin', ShieldCheck],
+] as const;
+function Login() {
+  const [signup, switchMode] = useState(false),
+    [name, setName] = useState(''),
+    [email, setEmail] = useState(''),
+    [identifier, setIdentifier] = useState(''),
+    [password, setPassword] = useState(''),
+    [rememberMe, setRememberMe] = useState(false);
+  const [busy, setBusy] = useState(false),
+    [error, fail] = useState('');
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    fail('');
+    try {
+      const args = { identifier: identifier.trim(), password, rememberMe };
+      const result = signup
+        ? await registerOnServer({
+            ...args,
+            phone: args.identifier,
+            name: name.trim(),
+            email: email.trim() || undefined,
+          })
+        : await loginOnServer(args);
+      clearSession();
+      const storage = rememberMe ? localStorage : sessionStorage;
+      storage.setItem(USER_PROFILE_STORAGE_KEY, JSON.stringify(result.user));
+      storage.setItem(SESSION_TOKEN_STORAGE_KEY, result.token);
+      location.reload();
+    } catch (e) {
+      fail((e as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="join wrap">
+      <div>
+        <div className="eyebrow">
+          <Terminal />
+          Developer console
+        </div>
+        <h1>
+          One account.
+          <br />
+          <span>Test your integration.</span>
+        </h1>
+        <p>
+          Use your Mystery Hub sign-in to create test keys and see requests from your server. Your retail
+          account stays the same.
+        </p>
+        <a className="try" href={testGuide}>
+          Explore the test API <ArrowRight />
+        </a>
+      </div>
+      <form className="paper" onSubmit={submit}>
+        <h2>{signup ? 'Create an account' : 'Sign in to Mystery Hub'}</h2>
+        <AuthFields
+          signup={signup}
+          busy={busy}
+          error={error}
+          values={{ name, email, identifier, password, rememberMe }}
+          changes={{
+            name: setName,
+            email: setEmail,
+            identifier: setIdentifier,
+            password: setPassword,
+            rememberMe: setRememberMe,
+          }}
+          recover={() =>
+            location.assign(
+              BUSINESS_CONFIG.getGeneralWhatsAppUrl('I need help accessing my Mystery Hub account.'),
+            )
+          }
+        />
+        {error && (
+          <p id="auth-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="action primary" disabled={busy}>
+          {busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in'}
+          <ArrowRight />
+        </button>
+        <button
+          type="button"
+          className="try"
+          disabled={busy}
+          onClick={() => {
+            switchMode(!signup);
+            setPassword('');
+            fail('');
+          }}
+        >
+          {signup ? 'Already registered? Sign in' : 'New to Mystery Hub? Create an account'}
+        </button>
+      </form>
+    </div>
+  );
+}
+type Task = (job: () => Promise<void>) => void;
+function Onboarding({ p, run, refresh }: { p: DeveloperProfile; run: Task; refresh: () => Promise<void> }) {
+  const [code, set] = useState(''),
+    [accepted, agree] = useState(false),
+    [checked, check] = useState(false);
+  return (
+    <div className="join wrap">
+      <div>
+        <div className="eyebrow">
+          <Terminal />
+          Developer access
+        </div>
+        <h1>
+          Set up your
+          <br />
+          <span>test environment</span>
+        </h1>
+        <p>Connect your server to a read-only catalogue of fictional networks and packages.</p>
+        <ol className="milestones">
+          {['Sign in to Mystery Hub', 'Verify your phone', 'Accept preview terms'].map((item, i) => (
+            <li key={item} aria-current={i === (p.verified ? 2 : 1) ? 'step' : undefined}>
+              {i === 0 || (i === 1 && p.verified) ? <Check /> : '0' + (i + 1)} {item}
+            </li>
+          ))}
+        </ol>
+        {p.admin && (
+          <a className="try" href="#admin">
+            Developer admin
+          </a>
+        )}
+        <button onClick={signOut}>
+          <LogOut />
+          Sign out
+        </button>
+      </div>
+      <section className="paper">
+        <div className="eyebrow">{p.name}</div>
+        {p.suspended ? (
+          <>
+            <h2>Developer access suspended</h2>
+            <p>Your retail account is separate. Contact support about this restriction.</p>
+            <a className="try" href="/help">
+              Get help
+            </a>
+          </>
+        ) : !p.verified ? (
+          <>
+            <h2>Verify your contact</h2>
+            {p.contact ? (
+              <>
+                <p>
+                  Send a one-time reference to Mystery Hub Support on WhatsApp from the account number ending
+                  in <strong>{p.contact}</strong>. Staff check the sender. No password or API key is needed.
+                </p>
+                {code && (
+                  <>
+                    <output>{code}</output>
+                    <p>
+                      Copy this reference into your message. It expires in two hours. Only send a reference
+                      you requested yourself.
+                    </p>
+                    <a
+                      className="try"
+                      href={BUSINESS_CONFIG.contact.supportWhatsAppUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open WhatsApp support <ArrowRight />
+                    </a>
+                  </>
+                )}
+                {(p.pending || code) && (
+                  <>
+                    <button
+                      className="action primary"
+                      onClick={() =>
+                        run(async () => {
+                          await refresh();
+                          check(true);
+                        })
+                      }
+                    >
+                      Check verification
+                    </button>
+                    {checked && (
+                      <p role="status">Still waiting for confirmation. Check again after support replies.</p>
+                    )}
+                  </>
+                )}
+                <button
+                  className={p.pending || code ? 'try' : 'action primary'}
+                  onClick={() =>
+                    run(async () => {
+                      set((await api<{ code: string }>('developers/verification', {})).code);
+                      check(false);
+                    })
+                  }
+                >
+                  {p.pending || code ? 'Replace reference' : 'Get verification reference'}
+                  <ArrowRight />
+                </button>
+              </>
+            ) : (
+              <>
+                <p>Add a Ghana phone number in My Account on the storefront before continuing.</p>
+                <a className="try" href="/">
+                  Open Mystery Hub
+                </a>
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <h2>Developer preview terms</h2>
+            <p>Test access only · {previewVersion}</p>
+            <ul>
+              {previewTerms.map((term) => (
+                <li key={term}>{term}</li>
+              ))}
+            </ul>
+            <label className="accept">
+              <input type="checkbox" checked={accepted} onChange={(e) => agree(e.target.checked)} />I accept
+              these preview terms.
+            </label>
+            <button
+              disabled={!accepted}
+              className="action primary"
+              onClick={() =>
+                run(async () => {
+                  await api('developers/activate', { accepted, terms: previewVersion });
+                  await refresh();
+                })
+              }
+            >
+              Activate test access <ArrowRight />
+            </button>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+function ActivityList({ p, compact = false }: { p: DeveloperProfile; compact?: boolean }) {
+  return (
+    <>
+      <h2>Recent requests</h2>
+      {p.activity.length === 0 ? (
+        <div className="quiet">
+          <Activity />
+          <h3>No test requests yet</h3>
+          <p>Send a ping from your server, then refresh to see the result here.</p>
+          <a className="try" href={testGuide}>
+            Read the test guide <ArrowRight />
+          </a>
+        </div>
+      ) : (
+        <>
+          <p>Up to {compact ? 3 : 50} accepted requests from the past 30 days. Times are local.</p>
+          {p.activity.slice(0, compact ? 3 : 50).map((a) => (
+            <div className="record" key={a.id}>
+              <div>
+                <b>
+                  {a.status} · GET /{a.operation}
+                </b>
+                <small>
+                  {format(a.created_at)} · {a.prefix}…
+                </small>
+              </div>
+              <code>{a.id}</code>
+            </div>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+function KeyList({
+  p,
+  manage,
+}: {
+  p: DeveloperProfile;
+  manage?: (action: string, id: string, label: string) => void;
+}) {
+  return (
+    <>
+      {!p.keys.length && (
+        <div className="quiet">
+          <KeyRound />
+          <h3>No keys created</h3>
+          <p>Use a separate key for each application so you can revoke access individually.</p>
+        </div>
+      )}
+      {p.keys.map((k) => (
+        <div key={k.id} className="record">
+          <div>
+            <strong>{k.label}</strong>
+            <small>
+              <code>{k.prefix}…</code> · {k.revoked_at ? 'Revoked ' + format(k.revoked_at) : 'Active'}
+            </small>
+            <small>
+              Created {format(k.created_at)} · Last used {format(k.last_used_at)}
+            </small>
+          </div>
+          {manage && !k.revoked_at && (
+            <div className="keyActions">
+              {['Replace', 'Revoke'].map((a) => (
+                <button key={a} onClick={() => manage(a.toLowerCase(), k.id, k.label)}>
+                  {a}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
+function Reveal({ secret, dismiss }: { secret: string; dismiss: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [message, set] = useState('Copy secret');
+  useEffect(() => {
+    ref.current?.showModal();
+    const timer = setTimeout(dismiss, 120000);
+    const hide = () => ref.current?.close();
+    window.addEventListener('pagehide', hide);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', hide);
+    };
+  }, []);
+  return (
+    <dialog className="reveal" ref={ref} aria-labelledby="secret-title" onClose={dismiss}>
+      <h2 id="secret-title">Save your test key</h2>
+      <p>
+        Shown once for two minutes. Store it in your server’s secret manager. Keep it out of browser code,
+        chat and source control.
+      </p>
+      <output>{secret}</output>
+      <button
+        className="action primary"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(secret);
+            set('Copied');
+          } catch {
+            set('Select and copy manually');
+          }
+        }}
+      >
+        {message}
+      </button>
+      <button className="try" onClick={dismiss}>
+        Done
+      </button>
+    </dialog>
+  );
+}
+function Keys({ p, run, refresh }: { p: DeveloperProfile; run: Task; refresh: () => Promise<void> }) {
+  const [name, set] = useState(''),
+    [secret, show] = useState('');
+  function manage(action: string, id: string, label: string) {
+    if (
+      action !== 'create' &&
+      !confirm('Immediately revoke ' + label + (action === 'replace' ? ' and issue a replacement?' : '?'))
+    )
+      return;
+    run(async () => {
+      const result = await api<{ secret?: string }>('developers/keys/' + action, { id, label });
+      set('');
+      if (result.secret) show(result.secret);
+      await refresh();
+    });
+  }
+  return (
+    <>
+      <h2>Test credentials</h2>
+      <p>Up to five active keys per account. Replacing a key immediately disables the previous one.</p>
+      <form
+        className="issue"
+        onSubmit={(e) => {
+          e.preventDefault();
+          manage('create', '', name);
+        }}
+      >
+        <label>
+          Key name
+          <input
+            placeholder="e.g. Store staging"
+            required
+            maxLength={48}
+            value={name}
+            onChange={(e) => set(e.target.value)}
+          />
+        </label>
+        <button
+          className="action primary"
+          disabled={!name.trim() || p.keys.filter((k) => !k.revoked_at).length >= 5}
+        >
+          <KeyRound />
+          Create test key
+        </button>
+      </form>
+      {secret && <Reveal secret={secret} dismiss={() => show('')} />}
+      <KeyList p={p} manage={manage} />
+    </>
+  );
+}
+function Events({ p }: { p: DeveloperProfile }) {
+  return (
+    <>
+      <h3>Security history</h3>
+      {p.events.map((e, i) => (
+        <div key={i} className="record">
+          <span>{e.action}</span>
+          <small>{format(e.created_at)}</small>
+        </div>
+      ))}
+    </>
+  );
+}
+function Admin({ run }: { run: Task }) {
+  const [list, set] = useState<{ user_id: string; name: string }[]>([]),
+    [p, inspect] = useState<DeveloperProfile>();
+  useEffect(() => {
+    run(async () => set(await api('admin/developers')));
+  }, []);
+  function verify(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = Object.fromEntries(new FormData(form));
+    run(async () => {
+      inspect(await api('admin/developers/verify', data));
+      form.reset();
+    });
+  }
+  return (
+    <>
+      <h2>Verify a sender</h2>
+      <p>
+        Use the actual sender number from the direct WhatsApp conversation. Confirm they requested developer
+        access. Do not accept forwarded evidence, screenshots or a number supplied in the message.
+      </p>
+      <form className="issue" onSubmit={verify}>
+        <label>
+          Sender phone
+          <input name="sender" type="tel" required />
+        </label>
+        <label>
+          Contact reference
+          <input name="code" required autoComplete="off" maxLength={24} />
+        </label>
+        <button className="action primary">Verify</button>
+      </form>
+      <h3>Inspect profile</h3>
+      <form
+        className="issue"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const id = new FormData(e.currentTarget).get('id');
+          run(async () => inspect(await api('admin/developers/inspect', { id })));
+        }}
+      >
+        <label>
+          Customer ID
+          <input name="id" required list="recent-developers" />
+        </label>
+        <datalist id="recent-developers">
+          {list.map((u) => (
+            <option key={u.user_id} value={u.user_id}>
+              {u.name}
+            </option>
+          ))}
+        </datalist>
+        <button className="action">Inspect</button>
+      </form>
+      {p && (
+        <>
+          <h3>
+            {p.name} · {p.id}
+          </h3>
+          <p>
+            {p.suspended ? 'Suspended' : p.active ? 'Active' : 'Inactive'} · Verified {format(p.verified_at)}{' '}
+            · {p.terms || 'No terms'} · Accepted {format(p.accepted_at)}
+          </p>
+          <button
+            className="try"
+            onClick={() => {
+              const reason = prompt(
+                'Reason for changing developer access only. Suspension permanently revokes test keys.',
+              );
+              if (reason)
+                run(async () =>
+                  inspect(
+                    await api('admin/developers/access', { id: p.id, suspended: !p.suspended, reason }),
+                  ),
+                );
+            }}
+          >
+            {p.suspended ? 'Restore' : 'Suspend'} developer access
+          </button>
+          <KeyList p={p} />
+          <Events p={p} />
+        </>
+      )}
+    </>
+  );
+}
+export function Console() {
+  const [p, save] = useState<DeveloperProfile>(),
+    [tab, select] = useState(location.hash.slice(1)),
+    [busy, wait] = useState(false),
+    [error, fail] = useState(''),
+    [signed, sign] = useState(!!getActiveSessionToken());
+  const running = useRef(false);
+  async function refresh() {
+    save(await api<DeveloperProfile>('developers/profile'));
+  }
+  async function run(job: () => Promise<void>) {
+    if (running.current) return;
+    running.current = true;
+    wait(true);
+    fail('');
+    try {
+      await job();
+    } catch (e) {
+      const err = e as Error & { status?: number };
+      if (err.status === 401) {
+        clearSession();
+        sign(false);
+        save(undefined);
+      } else if (err.status === 403) save(undefined);
+      fail(err.message);
+    } finally {
+      wait(false);
+      running.current = false;
+    }
+  }
+  useEffect(() => {
+    if (signed) void run(refresh);
+    const sync = () => {
+      select(location.hash.slice(1));
+      fail('');
+      window.scrollTo(0, 0);
+    };
+    const storage = (e: StorageEvent) => {
+      if (e.key === SESSION_TOKEN_STORAGE_KEY || !e.key) location.reload();
+    };
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) location.reload();
+    };
+    window.addEventListener('hashchange', sync);
+    window.addEventListener('storage', storage);
+    window.addEventListener('pageshow', back);
+    return () => {
+      window.removeEventListener('hashchange', sync);
+      window.removeEventListener('storage', storage);
+      window.removeEventListener('pageshow', back);
+    };
+  }, []);
+  useEffect(() => {
+    if (error) document.querySelector('.console .warning')?.scrollIntoView({ block: 'center' });
+  }, [error]);
+  const visible = sections.filter(([key]) => (key === 'admin' ? p?.admin : p?.active));
+  const active = visible.find(([k]) => k === tab) ?? visible[0];
+  const keys = p?.keys.filter((k) => !k.revoked_at).length;
+  return (
+    <div className="console">
+      {error && (
+        <div className="wrap warning" role="alert">
+          {error} {signed && <button onClick={() => run(refresh)}>Retry</button>}
+        </div>
+      )}
+      {!signed ? (
+        <Login />
+      ) : !p ? (
+        <div className="wrap band">
+          {!error ? (
+            <p role="status">Opening your workspace…</p>
+          ) : (
+            <>
+              <a href="/">Manage your account on Mystery Hub</a>
+              <button onClick={signOut}>Sign out</button>
+            </>
+          )}
+        </div>
+      ) : !active || (!p.active && tab !== 'admin') ? (
+        <fieldset disabled={busy}>
+          <Onboarding p={p} run={run} refresh={refresh} />
+        </fieldset>
+      ) : (
+        <div className="desk wrap">
+          <aside>
+            <div className="who">
+              <strong>{p.name}</strong>
+              <small>{p.active ? 'Active · Test mode' : 'Staff access'}</small>
+            </div>
+            {!p.active && (
+              <a className="try" href="#overview">
+                Set up test access
+              </a>
+            )}
+            <nav aria-label="Workspace">
+              {visible.map(([key, name, Icon]) => (
+                <a key={key} href={'#' + key} aria-current={key === active[0] ? 'page' : undefined}>
+                  <Icon />
+                  {name}
+                </a>
+              ))}
+            </nav>
+            <button onClick={signOut}>
+              <LogOut />
+              Sign out
+            </button>
+          </aside>
+          <fieldset disabled={busy} className="work" aria-busy={busy}>
+            <div className="workTitle">
+              <div>
+                <div className="eyebrow">
+                  <Terminal />
+                  Test environment
+                </div>
+                <h1>{active[1]}</h1>
+              </div>
+              <button onClick={() => run(refresh)}>
+                <RefreshCw />
+                {busy ? 'Loading' : 'Refresh'}
+              </button>
+            </div>
+            {active[0] === 'overview' ? (
+              <>
+                <div className="launch">
+                  <div>
+                    <h2>{keys ? 'Connect your server' : 'Create your first key'}</h2>
+                    <p>
+                      {keys
+                        ? 'Load your key as MH_TEST_KEY on your server. Run a ping, then refresh to see the request.'
+                        : 'Your profile is active. Start with a named test credential for a read-only integration.'}
+                    </p>
+                    <a className="action primary" href="#keys">
+                      {keys ? 'Manage' : 'Create'} test keys <ArrowRight />
+                    </a>
+                  </div>
+                  <div className="meter">
+                    <KeyRound />
+                    <strong>{keys} / 5</strong>Active keys
+                  </div>
+                </div>
+                <div className="workGrid">
+                  <section>
+                    <ActivityList p={p} compact />
+                    <a className="try" href="#requests">
+                      View requests <ArrowRight />
+                    </a>
+                  </section>
+                  <section>
+                    <h2>Quickstart</h2>
+                    <TestGuide compact />
+                    <a className="try" href={testGuide}>
+                      Test API guide <ChevronRight />
+                    </a>
+                  </section>
+                </div>
+              </>
+            ) : active[0] === 'keys' ? (
+              <Keys p={p} run={run} refresh={refresh} />
+            ) : active[0] === 'requests' ? (
+              <ActivityList p={p} />
+            ) : active[0] === 'admin' ? (
+              <Admin run={run} />
+            ) : active[0] === 'settings' ? (
+              <>
+                <h2>{p.name}</h2>
+                <p>
+                  Account {p.id} · Verified phone ending {p.contact}
+                </p>
+                <p>
+                  Preview terms {p.terms} accepted {format(p.accepted_at)}.
+                </p>
+                <a className="try" href="/">
+                  Manage your Mystery Hub account <ArrowRight />
+                </a>
+                <Events p={p} />
+              </>
+            ) : (
+              <div className="paper">
+                <Terminal />
+                <h2>Coming soon</h2>
+                <p>
+                  {active[0] === 'balance'
+                    ? 'A restricted prepaid balance would cover eligible developer purchases. Funding and transfers are unavailable.'
+                    : active[0] === 'orders'
+                      ? 'The authenticated API supports test reads only. Explore order states in the local simulator. Retail orders stay in My Orders.'
+                      : 'Plan your event handler using the illustrative payload. No callback endpoints are registered or contacted.'}
+                </p>
+                <a
+                  className="try"
+                  href={
+                    active[0] === 'balance' ? pricing : active[0] === 'orders' ? sandbox : guide + '/webhooks'
+                  }
+                >
+                  Explore{' '}
+                  {active[0] === 'balance'
+                    ? 'pricing'
+                    : active[0] === 'orders'
+                      ? 'the sandbox'
+                      : 'the webhook guide'}{' '}
+                  <ArrowRight />
+                </a>
+              </div>
+            )}
+            <div className="resource">
+              <a href={guide}>
+                <BookOpen />
+                Documentation
+              </a>
+              <a href={reference}>
+                API reference <ArrowRight />
+              </a>
+              <a href={testGuide}>
+                Test contract <ArrowRight />
+              </a>
+            </div>
+          </fieldset>
+        </div>
+      )}
+    </div>
+  );
+}

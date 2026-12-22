@@ -92,7 +92,7 @@ export const articles: Article[] = [
       ],
       [
         'Access and availability',
-        'You can simulate orders now. Future activation is intended to be automatic once account requirements are met. The API contract, provider coverage and commercial terms are still under review. Live orders and credentials are unavailable.',
+        'Simulate orders without a key or use the authenticated test API for read-only requests. Live ordering is unavailable.',
       ],
     ],
   },
@@ -129,12 +129,36 @@ export const articles: Article[] = [
         'Choose synthetic recipients and networks. Every session starts with 100 credits. These units have no cash value. Reset clears the session without affecting the storefront.',
       ],
       [
-        'Future activation',
-        'Use your existing Mystery Hub account or create a normal account. The plan is automatic activation after contact verification, acceptance of developer terms and applicable account checks. There is no registration step for this preview.',
+        'Test activation',
+        'Sign in or register in Console. Verify your phone with support once and accept the preview terms. Eligible accounts activate automatically.',
       ],
       [
         'Production boundary',
-        'A future console would manage credentials. Access may be limited or suspended for abuse. Funding, live order processing and commercial terms await approval.',
+        'Manage test credentials in Console. Access may be suspended for abuse. Production access awaits approval.',
+      ],
+    ],
+  },
+  {
+    url: guide + '/test-api',
+    group: 'Integration',
+    title: 'Authenticated test API',
+    intro: 'Run a real read-only request against fictional fixtures. No order or payment is created.',
+    sections: [
+      [
+        'Activate test access',
+        'Open Console and sign in or register. Send your verification reference from your account phone to WhatsApp support. After staff confirm the sender, check verification and accept the preview terms.',
+      ],
+      [
+        'Create a key',
+        'In API keys, create a named credential. Save it immediately in a secret manager and inject it as MH_TEST_KEY on your server. Keep it out of logs, URLs and browser code. Replacement revokes the previous key immediately.',
+      ],
+      [
+        'Send a request',
+        'Use GET with a Bearer test key. Choose ping for connectivity, networks for fictional network IDs or packages for their catalogue. Match requestId to Requests in your console.',
+      ],
+      [
+        'Handle errors',
+        'For 401, check the key and profile status. Limit all keys together to 30 requests per minute. On 429 wait for Retry-After before trying again. On 503 back off and retry later.',
       ],
     ],
   },
@@ -208,15 +232,15 @@ export const articles: Article[] = [
     url: guide + '/security',
     group: 'Integration',
     title: 'Security and access',
-    intro: 'Plan a server boundary between customer devices and future Mystery Hub credentials.',
+    intro: 'Plan a server boundary between customer devices and Mystery Hub test credentials.',
     sections: [
       [
         'Authentication',
-        'Keep future secrets in server-side secret storage. A browser bundle, mobile app or public repository can reveal embedded keys. The authentication scheme has yet to be approved.',
+        'Keep test keys in server-side secret storage. Never embed a key in a client, URL or repository. Replace exposed keys immediately.',
       ],
       [
         'Separate environments',
-        'Use synthetic recipients for tests and distinct configuration for each environment. Block test jobs from accessing production credentials. This preview never issues credentials.',
+        'Use fictional data in the simulator. Test keys only authorize the three authenticated test reads.',
       ],
       [
         'Protect personal data',
@@ -238,6 +262,10 @@ export const articles: Article[] = [
       [
         'Prepaid purchasing',
         'The proposed developer balance would be restricted to eligible purchases. An earlier balance check cannot reserve funds. Two concurrent purchases could both see the same available amount.',
+      ],
+      [
+        'Wallet-free Checkout · Coming soon',
+        'Your customer would select a bundle in your app and pay through managed checkout. Mystery Hub would verify payment, fulfill the order and record eligible earnings. Settlement would depend on fulfillment and financial checks. An approved pilot is planned. No prepaid supplier balance would be needed.',
       ],
       [
         'Demo accounting',
@@ -297,7 +325,11 @@ export const articles: Article[] = [
     sections: [
       [
         'Do I need an account?',
-        'No account is required to read these guides or simulate purchases. Production activation will use a normal Mystery Hub account when available.',
+        'Browse or simulate without signing in. Use a Mystery Hub account for authenticated tests.',
+      ],
+      [
+        'Is wallet-free checkout available?',
+        'Coming soon. Processing charges, eligibility and settlement terms are pending. Earnings and instant payouts are not guaranteed.',
       ],
       [
         'Can I fund a balance?',

@@ -6,12 +6,16 @@ export const reference = base + '/reference';
 export const sandbox = base + '/sandbox';
 export const pricing = base + '/pricing';
 export const product = base + '/apis/data-bundles';
+export const workspace = base + '/console';
+export const testGuide = guide + '/test-api';
 export const start = guide + '/getting-started';
 
 // Startup hints only. Authorization uses the exact page list below.
 export const developerPathPattern = /^\/developers(?:\/[a-z0-9-]+){0,2}\/?$/;
 export const pageNames: Record<string, string> = {
   [base]: 'Overview',
+  [workspace]: 'Developer console',
+  [testGuide]: 'Authenticated test API',
   [guide]: 'Documentation',
   [start]: 'Getting started',
   [reference]: 'API reference',

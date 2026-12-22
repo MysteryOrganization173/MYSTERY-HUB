@@ -76,7 +76,7 @@
   pointer-events: none;
 }
 .mh-applp-phone-season-greeting { margin: 0; padding-inline: .8em; font-size: .94em; font-weight: 650; color: #f3d79a; text-align: center; }
-.mh-applp-phone-art.is-seasonal > .xh-scene { display: block; width: 100%; height: auto; aspect-ratio: 640 / 354; overflow: hidden; }
+.mh-applp-phone-art.is-seasonal > svg { display: block; width: 100%; height: auto; aspect-ratio: 640 / 354; overflow: hidden; }
 .mh-applp-phone-copy { display: flex; flex: 1; flex-direction: column; justify-content: center; padding: 1em 1.1em 1.1em; }
 .mh-applp-phone-copy p { display: flex; align-items: center; gap: .45em; margin: 0; font-size: .88em; font-weight: 600; color: #88dcb2; }
 .mh-applp-phone-copy p span { width: .45em; height: .45em; flex: none; border-radius: 50%; background: #00c365; }

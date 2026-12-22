@@ -1,0 +1,341 @@
+.dev .console {
+  --edge: 1px solid var(--line);
+  min-height: 72vh;
+  overflow-wrap: anywhere;
+  & fieldset,
+  & .desk > *,
+  & .workGrid > *,
+  & .record > *,
+  & .join > * {
+    min-width: 0;
+  }
+  & .join,
+  & .desk,
+  & .workGrid,
+  & .launch {
+    display: grid;
+  }
+  & .join {
+    grid-template-columns: 1fr minmax(340px, 0.88fr);
+    gap: 7%;
+    align-items: center;
+    min-height: 75vh;
+    padding-block: 4rem;
+  }
+  & h1 {
+    font-size: clamp(2rem, 4.4vw, 4.25rem);
+    letter-spacing: -0.05em;
+    line-height: 1.06;
+    margin: 1.25rem 0;
+  }
+  & h1 span,
+  & .meter svg,
+  & .milestones svg,
+  & .who small,
+  & .record b {
+    color: var(--green);
+  }
+  & h2 {
+    font-size: 1.45rem;
+    letter-spacing: -0.03em;
+    margin: 0 0 0.75rem;
+  }
+  & h3 {
+    margin-top: 1.6rem;
+    font-size: 1.1rem;
+  }
+  & p {
+    max-width: 62ch;
+  }
+  & .action,
+  & .try {
+    margin-top: 1.3rem;
+    min-height: 44px;
+    width: fit-content;
+    font-size: 0.95rem;
+  }
+  & button:disabled {
+    cursor: wait;
+    opacity: 0.6;
+  }
+  & .paper,
+  & .launch,
+  & .reveal {
+    border: var(--edge);
+    background: var(--surface);
+    padding: clamp(1.25rem, 3vw, 2.6rem);
+    border-radius: 16px;
+  }
+  & .paper .eyebrow {
+    margin-bottom: 1rem;
+  }
+  & .paper .primary {
+    width: 100%;
+    justify-content: center;
+  }
+  & .paper ul {
+    padding-left: 1.2rem;
+    list-style: disc;
+    color: var(--muted);
+  }
+  & .paper li {
+    margin-block: 0.8rem;
+  }
+  & .milestones {
+    margin: 2rem 0;
+  }
+  & .milestones li,
+  & .accept,
+  & .resource,
+  & .issue,
+  & .record,
+  & .workTitle,
+  & .keyActions,
+  & aside a {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+  }
+  & .milestones li,
+  & aside button,
+  & aside a,
+  & .workTitle button,
+  & .keyActions button {
+    min-height: 46px;
+    color: var(--muted);
+  }
+  & .milestones [aria-current] {
+    color: white;
+    font-weight: 600;
+  }
+  & .accept {
+    margin-block: 1.5rem;
+    cursor: pointer;
+  }
+  & input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--green);
+    flex: none;
+  }
+  & .warning,
+  & [role='alert'] {
+    color: #ffbbac;
+    padding: 1rem;
+    background: #321e1e;
+  }
+  & output,
+  & .issue input {
+    display: block;
+    margin: 0.5rem 0 0;
+    background: #080e10;
+    border: 1px solid #34474d;
+    border-radius: 8px;
+    padding: 0.8rem;
+    width: 100%;
+  }
+  & output {
+    user-select: all;
+    font: 1rem/1.6 monospace;
+    color: var(--green);
+    margin-top: 1rem;
+  }
+  & .desk {
+    width: min(94%, 1480px);
+    grid-template-columns: clamp(215px, 19vw, 270px) minmax(0, 1fr);
+    min-height: 80vh;
+  }
+  & aside {
+    border-right: var(--edge);
+    padding: 2.6rem 1rem 2rem 0;
+  }
+  & .who {
+    padding: 0 0.75rem 1.5rem;
+    border-bottom: var(--edge);
+    margin-bottom: 1.25rem;
+  }
+  & small {
+    color: var(--muted);
+    display: block;
+    margin-top: 0.35rem;
+    font-size: 0.84rem;
+  }
+  & aside button,
+  & aside a {
+    padding: 0.6rem 0.75rem;
+    font-size: 0.95rem;
+    border-radius: 8px;
+  }
+  & aside a:hover,
+  & aside a[aria-current] {
+    background: #123129;
+    color: var(--green);
+  }
+  & aside button {
+    margin-top: 2rem;
+  }
+  & .work {
+    padding: 2.6rem 0 3rem clamp(1.5rem, 3.6vw, 4rem);
+  }
+  & .workTitle,
+  & .record {
+    justify-content: space-between;
+  }
+  & .workTitle {
+    margin-bottom: 1.6rem;
+  }
+  & .workTitle h1 {
+    font-size: clamp(1.9rem, 3vw, 3rem);
+    margin: 0.5rem 0 0;
+  }
+  & .launch {
+    background:
+      linear-gradient(105deg, #10211f 40%, transparent),
+      repeating-linear-gradient(90deg, #25423955 0 1px, transparent 1px 26px),
+      repeating-linear-gradient(#25423955 0 1px, transparent 1px 26px), #10201f;
+    grid-template-columns: 1fr auto;
+    gap: 1.5rem;
+    align-items: center;
+    border-color: #265344;
+  }
+  & .meter {
+    padding-inline: 2vw;
+    color: var(--muted);
+  }
+  & .meter strong {
+    display: block;
+    color: white;
+    font-size: 2rem;
+  }
+  & .workGrid {
+    grid-template-columns: 1fr 1fr;
+    gap: 3vw;
+    margin-top: 2.5rem;
+  }
+  & .quiet {
+    text-align: center;
+    padding: 2rem 1rem;
+    border: 1px dashed #37484e;
+    border-radius: 12px;
+    margin-top: 1.25rem;
+  }
+  & .quiet svg,
+  & .quiet .try {
+    margin-inline: auto;
+  }
+  & .quiet h3 {
+    margin: 0.65rem 0;
+  }
+  & .record {
+    border-top: var(--edge);
+    padding-block: 1rem;
+    flex-wrap: wrap;
+  }
+  & .record code {
+    font-size: 0.84rem;
+    color: #bbd0d8;
+  }
+  & .issue,
+  & .resource {
+    flex-wrap: wrap;
+    margin: 1.75rem 0;
+    align-items: end;
+  }
+  & .issue label {
+    flex: 1 1 180px;
+  }
+  & .issue .action {
+    margin: 0;
+    min-height: 52px;
+  }
+  & .keyActions button:last-child {
+    color: #ffa89b;
+  }
+  & .resource {
+    border-top: var(--edge);
+    padding-top: 1.5rem;
+    gap: 1.5rem;
+    color: var(--muted);
+    font-size: 0.92rem;
+    margin-top: 3rem;
+  }
+  & .resource a {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  @media (max-width: 1050px) {
+    & .workGrid {
+      grid-template-columns: 1fr;
+      gap: 2rem;
+    }
+  }
+  @media (max-width: 850px) {
+    & .desk,
+    & .join {
+      display: block;
+      width: min(92%, 680px);
+    }
+    & .join,
+    & .work {
+      padding: 2rem 0;
+    }
+    & .join .paper {
+      margin-top: 2rem;
+    }
+    & aside {
+      border: 0;
+      border-bottom: var(--edge);
+      padding: 1.2rem 0;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.8rem;
+    }
+    & .who,
+    & aside button {
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+    & .who {
+      max-width: 65%;
+    }
+    & aside nav {
+      order: 3;
+      display: flex;
+      flex-wrap: wrap;
+      width: 100%;
+    }
+    & aside a {
+      font-size: 0.9rem;
+      gap: 6px;
+      padding: 0.5rem;
+    }
+  }
+  @media (max-width: 560px) {
+    & .launch {
+      grid-template-columns: 1fr;
+    }
+    & .meter {
+      display: flex;
+      gap: 0.6rem;
+      align-items: center;
+      padding: 0;
+    }
+    & .meter strong {
+      font-size: 1rem;
+    }
+    & .workTitle {
+      flex-wrap: wrap;
+    }
+    & .issue .action {
+      width: 100%;
+      justify-content: center;
+    }
+    & .workTitle button {
+      font-size: 0.9rem;
+    }
+  }
+}
