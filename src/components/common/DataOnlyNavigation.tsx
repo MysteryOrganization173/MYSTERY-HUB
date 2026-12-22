@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, CircleHelp, Download, Home, LayoutDashboard, LogOut, Mail, Menu, MessageCircle, PackageSearch, ReceiptText, User as UserIcon, Wifi, X, type LucideIcon } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { ShareAppButton } from '../app/ShareAppButton';
+import { openNotificationSettings } from '../pwa/NotificationsEntry';
 import { useApp, ROUTE_PATH_MAP } from '../../context/AppContext';
 import { useDatabaseAvailable, useOperatingMode } from '../../context/OperatingMode';
 import { Seasonal, SeasonalShell } from '../../seasonal/Seasonal';
@@ -255,7 +256,8 @@ export function DataOnlyMobileNav({ page: activePage }: { page: ActivePage }) {
 /** The ordinary footer in Data-only mode (the seasonal one replaces it while a season applies). */
 export function DataOnlyFooter() {
   const { setActivePage } = useApp();
-  const { newPaystackPayments } = useOperatingMode();
+  const { newPaystackPayments, provisionalAccounts } = useOperatingMode();
+  const notificationAccess = useDatabaseAvailable() && !provisionalAccounts;
   const { contact } = BUSINESS_CONFIG;
   const year = new Date().getFullYear();
   const link = (event: React.MouseEvent<HTMLAnchorElement>, destination: Destination) => {
@@ -273,6 +275,7 @@ export function DataOnlyFooter() {
             <a href={contact.whatsappChannelUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center hover:text-emerald-300">WhatsApp Channel</a>
             <a href={contact.telegramChannelUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center hover:text-emerald-300">Telegram</a>
             <ShareAppButton className="inline-flex min-h-11 items-center gap-2 hover:text-emerald-300" />
+            {notificationAccess && <button type="button" className="inline-flex min-h-11 items-center hover:text-emerald-300" onClick={openNotificationSettings}>Notifications</button>}
           </div>
           <p className="text-xs text-slate-500">{newPaystackPayments ? 'Payments are handled by Paystack. Never share your MoMo PIN.' : 'New payments are temporarily unavailable. Order tracking and support remain open.'}</p>
         </div>
