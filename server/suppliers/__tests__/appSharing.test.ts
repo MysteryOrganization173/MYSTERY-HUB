@@ -81,10 +81,11 @@ test('/app share metadata: canonical, absolute HTTPS 1200x630 JPEG, indexable', 
   assert.equal(pageIndexingHead('/app', '?owner_preview=1').noindex, true, 'preview query strings still never index');
 });
 
-test('other pages keep their existing share previews', () => {
+test('other pages keep their approved share previews', () => {
   const home = publicPageHead('home');
   assert.equal(home.url, 'https://mysterybundlehub.com/');
-  assert.match(home.image, /f_jpg,q_auto,c_pad,w_1200,h_630,b_rgb:ffffff\/v1790859552\/30338777/);
+  assert.equal(home.image, 'https://mysterybundlehub.com/og/mystery-hub-share-v1.jpg');
+  assert.deepEqual([home.imageWidth, home.imageHeight, home.imageType], [1200, 630, 'image/jpeg']);
   assert.match(publicPageHead('website').image, /ChatGPT_Image_Sep_30_2026_05_25_38_PM_bbopws/);
   assert.notEqual(publicPageHead('marketplace').image, APP_SHARE_IMAGE.image);
   assert.equal(publicPageHead('nonexistent').url, 'https://mysterybundlehub.com/');
