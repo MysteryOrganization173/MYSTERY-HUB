@@ -12,12 +12,10 @@ The site defaults to the full Mystery Hub presentation. The frontend renders pub
 
 ## Production rollout
 
-The canonical domain is attached to the Render API web service. A static-site deployment alone does not update it. Merge with `[skip render]` and deploy the canonical web service with the offline maintenance flags in the [recovery runbook](supabase-provisional-recovery.md#canonical-storefront-during-maintenance). Verify the actual store and Developers routes along with liveness and fail-closed readiness. Deploy the static site separately as needed. Move to connected recovery only after verifying the restricted credential, database identity and TLS.
-
-Verify desktop and mobile browsing, direct paths, restricted operations, and the absence of unexpected API requests. Production database readiness, payment activation and broader recovery have their own release requirements.
+The canonical domain is attached to the Render API web service. A static-site deployment alone does not update it. For a coordinated release, verify the active revisions, health, readiness, and operating mode first. Use a merge commit with `[skip render]`, check that automatic deployment was skipped, then manually deploy the reviewed main revision to each existing service once. Verify the canonical web service and its routes before updating the static site. Preserve the current production settings. Offline flags in the [recovery runbook](supabase-provisional-recovery.md#canonical-storefront-during-maintenance) apply only during an authorized recovery, never to a healthy rollout.
 
 ## Developer preview
 
-The static SPA serves `/developers` and its guides, reference, planned API pages and local simulator in the full presentation. The existing operating-mode check still applies. Recovery takes precedence and the data-only presentation omits these pages. All examples use bundled fixtures. The simulator sends no HTTP requests.
+Both presentations serve the explicit public data pages in `src/developers/routes.ts`. The web service accepts GET and HEAD for those HTML routes. Other API family overviews need both full presentation and full operations. The static client starts with the data subset until operating status confirms full access. Owner/editor previews are excluded. The legacy reference/payments path opens the simulated balance reference.
 
-The frontend matcher is deliberately separate from the shared server allowlist. Before advertising canonical-domain links, review the public HTML GET and HEAD routes in a separately authorized API release, retain recovery precedence and private route protections, and verify direct links on both hosts. No developer API routes or credentials are required for this preview.
+The sandbox uses in-memory examples with fictional credits. It never submits requests. The normal storefront availability check still runs. No developer credentials, funding, production orders or database migrations are part of this release. Test both origins directly, including the data-only family exclusions and the existing customer navigation.

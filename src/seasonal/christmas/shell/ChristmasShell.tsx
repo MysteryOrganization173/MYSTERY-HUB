@@ -175,6 +175,7 @@ export function ChristmasFooter({ status }: { status: SeasonStatus }) {
             <div key={column.title}>
               <h3>{column.title}</h3>
               <ul>
+                {column.title === 'Help' && <li><a href="/developers">Developers</a></li>}
                 {column.links.map(link => (
                   <li key={link.label}>{link.button
                     ? <button type="button" className="xs-footer-linkbutton" onClick={() => link.open?.()}>{link.label}</button>
@@ -273,7 +274,8 @@ export function DataOnlyChristmasFooter({ status, page }: { status: SeasonStatus
           {columns.map(column => (
             <div key={column.title}>
               <h3>{column.title}</h3>
-              <ul>{column.links.map(link => <li key={link.label}>{link.button
+              <ul>{column.title === 'Help' && <li><a href="/developers">Developers</a></li>}
+                {column.links.map(link => <li key={link.label}>{link.button
                 ? <button type="button" className="xs-footer-linkbutton" onClick={link.open}>{link.label}</button>
                 : <a href={link.href} onClick={event => go(event, link.open)}>{link.label}</a>}</li>)}</ul>
             </div>

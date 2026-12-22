@@ -46,9 +46,9 @@ async function renderStorefront(status: StorefrontStatus) {
   const renderId = ++currentSurface;
   const operations = status.operating.revision !== 'unavailable';
   const fullOperations = operations && status.operating.mode === 'FULL_PLATFORM';
-  const developers = developerPath(status.presentation, window.location.pathname, params);
+  const developers = developerPath(fullOperations ? status.presentation : 'DATA_ONLY_WEBSITE', window.location.pathname, params);
   const information = developers || websiteInformationPath(status.presentation, window.location.pathname, new URLSearchParams(window.location.search));
-  if (!information && (!fullOperations || status.presentation === 'DATA_ONLY_WEBSITE')) {
+  if (!information && (window.location.pathname.startsWith('/developers/') || !fullOperations || status.presentation === 'DATA_ONLY_WEBSITE')) {
     document.title = 'Service temporarily unavailable | Mystery Hub';
     let robots = document.querySelector<HTMLMetaElement>('meta[data-storefront-unavailable]');
     if (!robots) {
@@ -86,14 +86,14 @@ async function renderStorefront(status: StorefrontStatus) {
 
   const content = await surface;
   if (renderId !== currentSurface) return;
-  root.render(<OperatingModeContext.Provider key={[operations, status.operating.mode, status.operating.provisionalAccounts, status.operating.newPaystackPayments, status.presentation].join(':')} value={status.operating}>
+  root.render(<OperatingModeContext.Provider key={developers ? 'developers' : [operations, status.operating.mode, status.operating.provisionalAccounts, status.operating.newPaystackPayments, status.presentation].join(':')} value={status.operating}>
     <WebsitePresentationContext.Provider value={status.presentation}>{content}</WebsitePresentationContext.Provider>
   </OperatingModeContext.Provider>);
 }
 
 async function boot() {
   if (recoveryBuild) { await renderStorefront(fallback); return; }
-  if (developerPath(fallback.presentation, window.location.pathname, params) || websiteInformationPath(fallback.presentation, window.location.pathname, params)) void renderStorefront(fallback);
+  if (developerPath('DATA_ONLY_WEBSITE', window.location.pathname, params) || websiteInformationPath(fallback.presentation, window.location.pathname, params)) void renderStorefront(fallback);
   let status = await readOperatingStatus(true);
   await renderStorefront(status);
   let checkedAt = Date.now();
