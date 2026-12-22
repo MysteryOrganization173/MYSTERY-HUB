@@ -330,6 +330,7 @@ function AdminWorkspace({ token, adminId, adminLabel, activeTab, param, navigate
           {activeTab === 'waitlist' && (
             <AdminWaitlistSection sessionToken={token} />
           )}
+          {activeTab === 'customers' && <a className="inline-block py-3 underline" href="/developers/console#admin">Developer access and contact verification</a>}
           {activeTab === 'customers' && (
             <AdminCustomersSection
               sessionToken={token}

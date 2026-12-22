@@ -45,6 +45,7 @@ jobs:
           createdb -h 127.0.0.1 -U postgres -O app_owner mystery_sms_experience_test
           createdb -h 127.0.0.1 -U postgres -O app_owner mystery_sms_studio_test
           createdb -h 127.0.0.1 -U postgres -O app_owner mystery_sms_v2_test
+          createdb -h 127.0.0.1 -U postgres -O app_owner mystery_developer_test
           createdb -h 127.0.0.1 -U postgres -O app_owner mystery_rls_test
           createdb -h 127.0.0.1 -U postgres -O app_owner mystery_monitor_test
           createdb -h 127.0.0.1 -U postgres -O app_owner mystery_admin_website_test
@@ -59,6 +60,10 @@ jobs:
           createdb -h 127.0.0.1 -U postgres -O app_owner mystery_campaign_test
           createdb -h 127.0.0.1 -U postgres -O app_owner mystery_afa_pricing_test
           createdb -h 127.0.0.1 -U postgres -O app_owner mystery_service_control_test
+      - name: Verify developer isolation and test credentials
+        env:
+          MYSTERY_DEVELOPER_POSTGRES_URL: postgresql://app_owner:local-owner-only@127.0.0.1:5432/mystery_developer_test
+        run: node --import tsx --test server/suppliers/__tests__/developerAccessPostgres.test.ts
       - name: Verify RLS, client denial and backend compatibility
         env:
           MYSTERY_RLS_POSTGRES_URL: postgresql://app_owner:local-owner-only@127.0.0.1:5432/mystery_rls_test

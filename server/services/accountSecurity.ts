@@ -121,6 +121,15 @@ export async function updateAccountProfile(id: string, body: Record<string, unkn
         if (other && other.id !== id) throw new AccountError(409, `This ${field === 'phone' ? 'phone number' : 'email address'} is already linked to another Mystery Hub account.`, 'IDENTIFIER_CONFLICT');
       }
       const saved = await AuthStore.saveAccount(updated, client);
+      if (client && changedFields.includes('phone') && normalizeGhanaPhoneIdentifier(user.phone) !== updated.phone) {
+        // A previous number must never restore a challenge or key after a second edit.
+        const cleared = await client.query(`UPDATE mysteryhub_developers.profiles
+          SET verified_at=NULL,challenge=NULL,expires_at=NULL,updated_at=now() WHERE user_id=$1`, [id]);
+        if (cleared.rowCount) {
+          await client.query('UPDATE mysteryhub_developers.credentials SET revoked_at=now(),digest=NULL WHERE user_id=$1 AND revoked_at IS NULL', [id]);
+          await client.query("INSERT INTO mysteryhub_developers.events(id,user_id,action) VALUES(gen_random_uuid(),$1,'Phone changed · access cleared')", [id]);
+        }
+      }
       if ('adminId' in access) {
         // Correcting sign-in details invalidates customer devices; admin must authenticate ownership out of band.
         if (sensitive) await AuthStore.revokeAllUserSessions(id, client);

@@ -17,16 +17,16 @@ import {
 } from 'lucide-react';
 import { Circuit } from './Circuit';
 import { families } from './content';
-import { base, guide, product, pricing, reference, sandbox, start } from './routes';
+import { base, guide, product, pricing, reference, sandbox, workspace } from './routes';
 import { networks, example, json, rate, initial, simulate } from './model';
 import { Code, Picker } from './Example';
 
 function Actions() {
   return (
     <div className="actions">
-      <a className="action primary" href={start}>
+      <a className="action primary" href={workspace}>
         <BookOpen />
-        Get started
+        Open console
         <ArrowRight />
       </a>
       <a className="action" href={sandbox}>
@@ -117,7 +117,7 @@ function Closing() {
   return (
     <section className="wrap closing">
       <div>
-        <h2>Try your first order</h2>
+        <h2>Simulate your first order</h2>
         <p>Run the example locally. No account or API key required.</p>
       </div>
       <Actions />
@@ -141,7 +141,7 @@ export function Home({ full }: { full: boolean }) {
             </h1>
             <p>
               Bring mobile data bundles into your app in Ghana. Read the docs and simulate an order today.
-              Live API access is forthcoming.
+              Connect to the read-only test API in your console.
             </p>
             <Actions />
           </div>
@@ -181,6 +181,17 @@ export function Home({ full }: { full: boolean }) {
           </p>
         </div>
       </section>
+      <section className="wrap checkoutFlow">
+        <div className="eyebrow">Coming soon</div>
+        <h2>Wallet-free Checkout</h2>
+        <p>
+          Offer data bundles in your app without keeping a prepaid supplier balance. Mystery Hub would manage
+          checkout and verify payments.
+        </p>
+        <a className="try" href={pricing + '#checkout'}>
+          Compare integration models <ArrowRight />
+        </a>
+      </section>
       {full && (
         <section className="wrap band" id="apis">
           <h2>API roadmap</h2>
@@ -210,8 +221,12 @@ export function Home({ full }: { full: boolean }) {
         <div>
           {[
             [
+              'Does wallet-free mean fee-free?',
+              'No. Processing fees, eligibility and settlement rules are pending. The initial pilot would be limited to approved integrations.',
+            ],
+            [
               'Can I use my existing account?',
-              'Explore without an account. Future developer access is intended to activate automatically on a normal Mystery Hub account after verification, terms acceptance and applicable checks.',
+              'Explore without an account. Sign in to the console with your Mystery Hub account. Verify your phone through support and accept the preview terms to activate test access.',
             ],
             [
               'Does testing cost anything?',
@@ -278,10 +293,10 @@ export function Pricing() {
       </section>
       <section className="wrap split">
         <div>
-          <h2>Prepaid purchasing</h2>
+          <h2>Prepaid API</h2>
           <p>
-            The proposed balance would be restricted to approved developer purchases. Each order would use the
-            applicable package rate. Funding and production access are unavailable.
+            You would collect customer payments and fund a balance restricted to approved developer purchases.
+            Each order would use the applicable package rate. Funding and production access are unavailable.
           </p>
         </div>
         <div>
@@ -291,6 +306,30 @@ export function Pricing() {
             discounts have yet to be set.
           </p>
         </div>
+      </section>
+      <section id="checkout" className="wrap checkoutFlow">
+        <div className="eyebrow">Coming soon · Limited pilot</div>
+        <h2>Wallet-free Checkout</h2>
+        <p>Keep bundle selection in your app without pre-funding a developer purchasing balance.</p>
+        <ol>
+          {[
+            'Your customer picks a bundle in your app.',
+            'They pay through Mystery Hub managed checkout.',
+            'Mystery Hub verifies payment and fulfills the order.',
+            'Eligible earnings are recorded for your integration.',
+            'Settlement eligibility follows fulfillment and financial checks.',
+          ].map((step, i) => (
+            <li key={step}>
+              <b>0{i + 1}</b>
+              {step}
+            </li>
+          ))}
+        </ol>
+        <p>
+          We plan to begin with approved integrations and expand as reliability and supplier funding allow.
+          Processing charges, eligibility and settlement arrangements are still under review. No unrestricted
+          credit, guaranteed earnings or immediate payouts are offered.
+        </p>
       </section>
       <Closing />
     </>
@@ -382,7 +421,7 @@ export function Product() {
               [
                 CheckCircle2,
                 'Prepare for access',
-                'Use an existing account when activation opens. Keep future credentials on your server.',
+                'Activate test access with your existing account. Keep credentials on your server.',
                 guide + '/access',
               ],
             ] as const

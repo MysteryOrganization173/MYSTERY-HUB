@@ -25,7 +25,7 @@ export const SCOPE = {
   mysteryhub_sms: 'attempts campaigns consents consumed_events delivery_events guest_events messages permission_records previews settings template_versions templates',
 };
 
-const OPTIONAL_SCOPE = { mysteryhub_experiences: 'configuration greetings budgets reports' };
+const OPTIONAL_SCOPE = { mysteryhub_developers: 'profiles credentials events activity', mysteryhub_experiences: 'configuration greetings budgets reports' };
 
 export class StandbyError extends Error {}
 const fail = message => { throw new StandbyError(message); };

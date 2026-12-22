@@ -23,7 +23,7 @@ import {
   type Scenario,
   type Result,
 } from './model';
-import { reference, sandbox } from './routes';
+import { testGuide, reference, sandbox } from './routes';
 
 import { useState, useEffect } from 'react';
 import { Check, Copy, Play } from 'lucide-react';
@@ -198,6 +198,9 @@ export function Lab({ interactive }: { interactive: boolean }) {
             ? 'Experiment with fictional credits and recipients. Nothing is sent or saved.'
             : 'Draft operations for learning only. The example.invalid host is reserved. Authentication and production schemas are still open.'}
         </p>
+        <a className="try" href={testGuide}>
+          Authenticated test API <ArrowRight />
+        </a>
       </div>
       {interactive && (
         <div className="ledger">

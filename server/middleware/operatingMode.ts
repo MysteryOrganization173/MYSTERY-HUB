@@ -9,6 +9,8 @@ import { dataPublicPage, servicePausedMessage } from '../../shared/operatingMode
 const reads = /^\/api\/(?:health|operating-mode|checkout-assistance|recipient-watches|paid-delayed-orders\/(?:MH-WAIT-[0-9A-F]{12}|availability\/[a-z0-9-]{1,48})|auth\/me|service-status|seasonal\/status|commercial\/(?:products|quote\/[^/]+)|instant-bundles(?:\/[^/]+\/quote)?|websites\/[^/]+\/store-orders\/[^/]+|results-checkers\/orders\/[^/]+\/receipt|orders\/(?:lookup\/[^/]+|my-orders)|account\/orders(?:\/[^/]+\/reorder)?|payments\/verify\/[^/]+|sms\/(?:arkesel\/callback|preferences)|notifications\/(?:config|preferences|subscriptions|guest|inbox(?:\/[0-9a-f-]{36})?))$/i;
 const writes = /^\/api\/(?:checkout-assistance|recipient-watches|paid-delayed-orders(?:\/quote)?|auth\/(?:register|login|logout|logout-all|change-password)|payments\/(?:initialize|cancel)|finance\/topups\/[^/]+\/verify|webhooks\/(?:paystack|success-biz-hub))$/i;
 export function dataApiAllowed(method: string, path: string) {
+  if (method==='GET' && /^\/api\/developers\/(?:profile|test\/v1\/(?:ping|networks|packages))$/.test(path)) return true;
+  if (method==='POST' && /^\/api\/developers\/(?:verification|activate|keys\/(?:create|replace|revoke))$/.test(path)) return true;
   const canonical = path.replace(/\/$/, '');
   if (/^\/api\/admin(?:\/|$)/i.test(canonical)) return true; // Individual Admin routers authorize all their operations.
   if (method === 'GET' || method === 'HEAD') return reads.test(canonical);
@@ -19,6 +21,11 @@ export function dataApiAllowed(method: string, path: string) {
 }
 
 export const enforceOperatingMode: RequestHandler = async (req,res,next) => {
+  // Test keys cannot be treated as anonymous guest checkout requests.
+  if (/^\s*Bearer\s+mh_test_/i.test(req.headers.authorization||'') &&
+      !(req.method==='GET' && /^\/api\/developers\/test\/v1\/(?:ping|networks|packages)$/.test(req.path))) {
+    res.status(401).set('Cache-Control','no-store').json({error:'Test keys only authorize the test API.'});return;
+  }
   // Recovery callbacks must never wait for the public mode setting. Their original auth is unchanged.
   if (req.method==='POST' && /^\/api\/webhooks\/(?:paystack|success-biz-hub)\/?$/i.test(req.path) ||
       req.method==='GET' && /^\/api\/sms\/arkesel\/callback\/?$/i.test(req.path) ||

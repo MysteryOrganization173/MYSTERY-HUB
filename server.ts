@@ -1,3 +1,4 @@
+import {developerRouter,developerTest,developerAdmin} from './server/routes/developers.js';
 import { recoverySeasonalStatus } from './server/routes/seasonalApi.js';
 import { provisionalAccountsGate, provisionalAccountsStatus, verifyProvisionalAccounts } from './server/services/provisionalAccounts.js';
 import {websitePresentation} from './server/services/websitePresentation.js';
@@ -136,6 +137,9 @@ if (database.provisionalAccounts) {
   app.use('/api/experiences',experienceRouter);
   app.use('/api/admin/experiences',adminExperienceRouter);
   app.use(express.json({ limit: '1mb' }));
+  app.use('/api/developers/test/v1',developerTest);
+  app.use('/api/developers',developerRouter);
+  app.use('/api/admin/developers',developerAdmin);
   app.use('/api/campaigns',campaignPublicRouter);
   app.use('/api/admin/campaigns',campaignAdminRouter);
   app.use('/api/analytics',growthAnalyticsRouter);
