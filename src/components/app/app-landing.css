@@ -51,37 +51,47 @@
 .mh-applp-trust li { display: flex; align-items: center; gap: 6px; font-size: .8125rem; color: #b6c6be; }
 .mh-applp-trust svg { width: 15px; height: 15px; color: #48dc8f; }
 
-/* Phone presentation: a real start screen in a quiet frame, no stock mock-up. */
-.mh-applp-visual { display: flex; justify-content: center; }
+/* Phone presentation: artwork and real interface in separate, bounded regions. */
+.mh-applp-visual { display: flex; justify-content: center; min-width: 0; }
 .mh-applp-phone {
-  --phone-w: 260px; position: relative; width: var(--phone-w); aspect-ratio: 9 / 18.6; padding: 9px; border-radius: 42px;
+  --phone-w: 280px; position: relative; display: flex; flex-direction: column; width: var(--phone-w); max-width: 100%; aspect-ratio: 9 / 18.6; padding: 9px; border-radius: 42px; box-sizing: border-box;
   background: linear-gradient(150deg, #2a3632 0%, #0d1311 40%, #1b2622 100%);
   box-shadow: 0 0 0 1px #3a4a44, 0 40px 80px -30px #000, 0 30px 90px -40px #00c36599;
 }
-.mh-applp-phone-screen { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; border-radius: 34px; background: #0b0f12; font-size: calc(var(--phone-w) / 26); color: #fff; }
-.mh-applp-phone-notch { position: absolute; top: 8px; left: 50%; z-index: 3; width: 30%; height: 1.55em; border-radius: 999px; background: #000; transform: translateX(-50%); }
-.mh-applp-phone-bar { display: flex; align-items: center; justify-content: space-between; padding: 3.1em 1.1em .8em; border-bottom: 1px solid #ffffff12; background: #0b0f12; }
+.mh-applp-phone-screen { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; overflow: hidden; border-radius: 34px; background: #0b0f12; font-size: calc(var(--phone-w) / 26); color: #fff; }
+.mh-applp-phone-notch { position: absolute; top: 8px; left: 50%; z-index: 3; width: 30%; height: 1.25em; border-radius: 999px; background: #000; transform: translateX(-50%); }
+.mh-applp-phone-bar { display: flex; align-items: center; justify-content: space-between; gap: .5em; padding: 2.8em 1.1em .85em; border-bottom: 1px solid #ffffff12; background: #0b0f12; }
 .mh-applp-phone-brand { display: flex; align-items: center; gap: .45em; font-size: 1.15em; letter-spacing: -.02em; }
 .mh-applp-phone-brand b { font-weight: 700; } .mh-applp-phone-brand i { font-style: normal; color: #00c365; }
 .mh-applp-phone-brand > div { width: 1.7em !important; height: 1.7em !important; }
-.mh-applp-phone-signup { padding: .45em .9em; border-radius: .7em; background: #00c365; color: #05140c; font-size: .85em; font-weight: 700; }
-.mh-applp-phone-hero { position: relative; flex: 1; min-height: 0; overflow: hidden; background: radial-gradient(90% 60% at 80% 20%, #0f3a26 0%, #0b0f12 70%); }
-.mh-applp-phone-hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 100% 0; }
-.mh-applp-phone-hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #0b0f1200 0%, #0b0f1233 35%, #0b0f12e6 72%, #0b0f12 100%); }
-.mh-applp-phone-copy { position: absolute; inset: auto 0 0; z-index: 1; padding: 0 1.1em 1em; }
-.mh-applp-phone-copy p { display: flex; align-items: center; gap: .4em; font-size: .72em; font-weight: 600; color: #88dcb2; }
-.mh-applp-phone-copy p span { width: .45em; height: .45em; border-radius: 50%; background: #00c365; }
-.mh-applp-phone-copy strong { display: block; margin: .35em 0 .8em; font-size: 2em; line-height: 1.04; font-weight: 800; letter-spacing: -.045em; }
+.mh-applp-phone-signup { padding: .5em .85em; border-radius: .7em; background: #00c365; color: #05140c; font-size: .9em; font-weight: 700; white-space: nowrap; }
+.mh-applp-phone-hero { display: flex; flex: 1; flex-direction: column; min-width: 0; background: #0b0f12; }
+.mh-applp-phone-art { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; flex: none; overflow: hidden; background: #031b17; }
+.mh-applp-phone-art > img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.mh-applp-phone-art-fallback { width: 30%; height: auto; color: #48dc8f; opacity: .8; }
+.mh-applp-phone-art.is-seasonal {
+  align-content: center; gap: .4em; background: radial-gradient(ellipse at 56% 58%, #193b29 0%, #0a1711 60%, #0b0f12 100%);
+  --xh-champagne: #f3d79a; --xh-serif: Georgia, 'Times New Roman', serif; --font-heading: system-ui, sans-serif;
+  --xh-ease: cubic-bezier(.2, .7, .2, 1);
+  pointer-events: none;
+}
+.mh-applp-phone-season-greeting { margin: 0; padding-inline: .8em; font-size: .94em; font-weight: 650; color: #f3d79a; text-align: center; }
+.mh-applp-phone-art.is-seasonal > .xh-scene { display: block; width: 100%; height: auto; aspect-ratio: 640 / 354; overflow: hidden; }
+.mh-applp-phone-copy { display: flex; flex: 1; flex-direction: column; justify-content: center; padding: 1em 1.1em 1.1em; }
+.mh-applp-phone-copy p { display: flex; align-items: center; gap: .45em; margin: 0; font-size: .88em; font-weight: 600; color: #88dcb2; }
+.mh-applp-phone-copy p span { width: .45em; height: .45em; flex: none; border-radius: 50%; background: #00c365; }
+.mh-applp-phone-copy strong { display: block; margin: .35em 0 .65em; font-size: 2.15em; line-height: 1.08; font-weight: 800; letter-spacing: -.045em; }
 .mh-applp-phone-copy em { font-style: normal; color: #48dc8f; }
-.mh-applp-phone-cta { display: flex; align-items: center; justify-content: center; gap: .45em; height: 2.6em; margin-top: .5em; border-radius: .75em; background: #00c365; color: #05140c; font-size: .88em; font-weight: 700; }
+.mh-applp-phone-cta { display: flex; align-items: center; justify-content: center; gap: .45em; min-height: 2.8em; margin-top: .5em; padding: .35em .5em; border-radius: .75em; background: #00c365; color: #05140c; font-size: 1em; font-weight: 700; text-align: center; }
 .mh-applp-phone-cta.is-secondary { background: #ffffff10; border: 1px solid #ffffff1f; color: #fff; }
-.mh-applp-phone-cta svg { width: 1.15em; height: 1.15em; }
+.mh-applp-phone-cta svg { width: 1.15em; height: 1.15em; flex: none; }
 .mh-applp-phone-cta.is-secondary svg { color: #00c365; }
-.mh-applp-phone-live { display: flex; flex-wrap: wrap; gap: .3em .8em; padding: .3em 1.1em .9em; font-size: .72em; color: #c7d4ce; }
+.mh-applp-phone-live { display: flex; flex-wrap: wrap; gap: .45em .9em; margin: 0; padding: .6em 1.1em 1em; list-style: none; font-size: .84em; color: #c7d4ce; }
 .mh-applp-phone-live li { display: flex; align-items: center; gap: .3em; }
 .mh-applp-phone-live svg { width: 1.1em; height: 1.1em; color: #48dc8f; }
-.mh-applp-phone-tabs { display: grid; grid-template-columns: repeat(5, 1fr); padding: .6em .4em 1.3em; border-top: 1px solid #ffffff14; background: #0c1116; }
-.mh-applp-phone-tabs span { display: flex; flex-direction: column; align-items: center; gap: .25em; font-size: .68em; font-weight: 500; color: #94a3b8; }
+.mh-applp-phone-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: .8em .4em 1.2em; border-top: 1px solid #ffffff14; background: #0c1116; }
+.mh-applp-phone-tabs.is-data-only { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.mh-applp-phone-tabs span { display: flex; flex-direction: column; align-items: center; gap: .3em; font-size: .82em; font-weight: 500; color: #94a3b8; }
 .mh-applp-phone-tabs span.is-active { color: #00c365; font-weight: 650; }
 .mh-applp-phone-tabs svg { width: 1.9em; height: 1.9em; }
 

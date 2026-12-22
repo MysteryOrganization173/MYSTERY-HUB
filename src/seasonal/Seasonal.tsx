@@ -18,6 +18,8 @@ import { useWebsitePresentation } from '../context/WebsitePresentation';
  */
 const loadChristmas = retryOnce(() => import('./christmas/ChristmasPack'));
 const ChristmasPack = lazy(loadChristmas);
+/** The decorative app preview shares the homepage art without loading the whole seasonal homepage. */
+const ChristmasPhoneArtwork = lazy(retryOnce(() => import('./christmas/home/PhoneArtwork')));
 /** The Christmas homepage is its own chunk, so other pages never download it. */
 const loadChristmasHome = retryOnce(() => import('./christmas/home/ChristmasHome'));
 const ChristmasHome = lazy(loadChristmasHome);
@@ -64,6 +66,15 @@ export function Seasonal({ slot, page }: { slot: ChristmasSlot; page?: SeasonPag
   const on = SHARED_SLOTS.includes(slot) ? season.active || season.memberActive : season.active;
   if (!on || season.status.pack !== 'christmas-2026') return null;
   return <SeasonalBoundary fallback={null}><Suspense fallback={null}><ChristmasPack slot={slot} page={page} status={season.status} /></Suspense></SeasonalBoundary>;
+}
+
+/** The app preview always illustrates the public start screen, even inside an installed, signed-in app.
+ * Follow the same calendar as the shared shell. Fall back to the evergreen artwork on a failed download.
+ */
+export function SeasonalPhoneArtwork({ dataOnly, fallback }: { dataOnly: boolean; fallback: ReactNode }) {
+  const season = useSeason();
+  if (!season.shellActive || season.status.pack !== 'christmas-2026') return <>{fallback}</>;
+  return <SeasonalBoundary fallback={fallback}><Suspense fallback={fallback}><ChristmasPhoneArtwork status={season.status} dataOnly={dataOnly} /></Suspense></SeasonalBoundary>;
 }
 
 /**
