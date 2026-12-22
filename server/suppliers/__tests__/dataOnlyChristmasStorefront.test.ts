@@ -96,9 +96,14 @@ test('buying words follow the server’s payment status (presentation only: chec
   // No signed-in customer here: Wallet checkout (FULL_PLATFORM only) needs an account.
   assert.equal(probe({ mode: 'FULL_PLATFORM', revision: 'r', newPaystackPayments: false }), '<i>false:false</i>');
   assert.equal(probe({ mode: 'FULL_PLATFORM', revision: 'r', newPaystackPayments: true }), '<i>true:true</i>');
-  for (const file of ['src/components/data/CompactBundleRow.tsx', 'src/components/data/DataBundleTile.tsx', 'src/components/data/InstantBundleCard.tsx']) {
-    assert.match(read(file), /usePurchasesOpen\((?:'instant')?\) \? 'Buy' : 'View'/, file);
+  // Direct bundle components now also distinguish the read-only recovery state, which cannot be clicked.
+  for (const file of ['src/components/data/CompactBundleRow.tsx', 'src/components/data/DataBundleTile.tsx']) {
+    const source = read(file);
+    assert.match(source, /const purchasesOpen = usePurchasesOpen\(\)/, file);
+    assert.match(source, /readOnly \? 'Paused' : purchasesOpen \? 'Buy' : 'View'/, file);
+    assert.match(source, /onClick=\{readOnly \? undefined : buy\}/, file);
   }
+  assert.match(read('src/components/data/InstantBundleCard.tsx'), /usePurchasesOpen\('instant'\) \? 'Buy' : 'View'/);
   const paused = dataOnlySteps(false).map(step => step.title).join(' | ');
   assert.doesNotMatch(paused, /Pay with|MoMo/);
   assert.match(paused, /New payments are paused/);
