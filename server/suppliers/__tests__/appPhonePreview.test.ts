@@ -9,11 +9,12 @@ test('app phone uses a bounded evergreen artwork panel, separate from the live m
   const preview = source('src/components/app/AppPhonePreview.tsx');
   const css = source('src/components/app/app-landing.css');
   assert.match(preview, /<SeasonalPhoneArtwork[^>]*fallback=\{<EvergreenArtwork \/>\}/);
+  assert.ok(preview.includes('/assets/app-preview-accra-v1.webp'));
   assert.match(preview, /width=\{720\} height=\{540\}/);
   assert.match(css, /\.mh-applp-phone-art\s*\{[^}]*aspect-ratio:\s*4\s*\/\s*3/);
   assert.match(css, /\.mh-applp-phone-art\s*>\s*img\s*\{[^}]*object-fit:\s*contain/);
   assert.doesNotMatch(css, /\.mh-applp-phone-copy\s*\{[^}]*position:\s*absolute/);
-  const art = readFileSync(new URL('../../../public/images/app-preview-accra.webp', import.meta.url));
+  const art = readFileSync(new URL('../../../public/assets/app-preview-accra-v1.webp', import.meta.url));
   assert.equal(art.toString('ascii', 8, 12), 'WEBP');
   assert.ok(art.length < 100_000, 'keep the small preview asset lightweight');
 });

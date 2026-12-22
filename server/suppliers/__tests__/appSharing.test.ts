@@ -12,6 +12,7 @@ import {getPageFromPath, ROUTE_PATH_MAP} from '../../../src/utils/routing.js';
 import {APP_SHARE_IMAGE, pageIndexingHead, publicPageHead} from '../../../src/utils/socialMetadata.js';
 import {injectSocialHead} from '../../../src/utils/socialHtml.js';
 import {injectSocialHead as expressInject, createPublicHtmlRouter} from '../../routes/publicHtml.js';
+import {enforceOperatingMode} from '../../middleware/operatingMode.js';
 import {resolvePublicSocialMetadata} from '../../services/publicSocialMetadata.js';
 import {appLandingState, isInAppBrowser} from '../../../src/pwa/installGuidance.js';
 import {APP_SHARE_TEXT, APP_SHARE_URL, copyAppLink, shareApp} from '../../../src/utils/appShare.js';
@@ -25,12 +26,23 @@ test('raw Express responses preserve app tags and preview privacy even at the ge
   mkdirSync(path.join(directory, 'app'));
   writeFileSync(path.join(directory, 'index.html'), index);
   writeFileSync(path.join(directory, 'app/index.html'), injectSocialHead(index, publicPageHead('app')));
+  const previewAsset = '/assets/app-preview-accra-v1.webp';
+  const asset = readFileSync('public' + previewAsset);
+  mkdirSync(path.join(directory, 'assets'));
+  writeFileSync(path.join(directory, previewAsset.slice(1)), asset);
   const app = express();
+  // Exercise the real operating-mode gate for the inert artwork request, independent of database availability.
+  app.get(previewAsset, enforceOperatingMode);
   app.use(createPublicHtmlRouter(directory, {product: async () => {throw Error('Unexpected DB read');}, site: async () => {throw Error('Unexpected DB read');}} as never));
   const server = app.listen(0, '127.0.0.1');
   try {
     await new Promise<void>(resolve => server.once('listening', resolve));
     const address = server.address() as {port:number};
+    const imageResponse = await fetch(`http://127.0.0.1:${address.port}${previewAsset}`);
+    assert.equal(imageResponse.status, 200);
+    assert.match(imageResponse.headers.get('content-type') || '', /^image\/webp/);
+    assert.deepEqual(Buffer.from(await imageResponse.arrayBuffer()), asset);
+    assert.ok(renderToStaticMarkup(React.createElement(AppPhonePreview, {dataOnly: true})).includes(previewAsset));
     for (const route of ['/app', '/app/', '/app/index.html', '/app?ref=SYNTHETIC']) {
       const response = await fetch(`http://127.0.0.1:${address.port}${route}`);
       const html = await response.text();
