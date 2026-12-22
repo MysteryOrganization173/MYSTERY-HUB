@@ -5,6 +5,7 @@ import { useApp } from '../../../context/AppContext';
 import { BUSINESS_CONFIG } from '../../../config/business';
 import { ROUTE_PATH_MAP } from '../../../utils/routing';
 import { BrandMark } from '../../../components/common/BrandLogo';
+import { ShareAppButton } from '../../../components/app/ShareAppButton';
 import type { ActivePage } from '../../../types';
 import { isChristmasPhase, type SeasonStatus } from '../../../../shared/seasonal';
 import { loadSeasonalSerif } from '../font';
@@ -220,6 +221,7 @@ export function DataOnlyChristmasFooter({ status, page }: { status: SeasonStatus
     { title: 'Help', links: [
       { label: 'Help & FAQs', href: ROUTE_PATH_MAP.help, open: () => setActivePage('help') },
       { label: 'Privacy', href: `${ROUTE_PATH_MAP.help}#privacy`, open: () => revealOnPage(setActivePage, 'help', 'privacy') },
+      { label: 'Get the app', href: ROUTE_PATH_MAP.app, open: () => setActivePage('app') },
     ] },
   ];
   const go = (event: React.MouseEvent<HTMLAnchorElement>, open: () => void) => {
@@ -243,6 +245,14 @@ export function DataOnlyChristmasFooter({ status, page }: { status: SeasonStatus
             </a>
             <h2 id="xs-footer-title">Data bundles. <em>Stay connected.</em></h2>
             <p>MTN, Telecel and AirtelTigo data for customers across Ghana, with every order tracked from payment to delivery.</p>
+            <section className="xs-footer-community" aria-labelledby="xs-footer-community-title">
+              <h3 id="xs-footer-community-title">Follow Mystery Hub</h3>
+              <div className="xs-footer-channels">
+                <a href={contact.whatsappChannelUrl} target="_blank" rel="noopener noreferrer"><MessageCircle className="h-4 w-4" aria-hidden="true" />WhatsApp Channel<ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only"> (opens WhatsApp)</span></a>
+                <a href={contact.telegramChannelUrl} target="_blank" rel="noopener noreferrer"><Send className="h-4 w-4" aria-hidden="true" />Telegram<ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only"> (opens Telegram)</span></a>
+              </div>
+              <ShareAppButton className="mt-2 inline-flex min-h-11 items-center gap-2 text-sm hover:text-emerald-300" />
+            </section>
           </div>
 
           <section className="xs-footer-help" aria-labelledby="xs-footer-help-title">

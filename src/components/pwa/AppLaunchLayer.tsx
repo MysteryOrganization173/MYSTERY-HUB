@@ -13,7 +13,7 @@ import { appBusy } from './invitationBusy';
  * signed-out visitor who opened the app's start page. It never appears over checkout, sign-in, the Website Builder or
  * any dialog. The first-use notification invitation that may follow sign-in belongs to the coordinated InvitationLayer.
  */
-export const AppLaunchLayer: React.FC = () => {
+export const AppLaunchLayer: React.FC<{ dataOnly?: boolean }> = ({ dataOnly = false }) => {
   const app = useApp();
   const { user, isAuthChecking, activePage } = app;
   const [installed] = useState(isInstalledApp);
@@ -48,6 +48,6 @@ export const AppLaunchLayer: React.FC = () => {
   useEffect(() => () => { if (welcomeShown.current) releaseInvitation('welcome'); }, []);
   if (!installed) return null;
   // Notifications (first use after the welcome and sign-in) are offered by the coordinated InvitationLayer.
-  if (welcomeVisible) return <AppWelcomeSheet onClose={() => setWelcomeOpen(false)} />;
+  if (welcomeVisible) return <AppWelcomeSheet dataOnly={dataOnly} onClose={() => setWelcomeOpen(false)} />;
   return null;
 };

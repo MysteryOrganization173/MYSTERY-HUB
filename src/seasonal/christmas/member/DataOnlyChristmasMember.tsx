@@ -17,6 +17,7 @@ import { isChristmasTime, seasonCountdown } from '../copy';
 import { loadSeasonalSerif } from '../font';
 import { press, pressEnd, useReveal } from '../kit/motion';
 import { WelcomeCard } from '../kit/WelcomeCard';
+import { InstallAppPromo } from '../../../components/pwa/InstallAppPromo';
 import { MemberGift, MemberLights, type GiftLook } from './memberArt';
 import { MEMBER_LINE, memberSignoff, orderWhen } from './memberCopy';
 
@@ -159,6 +160,7 @@ export function DataOnlyChristmasMember({ view, status }: { view: DataOnlyMember
           </div>
         </div>
 
+        <InstallAppPromo variant="compact" className="my-4" />
         <div className="xm-lower xd-member-lower">
           <section aria-labelledby="xm-help" className="xm-help">
             <div className="xm-help-text">

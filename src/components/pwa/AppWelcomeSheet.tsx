@@ -11,7 +11,7 @@ import './pwa.css';
  * First screen of the installed app for a signed-out visitor: one short sheet, not a carousel. Signing in is
  * optional; buying, order tracking and browsing keep working for guests exactly as on the website.
  */
-export const AppWelcomeSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+export const AppWelcomeSheet: React.FC<{ onClose: () => void; dataOnly?: boolean }> = ({ onClose, dataOnly = false }) => {
   const { openAuth } = useApp();
   const titleId = useId();
   const [phone] = useState(() => isCoarsePointer());
@@ -26,7 +26,7 @@ export const AppWelcomeSheet: React.FC<{ onClose: () => void }> = ({ onClose }) 
       </button>
       <span className="mh-welcome-mark" aria-hidden="true"><BrandMark size="xl" ariaHidden priority="high" /></span>
       <h2 id={titleId} tabIndex={-1} data-autofocus>Welcome to Mystery Hub</h2>
-      <p>Sign in to see your orders, Wallet and websites in one place on this {phone ? 'phone' : 'device'}.</p>
+      <p>Sign in to see {dataOnly ? 'your data orders and receipts' : 'your orders, Wallet and websites'} in one place on this {phone ? 'phone' : 'device'}.</p>
       <div className="mh-welcome-actions">
         <button type="button" className="mh-button" onClick={() => auth('login')}>Sign in</button>
         <button type="button" className="mh-button-secondary" onClick={() => auth('signup')}>Create a free account</button>
@@ -34,7 +34,7 @@ export const AppWelcomeSheet: React.FC<{ onClose: () => void }> = ({ onClose }) 
       <button type="button" className="mh-welcome-guest" onClick={guest}>
         Continue as a guest<ArrowRight className="size-4" aria-hidden="true" />
       </button>
-      <p className="mh-welcome-note">You can still buy data and track an order without an account.</p>
+      <p className="mh-welcome-note">{dataOnly ? 'You can browse data bundles and look up orders without an account.' : 'You can still buy data and track an order without an account.'}</p>
     </div>
   </div>;
 };

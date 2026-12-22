@@ -74,6 +74,7 @@ const AppContent: React.FC = () => {
   const dataOnly = presentation === 'DATA_ONLY_WEBSITE';
   const fullOperations = useFullOperations();
   const richFeatures = fullOperations && !dataOnly;
+  const customerPromotions = richFeatures || (dataOnly && databaseAvailable && !provisionalAccounts);
   const query = new URLSearchParams(window.location.search);
   const information = websiteInformationPath(presentation, window.location.pathname, query);
   const checkerReceipt = requestedPage === 'checkers' && dataPublicPage(window.location.pathname, query);
@@ -198,8 +199,8 @@ const AppContent: React.FC = () => {
       {richFeatures && <MarketplaceInquiryModal />}
       <ToastContainer />
       {richFeatures && assistantNeeded && <MysteryAiAssistant />}
-      {richFeatures && <AppLaunchLayer />}
-      {richFeatures && <InvitationLayer />}
+      {customerPromotions && <AppLaunchLayer dataOnly={dataOnly} />}
+      {customerPromotions && <InvitationLayer key={String(richFeatures)} allowNotifications={richFeatures} />}
       {richFeatures && <NotificationsEntryHost />}
       {richFeatures && <NotificationCenterHost />}
     </div>
