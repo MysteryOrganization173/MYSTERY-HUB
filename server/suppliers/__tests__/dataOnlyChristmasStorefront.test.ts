@@ -24,7 +24,7 @@ const DATA_ONLY_FILES = [
   'src/seasonal/christmas/home/DataOnlyChristmasHome.tsx',
   'src/seasonal/christmas/member/DataOnlyChristmasMember.tsx',
 ];
-const SUSPENDED = /wallet|\bearn\b|referral|marketplace|website|airtime|\bafa\b|creative|greetings|countdown|mysteryai|results-checkers|'services'|notification/i;
+const SUSPENDED = /wallet|\bearn\b|referral|marketplace|website|airtime|\bafa\b|creative|greetings|countdown|mysteryai|results-checkers|'services'/i;
 
 test('the Data-only pages name, link and import nothing suspended', () => {
   for (const file of DATA_ONLY_FILES) {
@@ -128,12 +128,13 @@ test('the 39 December promotional prices are unchanged (Admin preset; effective 
 });
 
 
-test('Data-only customer app promotions restore the existing install and follow experience without enabling notification delivery', () => {
+test('Data-only customer app promotions restore the existing install, follow and coordinated notification experience', () => {
   const app = read('src/App.tsx');
   assert.match(app, /const customerPromotions = richFeatures \|\| \(dataOnly && databaseAvailable && !provisionalAccounts\)/);
   assert.match(app, /customerPromotions && <AppLaunchLayer dataOnly=\{dataOnly\}/);
-  assert.match(app, /customerPromotions && <InvitationLayer[^>]+allowNotifications=\{richFeatures\}/);
-  assert.match(app, /richFeatures && <NotificationsEntryHost/);
+  assert.match(app, /customerPromotions && <InvitationLayer[^>]+allowNotifications=\{customerPromotions\}/);
+  assert.match(app, /customerPromotions && <NotificationsEntryHost/);
+  assert.match(app, /customerPromotions && <NotificationCenterHost/);
   const invitations = read('src/components/pwa/InvitationLayer.tsx');
   assert.match(invitations, /if \(!allowNotifications \|\| isAuthChecking \|\| !onCalmPage\) return/);
   assert.match(invitations, /notifications: allowNotifications && Boolean\(notifyInvite\)/);
@@ -146,6 +147,7 @@ test('Data-only customer app promotions restore the existing install and follow 
     assert.match(source, /contact\.whatsappChannelUrl/);
     assert.match(source, /contact\.telegramChannelUrl/);
     assert.match(source, /<ShareAppButton/);
+    assert.match(source, /openNotificationSettings/);
   }
   const config = read('src/config/business.ts');
   assert.ok(config.includes('https://whatsapp.com/channel/0029VbEXo21LtOjGuEL4QR2P'));
