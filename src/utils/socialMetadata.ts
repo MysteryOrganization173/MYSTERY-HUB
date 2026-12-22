@@ -74,6 +74,10 @@ export function marketplaceSocialImage(value: string, framing?: ImageFraming | n
 
 const BRAND_IMAGE = BUSINESS_CONFIG.brandMarkUrl;
 
+/** Evergreen home/data sharing artwork, served directly as a versioned JPEG. */
+export const HOME_SHARE_IMAGE = { image: `${PUBLIC_ORIGIN}/og/mystery-hub-share-v1.jpg`, imageWidth: 1200, imageHeight: 630, imageType: 'image/jpeg' } as const;
+export const HOME_SHARE_IMAGE_ALT = 'Mystery Hub — Stay connected. Spend less. Affordable mobile data across Ghana.';
+
 /** WhatsApp preview for /app: a finished 1200x630 JPEG (logo, headline, phone) stored as its own Cloudinary original.
  * It is already the exact social size, so it is served untouched instead of through socialImage()'s padded rendition.
  */
@@ -106,8 +110,8 @@ export function countdownHead(now: Date = new Date()): SocialHead {
 }
 
 export const PUBLIC_PAGE_METADATA: Record<string, { title: string; description: string; image?: string; path: string; shareImage?: Pick<SocialHead, 'image' | 'imageWidth' | 'imageHeight' | 'imageType'>; imageAlt?: string }> = {
-  home: { path: '/', title: 'Mystery Hub — Digital Services Marketplace in Ghana', description: 'Buy data and airtime in Ghana, create a free business website and track your orders. Explore Mystery Wallet, referral rewards and Marketplace enquiries.' },
-  data: { path: '/data', title: 'Data & Airtime — Mystery Hub Ghana', description: 'Choose MTN, Telecel or AirtelTigo data and airtime. Review prices and recipient details, pay with Mobile Money and track your order.' },
+  home: { path: '/', shareImage: HOME_SHARE_IMAGE, imageAlt: HOME_SHARE_IMAGE_ALT, title: 'Mystery Hub — Digital Services Marketplace in Ghana', description: 'Buy data and airtime in Ghana, create a free business website and track your orders. Explore Mystery Wallet, referral rewards and Marketplace enquiries.' },
+  data: { path: '/data', shareImage: HOME_SHARE_IMAGE, imageAlt: HOME_SHARE_IMAGE_ALT, title: 'Data & Airtime — Mystery Hub Ghana', description: 'Choose MTN, Telecel or AirtelTigo data and airtime. Review prices and recipient details, pay with Mobile Money and track your order.' },
   website: { path: '/website-builder', title: 'Website Builder for Ghanaian Businesses — Mystery Hub', description: 'Create a free business website. Choose a design, add your own details and photos, and publish a mobile-friendly site with your brand.', image: 'https://res.cloudinary.com/da6oeat7m/image/upload/v1790789160/ChatGPT_Image_Sep_30_2026_05_25_38_PM_bbopws.png' },
   marketplace: { path: '/marketplace', title: 'Marketplace — Mystery Hub Ghana', description: 'Browse technology, digital products and services in Ghana. Check each listing for pricing, availability and checkout or enquiry options.', image: BUSINESS_CONFIG.marketplaceHeroImageUrl },
   creative: { path: '/creative-studio', title: 'Mystery Creative Studio — Flyers, Logos & Social Media Design in Ghana', description: 'Flyers, social media posts, logos and banners as fixed design packages. See what each includes, its timing and revisions, then send an order request to the Mystery Hub studio team.', shareImage: socialImage('https://res.cloudinary.com/da6oeat7m/image/upload/v1793966544/mysteryhub/creative-studio/concepts/ht-scene.jpg', '0b0f12'), imageAlt: 'Mystery Creative Studio: menu, flyer and business card from a Studio Concept for a fictional restaurant.' },
@@ -215,13 +219,13 @@ export function applySocialHead(head: SocialHead) {
 }
 
 export function dataOnlySocialHead(page: 'home' | 'data' | 'orders' | 'help' | 'admin' | 'app'): SocialHead {
-  const head = {...publicPageHead(page),imageAlt:'Mystery Hub'};
+  const head = {...publicPageHead(page), ...(page === 'home' || page === 'data' ? {} : {imageAlt:'Mystery Hub'})};
   switch (page) {
     case 'home': return {...head, title:'Mystery Hub — Mobile Data Bundles in Ghana', description:'Browse MTN, AirtelTigo and Telecel mobile data bundles, track your orders and contact Mystery Hub support.'};
     case 'data': return {...head, title:'Mobile Data Bundles — Mystery Hub', description:'Browse mobile data bundles for MTN, AirtelTigo and Telecel in Ghana.'};
     case 'help': return {...head, title:'Data & Order Support — Mystery Hub', description:'Get help with Mystery Hub accounts, mobile data orders and payments.'};
-    case 'app': return {...publicPageHead('home'),url:PUBLIC_ORIGIN+'/app',title:'Install Mystery Hub | Data bundles, one tap away',description:'Install Mystery Hub for free to buy mobile data and track your orders. No app store needed.',imageAlt:'Mystery Hub'};
-    case 'admin': return {...head,title:'Staff & Operations Portal — Mystery Hub',description:'Authorized Mystery Hub administration.',url:PUBLIC_ORIGIN+'/admin',noindex:true};
-    case 'orders': return {...head,title:'Track Your Order — Mystery Hub',description:'Track existing Mystery Hub orders and find order support.',url:PUBLIC_ORIGIN+'/orders',noindex:true};
+    case 'app': return {...publicPageHead('home'),...socialImage(BRAND_IMAGE),url:PUBLIC_ORIGIN+'/app',title:'Install Mystery Hub | Data bundles, one tap away',description:'Install Mystery Hub for free to buy mobile data and track your orders. No app store needed.',imageAlt:'Mystery Hub'};
+    case 'admin': return {...head,...socialImage(BRAND_IMAGE),title:'Staff & Operations Portal — Mystery Hub',description:'Authorized Mystery Hub administration.',url:PUBLIC_ORIGIN+'/admin',noindex:true};
+    case 'orders': return {...head,...socialImage(BRAND_IMAGE),title:'Track Your Order — Mystery Hub',description:'Track existing Mystery Hub orders and find order support.',url:PUBLIC_ORIGIN+'/orders',noindex:true};
   }
 }
