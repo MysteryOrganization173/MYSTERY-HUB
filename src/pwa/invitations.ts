@@ -34,7 +34,8 @@ export const DAY = 86_400_000;
 export const INVITATION_KEYS = {
   session: 'mh_invitation_session',
   seen: 'mh_invitation_seen',
-  channel: 'mh_channel_invite',
+  // A new official channel is a new follow decision; leave the global visit/rest rules intact.
+  channel: 'mh_channel_invite_v2',
 } as const;
 
 /** No two unsolicited invitations within this time in one browser, whatever the tab. */

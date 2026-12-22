@@ -39,7 +39,7 @@ test('the Data-only pages name, link and import nothing suspended', () => {
   }
   const footer = read('src/seasonal/christmas/shell/ChristmasShell.tsx');
   const dataFooter = footer.slice(footer.indexOf('export function DataOnlyChristmasFooter'));
-  assert.doesNotMatch(dataFooter, /page: '(?:wallet|earn|marketplace|website|afa|creative|services|about|app)'|openDataPage\('airtime'\)|whatsappChannelUrl|telegram/i);
+  assert.doesNotMatch(dataFooter, /page: '(?:wallet|earn|marketplace|website|afa|creative|services|about)'|openDataPage\('airtime'\)/i);
   // The payment line follows the server's payment status: checkout is never advertised while payments are paused.
   assert.match(dataFooter, /newPaystackPayments\s*\?[\s\S]*Secure Mobile Money checkout[\s\S]*:\s*<p className="xs-footer-pay"><PauseCircle/);
 });
@@ -69,7 +69,7 @@ test('in Data-only mode the season downloads only the Data-only homepages', () =
   assert.match(seasonal, /if \(dataOnly\) \{ if \(season\.active && isAuthModalOpen\) void loadDataOnlyMember\(\)[^;]*; return; \}/);
   // The Data-only homepages never import the full-platform compositions (and so none of their requests).
   for (const file of ['src/seasonal/christmas/home/DataOnlyChristmasHome.tsx', 'src/seasonal/christmas/member/DataOnlyChristmasMember.tsx', 'src/components/home/DataOnlyHome.tsx']) {
-    assert.doesNotMatch(read(file), /from '\.\/ChristmasHome'|from '\.\/ChristmasMemberHome'|from '\.\/ChristmasMemberView'|from '\.\/MemberHome'|HomeWalletSummary|useOwnerWebsites|InstallAppPromo/, file);
+    assert.doesNotMatch(read(file), /from '\.\/ChristmasHome'|from '\.\/ChristmasMemberHome'|from '\.\/ChristmasMemberView'|from '\.\/MemberHome'|HomeWalletSummary|useOwnerWebsites/, file);
   }
 });
 
@@ -96,9 +96,14 @@ test('buying words follow the server’s payment status (presentation only: chec
   // No signed-in customer here: Wallet checkout (FULL_PLATFORM only) needs an account.
   assert.equal(probe({ mode: 'FULL_PLATFORM', revision: 'r', newPaystackPayments: false }), '<i>false:false</i>');
   assert.equal(probe({ mode: 'FULL_PLATFORM', revision: 'r', newPaystackPayments: true }), '<i>true:true</i>');
-  for (const file of ['src/components/data/CompactBundleRow.tsx', 'src/components/data/DataBundleTile.tsx', 'src/components/data/InstantBundleCard.tsx']) {
-    assert.match(read(file), /usePurchasesOpen\((?:'instant')?\) \? 'Buy' : 'View'/, file);
+  // Direct bundle components now also distinguish the read-only recovery state, which cannot be clicked.
+  for (const file of ['src/components/data/CompactBundleRow.tsx', 'src/components/data/DataBundleTile.tsx']) {
+    const source = read(file);
+    assert.match(source, /const purchasesOpen = usePurchasesOpen\(\)/, file);
+    assert.match(source, /readOnly \? 'Paused' : purchasesOpen \? 'Buy' : 'View'/, file);
+    assert.match(source, /onClick=\{readOnly \? undefined : buy\}/, file);
   }
+  assert.match(read('src/components/data/InstantBundleCard.tsx'), /usePurchasesOpen\('instant'\) \? 'Buy' : 'View'/);
   const paused = dataOnlySteps(false).map(step => step.title).join(' | ');
   assert.doesNotMatch(paused, /Pay with|MoMo/);
   assert.match(paused, /New payments are paused/);
@@ -120,4 +125,31 @@ test('the 39 December promotional prices are unchanged (Admin preset; effective 
   assert.equal(Object.keys(prices).length, 39);
   // Every price on these pages comes from the server catalogue: no prices are written into the new files.
   for (const file of DATA_ONLY_FILES) assert.doesNotMatch(code(file), /GH₵\s?\d|campaignMinor|priceGhc\s*[:=]\s*\d/, file);
+});
+
+
+test('Data-only customer app promotions restore the existing install and follow experience without enabling notification delivery', () => {
+  const app = read('src/App.tsx');
+  assert.match(app, /const customerPromotions = richFeatures \|\| \(dataOnly && databaseAvailable && !provisionalAccounts\)/);
+  assert.match(app, /customerPromotions && <AppLaunchLayer dataOnly=\{dataOnly\}/);
+  assert.match(app, /customerPromotions && <InvitationLayer[^>]+allowNotifications=\{richFeatures\}/);
+  assert.match(app, /richFeatures && <NotificationsEntryHost/);
+  const invitations = read('src/components/pwa/InvitationLayer.tsx');
+  assert.match(invitations, /if \(!allowNotifications \|\| isAuthChecking \|\| !onCalmPage\) return/);
+  assert.match(invitations, /notifications: allowNotifications && Boolean\(notifyInvite\)/);
+  assert.match(invitations, /const assessed = !allowNotifications \|\| notifyAssessed === accountKey/);
+  for (const file of [DATA_ONLY_FILES[0], DATA_ONLY_FILES[3], DATA_ONLY_FILES[4]]) assert.match(read(file), /<InstallAppPromo/);
+  const nav = read(DATA_ONLY_FILES[2]);
+  const shell = read('src/seasonal/christmas/shell/ChristmasShell.tsx').split('export function DataOnlyChristmasFooter')[1];
+  for (const source of [nav, shell]) {
+    assert.match(source, /ROUTE_PATH_MAP\.app/);
+    assert.match(source, /contact\.whatsappChannelUrl/);
+    assert.match(source, /contact\.telegramChannelUrl/);
+    assert.match(source, /<ShareAppButton/);
+  }
+  const config = read('src/config/business.ts');
+  assert.ok(config.includes('https://whatsapp.com/channel/0029VbEXo21LtOjGuEL4QR2P'));
+  assert.ok(config.includes('https://t.me/mysteryhubapp'));
+  assert.ok(!config.includes('0029Vb97gokADTOKgN8Nzr0s'));
+  assert.match(read('src/pwa/invitations.ts'), /channel: 'mh_channel_invite_v2'/);
 });

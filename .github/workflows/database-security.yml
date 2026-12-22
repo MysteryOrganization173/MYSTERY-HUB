@@ -128,7 +128,9 @@ jobs:
         run: node --import tsx --test --test-force-exit server/suppliers/__tests__/provisionalAccounts.test.ts
 
       - name: Verify storefront presentation and authorization separation
-        run: node --import tsx scripts/runTests.ts server/suppliers/__tests__/storefrontPresentation.test.ts
+        run: node --import tsx scripts/runTests.ts server/suppliers/__tests__/{storefrontPresentation,dataOnlyChristmasStorefront,pwaLaunchReadiness,appSharing}.test.ts
+      - name: Verify customer frontend compilation
+        run: npm run lint && npm run build
 
       - name: Verify Service Control Center concurrent saves and atomic audit in PostgreSQL
         env:

@@ -9,8 +9,8 @@
 const CALL_SUPPORT_NUMBER_INTL = '233594521108';
 const WHATSAPP_SUPPORT_NUMBER_INTL = '233242836323';
 const SMS_SUPPORT_NUMBER_INTL = '233592066298';
-// Official WhatsApp Channel: one-way announcements, never private support (replaced Nov 2026, Mystery Hub 3.4).
-const WHATSAPP_CHANNEL_URL = 'https://whatsapp.com/channel/0029Vb97gokADTOKgN8Nzr0s';
+// Official WhatsApp Channel: one-way announcements, never private support (updated Dec 2026).
+const WHATSAPP_CHANNEL_URL = 'https://whatsapp.com/channel/0029VbEXo21LtOjGuEL4QR2P';
 /** 233XXXXXXXXX → 0XXXXXXXXX, the local form. */
 const ghanaLocal = (intl: string) => `0${intl.slice(3)}`;
 /** 233XXXXXXXXX → 0XX XXX XXXX, the readable form for labels. */

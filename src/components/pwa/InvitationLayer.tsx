@@ -78,7 +78,7 @@ function usePageState() {
  * Channel (pwa/invitations `notificationsLead`), and leaves by itself if untouched (an "ignored" showing, not a "no").
  * A verified purchase is still the member's best moment, so it always leads then.
  */
-export const InvitationLayer: React.FC = () => {
+export const InvitationLayer: React.FC<{ allowNotifications?: boolean }> = ({ allowNotifications = true }) => {
   const app = useApp();
   const { activePage, isAuthChecking, isStatusModalOpen, activeOrder, user, sessionToken } = app;
   const overlays = useSyncExternalStore(subscribeOverlays, openOverlayCount, () => 0);
@@ -157,7 +157,7 @@ export const InvitationLayer: React.FC = () => {
   const onCalmPage = calmPage(activePage, typeof window === 'undefined' ? '' : window.location.search);
   useEffect(() => onNotificationChoice(() => setNotifyDone(true)), []);
   useEffect(() => {
-    if (isAuthChecking || !onCalmPage) return;
+    if (!allowNotifications || isAuthChecking || !onCalmPage) return;
     if (assessment.current?.key === accountKey) return;
     assessment.current?.controller.abort();
     const controller = new AbortController();
@@ -182,19 +182,19 @@ export const InvitationLayer: React.FC = () => {
       signal: controller.signal, snooze, now: at,
     }).then(invite => { if (!controller.signal.aborted) { setNotifyInvite(invite); setNotifyAssessed(key); } },
       () => { if (!controller.signal.aborted) setNotifyAssessed(key); });
-  }, [accountKey, isAuthChecking, onCalmPage, reassess]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [allowNotifications, accountKey, isAuthChecking, onCalmPage, reassess]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { assessment.current?.controller.abort(); if (lookAgain.current !== null) window.clearTimeout(lookAgain.current); }, []);
 
   // What may appear here, in which order and after how long (pure rules in pwa/invitations).
   const installOffer = installState.mode !== 'hidden' && installState.progress === 'idle';
   const session = readSession(), seen = readSeen(), now = Date.now();
-  const assessed = notifyAssessed === accountKey;
+  const assessed = !allowNotifications || notifyAssessed === accountKey;
   const installAllowed = installOffer && sessionAllows('install', session, seen, now);
   const channelAllowed = channelInviteAllowed(readChannelInvite(), now) && sessionAllows('channel', session, seen, now);
   const memberPurchase = session.purchase && notifyInvite?.audience === 'member';
   const plan = assessed ? invitationPlan({
     // The snooze is read again here: "Not now" given elsewhere (the Notification Center, another tab) counts at once.
-    notifications: Boolean(notifyInvite) && !notifyDone && !notificationInviteResting(readSnooze(STORAGE_KEYS.notificationOptIn), now) && sessionAllows('notifications', session, seen, now, { installedApp }),
+    notifications: allowNotifications && Boolean(notifyInvite) && !notifyDone && !notificationInviteResting(readSnooze(STORAGE_KEYS.notificationOptIn), now) && sessionAllows('notifications', session, seen, now, { installedApp }),
     // An in-page install card is that page's suggestion: the floating Install and Channel cards stay off its page.
     install: installAllowed && !inlineOffer, channel: channelAllowed && !inlineOffer,
     othersWaiting: installAllowed || channelAllowed,

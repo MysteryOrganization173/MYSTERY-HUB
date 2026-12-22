@@ -18,6 +18,7 @@ import { SeasonalDataOnlyHome, SeasonalDataOnlyMemberHome } from '../../seasonal
 import { FaqAccordion } from '../common/FaqAccordion';
 import { WelcomeAdvert } from '../offers/WelcomeAdvert';
 import { Hero } from './Hero';
+import { InstallAppPromo } from '../pwa/InstallAppPromo';
 import { HomeFeaturedData } from './HomeFeaturedData';
 import { WhyMysteryHub } from './WhyMysteryHub';
 import { NETWORKS, orderTitle } from './MemberHomeView';
@@ -64,7 +65,7 @@ export function DataOnlyGuestHome() {
   return (
     <div className="home-page space-y-0">
       <Hero dataOnly />
-      {databaseAvailable && !provisionalAccounts && <HomeFeaturedData />}
+      {databaseAvailable && !provisionalAccounts && <><HomeFeaturedData /><div className="home-container home-install-band empty:hidden"><InstallAppPromo /></div></>}
       <div className="home-container home-help">
         <WhyMysteryHub />
         <section className="home-faq-preview" aria-labelledby="home-faq-heading">
@@ -187,6 +188,7 @@ export function DataOnlyMemberView(view: DataOnlyMemberProps) {
         </section>
         {spotlight}
       </div>
+      <InstallAppPromo variant="compact" />
       <div className="member-lower">
         <section aria-labelledby="member-recent" className="member-recent"><div className="member-section-head"><h2 id="member-recent">Recent activity</h2><button onClick={actions.orders} className="member-text-link">View all orders</button></div>
           {loading ? <p role="status" className="member-muted">Loading recent activity…</p>

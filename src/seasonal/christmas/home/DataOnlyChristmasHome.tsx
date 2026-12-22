@@ -23,6 +23,7 @@ import { GHANA_NETWORKS } from '../../../data/bundles';
 import type { NetworkId } from '../../../types';
 import { getInstantBundlesOnServer } from '../../../services/apiClient';
 import { FaqAccordion } from '../../../components/common/FaqAccordion';
+import { InstallAppPromo } from '../../../components/pwa/InstallAppPromo';
 import { openTrackOrder } from '../../../utils/revealOnPage';
 import { dataOnlyFaqs, dataOnlySteps, type StepIcon } from '../../../components/home/dataOnlyContent';
 
@@ -251,6 +252,7 @@ export function DataOnlyChristmasHome({ status }: { status: SeasonStatus }) {
     <div ref={root} className="xh-home xd-home" data-phase={status.phase}>
       <Hero status={status} purchasesOpen={purchasesOpen && !recovery} recovery={recovery} />
       <FeaturedData purchasesOpen={purchasesOpen && !recovery} recovery={recovery} />
+      {!recovery && <div className="xh-wrap my-8 empty:hidden"><InstallAppPromo /></div>}
       <Help purchasesOpen={purchasesOpen && !recovery} recovery={recovery} />
       <SignOff christmas={christmas} />
     </div>

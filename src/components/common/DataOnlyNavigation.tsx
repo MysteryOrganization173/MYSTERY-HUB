@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, CircleHelp, Home, LayoutDashboard, LogOut, Mail, Menu, MessageCircle, PackageSearch, ReceiptText, User as UserIcon, Wifi, X, type LucideIcon } from 'lucide-react';
+import { ChevronDown, CircleHelp, Download, Home, LayoutDashboard, LogOut, Mail, Menu, MessageCircle, PackageSearch, ReceiptText, User as UserIcon, Wifi, X, type LucideIcon } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
+import { ShareAppButton } from '../app/ShareAppButton';
 import { useApp, ROUTE_PATH_MAP } from '../../context/AppContext';
 import { useDatabaseAvailable, useOperatingMode } from '../../context/OperatingMode';
 import { Seasonal, SeasonalShell } from '../../seasonal/Seasonal';
@@ -25,6 +26,7 @@ const DESTINATIONS: Destination[] = [
   { key: 'orders', label: 'My Orders', Icon: ReceiptText, page: 'orders', href: ROUTE_PATH_MAP.orders },
   { key: 'track', label: 'Track Order', Icon: PackageSearch, page: 'orders', href: `${ROUTE_PATH_MAP.orders}#mh-track-order`, track: true },
   { key: 'help', label: 'Help & Support', Icon: CircleHelp, page: 'help', href: ROUTE_PATH_MAP.help },
+  { key: 'app', label: 'Get the app', Icon: Download, page: 'app', href: ROUTE_PATH_MAP.app },
 ];
 
 /** `page` is the page App renders (a suspended address shows Home), so the current-page mark always matches it. */
@@ -107,7 +109,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
           <SeasonalShell slot="logo-hat" />
         </a>
 
-        <nav aria-label="Main" className="hidden items-center gap-5 text-sm font-medium text-slate-300 lg:flex">
+        <nav aria-label="Main" className="hidden items-center gap-3 text-sm xl:gap-5 font-medium text-slate-300 lg:flex">
           {DESTINATIONS.map(destination => {
             const current = isCurrent(destination);
             return (
@@ -141,7 +143,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
                     <li><button type="button" onClick={() => showAccount(accountTrigger)} className={menuItem}><UserIcon className="h-4 w-4" aria-hidden="true" />My Account</button></li>
                     {isAdmin && <li><button type="button" onClick={openAdmin} className={menuItem}><LayoutDashboard className="h-4 w-4 text-emerald-300" aria-hidden="true" />Admin</button></li>}
                   </ul>
-                  <div className="border-t border-slate-800 pt-1">
+                  <div className="border-t border-slate-800 pt-1"><ShareAppButton onDone={closeMenus} className={menuItem} />
                     <button type="button" onClick={signOut} className="flex w-full min-h-11 items-center gap-3 px-4 text-left text-rose-400 transition-colors hover:bg-rose-500/10 hover:text-rose-300"><LogOut className="h-4 w-4" aria-hidden="true" />Sign Out</button>
                   </div>
                 </div>
@@ -197,6 +199,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
                     {isAdmin && <li><button type="button" onClick={openAdmin} className="mh-menu-link flex w-full min-h-11 items-center gap-3 rounded-xl px-3 text-left text-sm font-medium text-slate-200 hover:bg-slate-900"><LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" />Admin</button></li>}
                     <li><a href={BUSINESS_CONFIG.contact.supportWhatsAppUrl} target="_blank" rel="noopener noreferrer" className="mh-menu-link flex w-full min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium text-slate-200 hover:bg-slate-900"><MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="min-w-0 flex-1 truncate">WhatsApp support</span><span className="sr-only"> (opens WhatsApp)</span></a></li>
                     <li><a href={BUSINESS_CONFIG.contact.emailLink} className="mh-menu-link flex w-full min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium text-slate-200 hover:bg-slate-900"><Mail className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="min-w-0 flex-1 truncate">Email support</span></a></li>
+                    <li><ShareAppButton onDone={closeMenus} className="mh-menu-link flex w-full min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium text-slate-200 hover:bg-slate-900" /></li>
                     {user && <li className="mt-1 border-t border-slate-800 pt-1"><button type="button" onClick={signOut} className="flex w-full min-h-11 items-center gap-3 rounded-xl px-3 text-left text-sm font-medium text-rose-300 hover:bg-rose-500/10"><LogOut className="h-4 w-4" aria-hidden="true" />Sign Out</button></li>}
                   </ul>
                 </section>
@@ -266,6 +269,11 @@ export function DataOnlyFooter() {
         <div className="space-y-3">
           <BrandLogo size="sm" />
           <p className="max-w-sm text-slate-400">Mobile data bundles for MTN, AirtelTigo and Telecel, with every order tracked from payment to delivery.</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            <a href={contact.whatsappChannelUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center hover:text-emerald-300">WhatsApp Channel</a>
+            <a href={contact.telegramChannelUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center hover:text-emerald-300">Telegram</a>
+            <ShareAppButton className="inline-flex min-h-11 items-center gap-2 hover:text-emerald-300" />
+          </div>
           <p className="text-xs text-slate-500">{newPaystackPayments ? 'Payments are handled by Paystack. Never share your MoMo PIN.' : 'New payments are temporarily unavailable. Order tracking and support remain open.'}</p>
         </div>
         <nav aria-label="Footer">
