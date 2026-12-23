@@ -339,3 +339,23 @@
     }
   }
 }
+
+.dev .console {
+  & .otpForm .primary {
+    width: auto;
+  }
+  & .otpForm input {
+    font-family: monospace;
+    letter-spacing: 0.25em;
+  }
+  & .otpFallback {
+    border-top: var(--edge);
+    margin-top: 1.5rem;
+    padding-top: 1rem;
+  }
+  & .otpFallback summary {
+    color: var(--muted);
+    cursor: pointer;
+    padding-block: 0.5rem;
+  }
+}

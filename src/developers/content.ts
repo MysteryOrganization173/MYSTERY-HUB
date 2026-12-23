@@ -130,7 +130,7 @@ export const articles: Article[] = [
       ],
       [
         'Test activation',
-        'Sign in or register in Console. Verify your phone with support once and accept the preview terms. Eligible accounts activate automatically.',
+        'Sign in or register in Console. Verify your phone by SMS and accept the preview terms. Eligible accounts activate automatically.',
       ],
       [
         'Production boundary',
@@ -146,7 +146,7 @@ export const articles: Article[] = [
     sections: [
       [
         'Activate test access',
-        'Open Console and sign in or register. Send your verification reference from your account phone to WhatsApp support. After staff confirm the sender, check verification and accept the preview terms.',
+        'Open Console and sign in or register. Request an SMS on your registered phone, enter the six-digit code and accept the preview terms. Use WhatsApp support if SMS is unavailable.',
       ],
       [
         'Create a key',

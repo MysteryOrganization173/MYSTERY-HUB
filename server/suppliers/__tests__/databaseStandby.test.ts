@@ -390,7 +390,7 @@ test('PostgreSQL 17 archive restores and reverses the complete app, and rejects 
       const result=await runMigration('db-standby-clone',source!,target,dir);
       assert.equal(result.code,0,result.stdout+'\n'+result.stderr);
       assert.match(result.stdout,/PARITY_VERIFIED_CUTOVER_REQUIRES_APPROVAL/);
-      assert.match(result.stdout,/"tables": 77/);
+      assert.match(result.stdout,/"tables": 78/);
       const row=(await dest.query('SELECT password_hash FROM users WHERE id=$1',[id])).rows[0];
       assert.ok(await verifyPassword(password,row.password_hash));
       assert.equal((await dest.query('SELECT user_id FROM sessions WHERE token_hash=$1 AND expires_at>now()',[hashSessionToken(session)])).rows[0].user_id,id);

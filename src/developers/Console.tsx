@@ -172,7 +172,43 @@ type Task = (job: () => Promise<void>) => void;
 function Onboarding({ p, run, refresh }: { p: DeveloperProfile; run: Task; refresh: () => Promise<void> }) {
   const [code, set] = useState(''),
     [accepted, agree] = useState(false),
-    [checked, check] = useState(false);
+    [checked, check] = useState(false),
+    [otp, enterOtp] = useState(''),
+    [notice, announce] = useState(''),
+    [remaining, setRemaining] = useState(p.sms?.resendIn ?? 0);
+  useEffect(() => {
+    const deadline = Date.now() + (p.sms?.resendIn ?? 0) * 1000;
+    const tick = () => setRemaining(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [p]);
+  const sms = p.sms;
+  function sendSms() {
+    run(async () => {
+      announce('');
+      try {
+        await api('developers/verification/sms', {});
+        enterOtp('');
+        set('');
+        check(false);
+        announce('Code sent. Check your text messages.');
+      } finally {
+        await refresh();
+      }
+    });
+  }
+  function confirmSms(event: FormEvent) {
+    event.preventDefault();
+    run(async () => {
+      try {
+        await api('developers/verification/confirm', { code: otp });
+      } finally {
+        enterOtp('');
+        await refresh();
+      }
+    });
+  }
   return (
     <div className="join wrap">
       <div>
@@ -219,56 +255,112 @@ function Onboarding({ p, run, refresh }: { p: DeveloperProfile; run: Task; refre
             {p.contact ? (
               <>
                 <p>
-                  Send a one-time reference to Mystery Hub Support on WhatsApp from the account number ending
-                  in <strong>{p.contact}</strong>. Staff check the sender. No password or API key is needed.
+                  Registered phone{' '}
+                  <strong aria-label={`Phone ending in ${p.contact}`}>•••• {p.contact}</strong>
                 </p>
-                {code && (
-                  <>
-                    <output>{code}</output>
-                    <p>
-                      Copy this reference into your message. It expires in two hours. Only send a reference
-                      you requested yourself.
-                    </p>
-                    <a
-                      className="try"
-                      href={BUSINESS_CONFIG.contact.supportWhatsAppUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Open WhatsApp support <ArrowRight />
-                    </a>
-                  </>
-                )}
-                {(p.pending || code) && (
-                  <>
-                    <button
-                      className="action primary"
-                      onClick={() =>
-                        run(async () => {
-                          await refresh();
-                          check(true);
-                        })
-                      }
-                    >
-                      Check verification
+                {sms?.available && sms.pending && (
+                  <form className="issue otpForm" onSubmit={confirmSms}>
+                    <label htmlFor="developer-otp">
+                      Six-digit code
+                      <input
+                        id="developer-otp"
+                        type="text"
+                        name="otp"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        pattern="[0-9]{6}"
+                        maxLength={6}
+                        required
+                        value={otp}
+                        onChange={(e) => enterOtp(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                        onPaste={(e) => {
+                          const digits = e.clipboardData.getData('text').replace(/[^0-9]/g, '');
+                          if (digits.length === 6) {
+                            e.preventDefault();
+                            enterOtp(digits);
+                          }
+                        }}
+                      />
+                    </label>
+                    <button className="action primary" disabled={otp.length !== 6}>
+                      Verify code <ArrowRight />
                     </button>
-                    {checked && (
-                      <p role="status">Still waiting for confirmation. Check again after support replies.</p>
-                    )}
-                  </>
+                  </form>
                 )}
-                <button
-                  className={p.pending || code ? 'try' : 'action primary'}
-                  onClick={() =>
-                    run(async () => {
-                      set((await api<{ code: string }>('developers/verification', {})).code);
-                      check(false);
-                    })
-                  }
-                >
-                  {p.pending || code ? 'Replace reference' : 'Get verification reference'}
-                  <ArrowRight />
-                </button>
+                {sms?.available ? (
+                  <button
+                    className={sms.pending ? 'try' : 'action primary'}
+                    disabled={remaining > 0}
+                    onClick={sendSms}
+                  >
+                    {remaining > 0
+                      ? `Resend in ${remaining}s`
+                      : sms.pending
+                        ? 'Resend code'
+                        : 'Send verification code'}
+                  </button>
+                ) : (
+                  <p>
+                    SMS verification is temporarily unavailable. You can ask support to verify your phone.
+                  </p>
+                )}
+                {notice && <p role="status">{notice}</p>}
+                <details className="otpFallback">
+                  <summary>Need help receiving a code?</summary>
+                  <p>
+                    Send the reference from your account phone in a direct WhatsApp conversation with Mystery
+                    Hub Support.
+                  </p>
+                  {code && (
+                    <>
+                      <output>{code}</output>
+                      <p>
+                        Copy this reference into your message. It expires in two hours. Only send a reference
+                        you requested yourself.
+                      </p>
+                      <a
+                        className="try"
+                        href={BUSINESS_CONFIG.contact.supportWhatsAppUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Open WhatsApp support <ArrowRight />
+                      </a>
+                    </>
+                  )}
+                  {(p.pending || code) && (
+                    <>
+                      <button
+                        className="action primary"
+                        onClick={() =>
+                          run(async () => {
+                            await refresh();
+                            check(true);
+                          })
+                        }
+                      >
+                        Check verification
+                      </button>
+                      {checked && (
+                        <p role="status">
+                          Still waiting for confirmation. Check again after support replies.
+                        </p>
+                      )}
+                    </>
+                  )}
+                  <button
+                    className={p.pending || code ? 'try' : 'action primary'}
+                    onClick={() =>
+                      run(async () => {
+                        set((await api<{ code: string }>('developers/verification', {})).code);
+                        check(false);
+                      })
+                    }
+                  >
+                    {p.pending || code ? 'Replace reference' : 'Get verification reference'}
+                    <ArrowRight />
+                  </button>
+                </details>
               </>
             ) : (
               <>

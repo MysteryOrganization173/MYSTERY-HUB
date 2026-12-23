@@ -10,7 +10,7 @@ const reads = /^\/api\/(?:health|operating-mode|checkout-assistance|recipient-wa
 const writes = /^\/api\/(?:checkout-assistance|recipient-watches|paid-delayed-orders(?:\/quote)?|auth\/(?:register|login|logout|logout-all|change-password)|payments\/(?:initialize|cancel)|finance\/topups\/[^/]+\/verify|webhooks\/(?:paystack|success-biz-hub))$/i;
 export function dataApiAllowed(method: string, path: string) {
   if (method==='GET' && /^\/api\/developers\/(?:profile|test\/v1\/(?:ping|networks|packages))$/.test(path)) return true;
-  if (method==='POST' && /^\/api\/developers\/(?:verification|activate|keys\/(?:create|replace|revoke))$/.test(path)) return true;
+  if (method==='POST' && /^\/api\/developers\/(?:verification(?:\/sms|\/confirm)?|activate|keys\/(?:create|replace|revoke))$/.test(path)) return true;
   const canonical = path.replace(/\/$/, '');
   if (/^\/api\/admin(?:\/|$)/i.test(canonical)) return true; // Individual Admin routers authorize all their operations.
   if (method === 'GET' || method === 'HEAD') return reads.test(canonical);

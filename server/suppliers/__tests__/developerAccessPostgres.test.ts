@@ -1,3 +1,9 @@
+import {
+  createDeveloperOtpProvider,
+  developerOtpMessage,
+  developerOtpProvider,
+  OtpProviderError,
+} from '../../sms/developerOtp.js';
 import { updateAccountProfile } from '../../services/accountSecurity.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -131,4 +137,160 @@ test('isolated PostgreSQL developer journey and authorization boundaries', { ski
   assert.equal((await pool.query('SELECT 1 FROM finance_ledger')).rowCount, 0);
   assert.equal((await pool.query("SELECT 1 FROM admin_audit_log WHERE entity_type='developer'")).rowCount, 4);
   assert.ok(await AuthStore.findSessionByToken(customer));
+  await t.test('Arkesel OTP wire contract and Main Balance guard', async () => {
+    const env = {
+      NODE_ENV: 'test',
+      ARKESEL_API_KEY: 'fixture',
+      ARKESEL_SENDER_ID: 'MysteryHub',
+      ARKESEL_SENDER_APPROVED: 'true',
+      DEVELOPER_OTP_ENABLED: 'true',
+      DEVELOPER_OTP_MIN_MAIN_GHS: '5',
+    };
+    let balance = 'GHS 4',
+      responseCode = '1000',
+      count = 0;
+    const adapter = createDeveloperOtpProvider(async (url, options) => {
+      assert.equal((options?.headers as Record<string, string>)['api-key'], 'fixture');
+      if (String(url).endsWith('/balance-details'))
+        return Response.json({ status: 'success', data: { sms_balance: 100, main_balance: balance } });
+      count++;
+      const body = JSON.parse(String(options?.body));
+      assert.equal(body.number, '233240000001');
+      if (String(url).endsWith('/generate')) {
+        assert.deepEqual(body, {
+          expiry: 5,
+          length: 6,
+          medium: 'sms',
+          type: 'numeric',
+          number: '233240000001',
+          sender_id: 'MysteryHub',
+          message: developerOtpMessage,
+        });
+        assert.ok(developerOtpMessage.replace('%otp_code%', '000001').length < 160);
+      } else assert.equal(body.code, '000001');
+      return Response.json({ code: responseCode, message: 'Provider prose must not determine success' });
+    }, env);
+    await assert.rejects(
+      adapter.send('+233240000001', async () => {}),
+      { reason: 'credit' },
+    );
+    assert.equal(count, 0);
+    balance = 'GHS 10';
+    await adapter.send('+233240000001', async () => {});
+    responseCode = '1008';
+    await assert.rejects(
+      adapter.send('+233240000001', async () => {}),
+      { reason: 'credit' },
+    );
+    responseCode = '1104';
+    assert.equal(await adapter.verify('+233240000001', '000001'), 'wrong');
+    responseCode = '1105';
+    assert.equal(await adapter.verify('+233240000001', '000001'), 'expired');
+    responseCode = '1100';
+    assert.equal(await adapter.verify('+233240000001', '000001'), 'ok');
+  });
+  await t.test('durable SMS challenges and activation with isolated accounts', async (t) => {
+    const c = await create('0240000004'),
+      d = await create('0240000005');
+    const send = (token: string, status = 200) => call(root + 'verification/sms', token, {}, status);
+    const verify = (token: string, code = '000001', status = 200) =>
+      call(root + 'verification/confirm', token, { code }, status);
+    const age = (id: string, interval: string) =>
+      pool.query(
+        `
+      UPDATE mysteryhub_developers.otp_requests SET created_at=now()-$2::interval WHERE user_id=$1`,
+        [id, interval],
+      );
+    t.mock.method(developerOtpProvider, 'ready', () => true);
+    let transport = 'ok',
+      sent = 0,
+      verified = 0;
+    t.mock.method(developerOtpProvider, 'send', async (phone: string, assertCurrent: () => Promise<void>) => {
+      await assertCurrent();
+      assert.match(phone, /^\+233/);
+      sent++;
+      if (transport === 'credit') throw new OtpProviderError('credit');
+      if (transport === 'offline') throw new Error('unreachable');
+    });
+    t.mock.method(developerOtpProvider, 'verify', async (phone: string, code: string) => {
+      assert.match(phone, /^\+233/);
+      verified++;
+      return code === '000001' ? 'ok' : 'wrong';
+    });
+    await send('', 401);
+    await send(customer, 409);
+    assert.equal((await call(root + 'profile', customer)).verified, true);
+    const raced = await Promise.allSettled([send(c.token), send(c.token)]);
+    assert.equal(raced.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal(sent, 1);
+    await send(c.token, 429);
+    await verify(d.token, '000001', 422);
+    assert.equal(verified, 0);
+    for (let i = 0; i < 4; i++) await verify(c.token, '444444', 422);
+    await verify(c.token, '444444', 429);
+    await verify(c.token, '000001', 429);
+    assert.equal(verified, 5);
+    await age(c.user.id, '61 seconds');
+    await send(c.token);
+    const confirmation = await Promise.allSettled([verify(c.token), verify(c.token)]);
+    assert.equal(confirmation.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal(verified, 6);
+    await verify(c.token, '000001', 409);
+    await call(root + 'activate', c.token, terms);
+    const key = await issue(c.token);
+    await call(testRoot + '/ping', key);
+    await send(staff.token);
+    await verify(staff.token);
+    await call(root + 'activate', staff.token, terms);
+    assert.equal((await call(auth + 'me', staff.token)).user.role, 'admin');
+    await send(d.token);
+    await age(d.user.id, '301 seconds');
+    await verify(d.token, '000001', 422);
+    transport = 'credit';
+    await send(d.token, 503);
+    await send(d.token, 429);
+    await age(d.user.id, '61 seconds');
+    transport = 'offline';
+    await send(d.token, 503);
+    await age(d.user.id, '61 seconds');
+    await send(d.token, 429);
+    const fallback = await call(root + 'verification', d.token, {});
+    await call(adm + 'verify', staff.token, { code: fallback.code, sender: '0240000005' });
+    await call(root + 'activate', d.token, terms);
+    const e = await create('0240000006');
+    transport = 'ok';
+    await send(e.token);
+    for (const phone of ['0240000007', '0240000006']) {
+      await updateAccountProfile(e.user.id, { phone, currentPassword: password }, { token: e.token });
+    }
+    await verify(e.token, '000001', 422);
+    const f = await create('0240000008');
+    const ip = (
+      await pool.query('SELECT ip_digest FROM mysteryhub_developers.otp_requests WHERE user_id=$1', [
+        e.user.id,
+      ])
+    ).rows[0].ip_digest;
+    await pool.query(
+      `
+      INSERT INTO mysteryhub_developers.otp_requests(id,user_id,contact_digest,ip_digest,created_at)
+      SELECT gen_random_uuid(),'ip-budget:'||n,'fixture:'||n,$1,now()-interval '1 hour' FROM generate_series(1,10) n`,
+      [ip],
+    );
+    const submissions = sent;
+    await send(f.token, 429);
+    assert.equal(sent, submissions);
+    await pool.query(
+      "UPDATE mysteryhub_developers.otp_requests SET created_at=now()-interval '25 hours' WHERE user_id LIKE 'ip-budget:%'",
+    );
+    // Synthetic reservations prove the persisted pool-wide budget applies across accounts and addresses.
+    await pool.query(`
+      INSERT INTO mysteryhub_developers.otp_requests(id,user_id,contact_digest,ip_digest)
+      SELECT gen_random_uuid(),'synthetic:'||n,'synthetic:'||n,'synthetic:'||n FROM generate_series(1,30) n`);
+    await send(f.token, 429);
+    assert.equal(
+      (await pool.query('SELECT 1 FROM mysteryhub_developers.otp_requests WHERE user_id=$1', [f.user.id]))
+        .rowCount,
+      0,
+    );
+  });
 });

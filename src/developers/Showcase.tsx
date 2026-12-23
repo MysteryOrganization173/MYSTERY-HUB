@@ -226,7 +226,7 @@ export function Home({ full }: { full: boolean }) {
             ],
             [
               'Can I use my existing account?',
-              'Explore without an account. Sign in to the console with your Mystery Hub account. Verify your phone through support and accept the preview terms to activate test access.',
+              'Explore without an account. Sign in to the console with your Mystery Hub account. Verify your phone by SMS and accept the preview terms to activate test access.',
             ],
             [
               'Does testing cost anything?',

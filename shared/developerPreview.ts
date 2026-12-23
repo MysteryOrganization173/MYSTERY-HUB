@@ -37,6 +37,7 @@ export type DeveloperProfile = {
   active: boolean;
   admin: boolean;
   pending: boolean;
+  sms: { available: boolean; resendIn: number; pending: boolean };
   keys: DeveloperKey[];
   activity: { id: string; operation: string; status: number; created_at: string; prefix: string }[];
   events: { action: string; created_at: string; credential: string | null }[];
