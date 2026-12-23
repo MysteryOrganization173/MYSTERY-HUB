@@ -9,7 +9,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {AppPhonePreview} from '../../../src/components/app/AppPhonePreview.js';
 import {getPageFromPath, ROUTE_PATH_MAP} from '../../../src/utils/routing.js';
-import {APP_SHARE_IMAGE, pageIndexingHead, publicPageHead} from '../../../src/utils/socialMetadata.js';
+import {APP_SHARE_IMAGE, dataOnlySocialHead, pageIndexingHead, publicPageHead} from '../../../src/utils/socialMetadata.js';
 import {injectSocialHead} from '../../../src/utils/socialHtml.js';
 import {injectSocialHead as expressInject, createPublicHtmlRouter} from '../../routes/publicHtml.js';
 import {enforceOperatingMode} from '../../middleware/operatingMode.js';
@@ -30,9 +30,19 @@ test('raw Express responses preserve app tags and preview privacy even at the ge
   const asset = readFileSync('public' + previewAsset);
   mkdirSync(path.join(directory, 'assets'));
   writeFileSync(path.join(directory, previewAsset.slice(1)), asset);
+  const socialAsset = '/og/mystery-hub-app-preview-v2.jpg';
+  const socialImage = readFileSync('public' + socialAsset);
+  mkdirSync(path.join(directory, 'og'));
+  writeFileSync(path.join(directory, socialAsset.slice(1)), socialImage);
   const app = express();
   // Exercise the real operating-mode gate for the inert artwork request, independent of database availability.
-  app.get(previewAsset, enforceOperatingMode);
+  app.get([previewAsset, socialAsset], enforceOperatingMode);
+  app.use((req, res, next) => {
+    // Model the public renderer's existing presentation states without a database.
+    if (req.get('x-test-renderer') === 'data-only') res.locals.operatingStatus = {mode: 'DATA_ONLY'};
+    if (req.get('x-test-renderer') === 'recovery') res.locals.recoveryPresentation = 'DATA_ONLY_WEBSITE';
+    next();
+  });
   app.use(createPublicHtmlRouter(directory, {product: async () => {throw Error('Unexpected DB read');}, site: async () => {throw Error('Unexpected DB read');}} as never));
   const server = app.listen(0, '127.0.0.1');
   try {
@@ -43,6 +53,22 @@ test('raw Express responses preserve app tags and preview privacy even at the ge
     assert.match(imageResponse.headers.get('content-type') || '', /^image\/webp/);
     assert.deepEqual(Buffer.from(await imageResponse.arrayBuffer()), asset);
     assert.ok(renderToStaticMarkup(React.createElement(AppPhonePreview, {dataOnly: true})).includes(previewAsset));
+    const socialResponse = await fetch(`http://127.0.0.1:${address.port}${socialAsset}`);
+    assert.equal(socialResponse.status, 200);
+    assert.match(socialResponse.headers.get('content-type') || '', /^image\/jpeg/);
+    assert.deepEqual(Buffer.from(await socialResponse.arrayBuffer()), socialImage);
+    assert.equal(socialImage.readUInt16BE(0), 0xffd8);
+    assert.ok(socialImage.length < 300_000);
+    for (const renderer of ['data-only', 'recovery']) {
+      const response = await fetch(`http://127.0.0.1:${address.port}/app`, {headers: {'x-test-renderer': renderer}});
+      const html = await response.text();
+      assert.equal(response.status, 200, renderer);
+      assert.equal((html.match(/property="og:image"/g)||[]).length, 1);
+      assert.ok(html.includes(`property="og:image" content="${APP_SHARE_IMAGE.image}"`));
+      assert.ok(html.includes(`name="twitter:image" content="${APP_SHARE_IMAGE.image}"`));
+      assert.ok(html.includes('Install Mystery Hub | Data bundles, one tap away'));
+      assert.doesNotMatch(html, /top up airtime|create your own free business website/i);
+    }
     for (const route of ['/app', '/app/', '/app/index.html', '/app?ref=SYNTHETIC']) {
       const response = await fetch(`http://127.0.0.1:${address.port}${route}`);
       const html = await response.text();
@@ -55,7 +81,7 @@ test('raw Express responses preserve app tags and preview privacy even at the ge
     for (const route of ['/app?owner_preview=1', '/app/index.html?owner_preview=1']) {
       const response = await fetch(`http://127.0.0.1:${address.port}${route}`);
       assert.equal(response.headers.get('x-robots-tag'), 'noindex, nofollow', route);
-      assert.doesNotMatch(await response.text(), /mystery-hub-app-preview-v1/);
+      assert.doesNotMatch(await response.text(), /mystery-hub-app-preview-v[12]/);
     }
   } finally {
     await new Promise<void>((resolve,reject) => server.close(error => error ? reject(error) : resolve()));
@@ -84,7 +110,12 @@ test('/app share metadata: canonical, absolute HTTPS 1200x630 JPEG, indexable', 
   assert.equal(head.title, 'Install Mystery Hub | Everything Digital. One Trusted Place.');
   assert.equal(head.description, 'Buy data, top up airtime, track orders and create your own free business website. Get Mystery Hub on your phone.');
   assert.equal(head.url, 'https://mysterybundlehub.com/app');
-  assert.match(head.image, /^https:\/\/res\.cloudinary\.com\/da6oeat7m\/image\/upload\/v\d+\/mystery-hub\/app-share\/[\w-]+\.jpg$/, 'a plain, versioned original: nothing to render on the first crawl');
+  assert.equal(head.image, 'https://mysterybundlehub.com/og/mystery-hub-app-preview-v2.jpg');
+  const dataOnly = dataOnlySocialHead('app');
+  assert.equal(dataOnly.image, head.image);
+  assert.equal(dataOnly.url, head.url);
+  assert.equal(dataOnly.imageAlt, head.imageAlt);
+  assert.deepEqual([dataOnly.imageWidth, dataOnly.imageHeight, dataOnly.imageType], [1200, 630, 'image/jpeg']);
   assert.deepEqual([head.imageWidth, head.imageHeight, head.imageType], [1200, 630, 'image/jpeg']);
   assert.equal(head.image, APP_SHARE_IMAGE.image);
   assert.ok(head.imageAlt && head.imageAlt !== head.title);
@@ -112,7 +143,10 @@ test('first HTML response for /app: one set of app tags, nothing from the generi
   for (const tag of ['twitter:card', 'twitter:title', 'twitter:description', 'twitter:image', 'description']) assert.equal(count(new RegExp(`name="${tag}"`, 'g')), 1, tag);
   assert.equal(count(/rel="canonical"/g), 1);
   assert.match(html, /<meta property="og:url" content="https:\/\/mysterybundlehub\.com\/app" \/>/);
-  assert.match(html, /<meta property="og:image" content="https:\/\/res\.cloudinary\.com\/[^"]+mystery-hub-app-preview-v1\.jpg" \/>/);
+  assert.ok(html.includes(`property="og:image" content="${APP_SHARE_IMAGE.image}"`));
+  const dataOnlyHtml = injectSocialHead(index, {...dataOnlySocialHead('app'), noindex: true});
+  assert.ok(dataOnlyHtml.includes(`property="og:image" content="${APP_SHARE_IMAGE.image}"`));
+  assert.ok(dataOnlyHtml.includes(`name="twitter:image" content="${APP_SHARE_IMAGE.image}"`));
   assert.match(html, /<meta name="twitter:card" content="summary_large_image" \/>/);
   assert.doesNotMatch(html, /Digital Services Marketplace in Ghana<\/title>/);
   assert.match(html, /rel="manifest"/, 'still the installable platform page');
