@@ -126,6 +126,7 @@ export async function updateAccountProfile(id: string, body: Record<string, unkn
         const cleared = await client.query(`UPDATE mysteryhub_developers.profiles
           SET verified_at=NULL,challenge=NULL,expires_at=NULL,updated_at=now() WHERE user_id=$1`, [id]);
         if (cleared.rowCount) {
+          await client.query("UPDATE mysteryhub_developers.otp_requests SET state='closed' WHERE user_id=$1 AND state IN ('sending','sent')",[id]);
           await client.query('UPDATE mysteryhub_developers.credentials SET revoked_at=now(),digest=NULL WHERE user_id=$1 AND revoked_at IS NULL', [id]);
           await client.query("INSERT INTO mysteryhub_developers.events(id,user_id,action) VALUES(gen_random_uuid(),$1,'Phone changed · access cleared')", [id]);
         }
