@@ -78,10 +78,10 @@ const BRAND_IMAGE = BUSINESS_CONFIG.brandMarkUrl;
 export const HOME_SHARE_IMAGE = { image: `${PUBLIC_ORIGIN}/og/mystery-hub-share-v1.jpg`, imageWidth: 1200, imageHeight: 630, imageType: 'image/jpeg' } as const;
 export const HOME_SHARE_IMAGE_ALT = 'Mystery Hub — Stay connected. Spend less. Affordable mobile data across Ghana.';
 
-/** WhatsApp preview for /app: a finished 1200x630 JPEG (logo, headline, phone) stored as its own Cloudinary original.
+/** WhatsApp preview for /app: a finished 1200x630 JPEG (logo, headline, phone) served from the public og directory.
  * It is already the exact social size, so it is served untouched instead of through socialImage()'s padded rendition.
  */
-export const APP_SHARE_IMAGE = { image: 'https://res.cloudinary.com/da6oeat7m/image/upload/v1792879753/mystery-hub/app-share/mystery-hub-app-preview-v1.jpg', imageWidth: 1200, imageHeight: 630, imageType: 'image/jpeg' } as const;
+export const APP_SHARE_IMAGE = { image: `${PUBLIC_ORIGIN}/og/mystery-hub-app-preview-v2.jpg`, imageWidth: 1200, imageHeight: 630, imageType: 'image/jpeg' } as const;
 
 /** Mystery Greetings link previews: one fixed, branded gift card (1200x630 JPEG served from this site), the same for every
  * greeting. Never a name, a message or a per-person image. Versioned file name, so a future change refreshes caches. */
@@ -120,7 +120,7 @@ export const PUBLIC_PAGE_METADATA: Record<string, { title: string; description: 
   services: { path: '/services', title: 'All Services — Mystery Hub Ghana', description: 'Explore Mystery Hub: Data, Airtime, Website Builder, Marketplace, AFA and Mystery Earn today, plus previews of what is coming next. ECG, water, TV renewals and results-checker services are not yet available.' },
   about: { path: '/about', title: 'About Mystery Hub — Reliable Digital Solutions for Ghana', description: 'Learn about Mystery Hub’s mission to provide honest, reliable data bundles, website building tools, and everyday digital utilities across Ghana.' },
   help: { path: '/help', title: 'Help & FAQs — Mystery Hub Ghana', description: 'Find answers about Data, Airtime, payments, order tracking, Mystery Earn, Website Builder, Wallet and support.' },
-  app: { path: '/app', title: 'Install Mystery Hub | Everything Digital. One Trusted Place.', description: 'Buy data, top up airtime, track orders and create your own free business website. Get Mystery Hub on your phone.', shareImage: APP_SHARE_IMAGE, imageAlt: 'Mystery Hub on a phone: everything digital, one trusted place. Free to install, no app store needed.' },
+  app: { path: '/app', title: 'Install Mystery Hub | Everything Digital. One Trusted Place.', description: 'Buy data, top up airtime, track orders and create your own free business website. Get Mystery Hub on your phone.', shareImage: APP_SHARE_IMAGE, imageAlt: 'Mystery Hub on a phone. Your data. One tap away. Install free from your browser.' },
 };
 
 export function publicPageHead(page: string): SocialHead {
@@ -224,7 +224,7 @@ export function dataOnlySocialHead(page: 'home' | 'data' | 'orders' | 'help' | '
     case 'home': return {...head, title:'Mystery Hub — Mobile Data Bundles in Ghana', description:'Browse MTN, AirtelTigo and Telecel mobile data bundles, track your orders and contact Mystery Hub support.'};
     case 'data': return {...head, title:'Mobile Data Bundles — Mystery Hub', description:'Browse mobile data bundles for MTN, AirtelTigo and Telecel in Ghana.'};
     case 'help': return {...head, title:'Data & Order Support — Mystery Hub', description:'Get help with Mystery Hub accounts, mobile data orders and payments.'};
-    case 'app': return {...publicPageHead('home'),...socialImage(BRAND_IMAGE),url:PUBLIC_ORIGIN+'/app',title:'Install Mystery Hub | Data bundles, one tap away',description:'Install Mystery Hub for free to buy mobile data and track your orders. No app store needed.',imageAlt:'Mystery Hub'};
+    case 'app': return {...publicPageHead('app'),title:'Install Mystery Hub | Data bundles, one tap away',description:'Install Mystery Hub for free to buy mobile data and track your orders. No app store needed.'};
     case 'admin': return {...head,...socialImage(BRAND_IMAGE),title:'Staff & Operations Portal — Mystery Hub',description:'Authorized Mystery Hub administration.',url:PUBLIC_ORIGIN+'/admin',noindex:true};
     case 'orders': return {...head,...socialImage(BRAND_IMAGE),title:'Track Your Order — Mystery Hub',description:'Track existing Mystery Hub orders and find order support.',url:PUBLIC_ORIGIN+'/orders',noindex:true};
   }
