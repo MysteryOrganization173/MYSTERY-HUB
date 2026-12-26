@@ -1,7 +1,7 @@
 import {assistedSmsCandidate,assistedSmsStart} from './assistedEvidence.js';
 import type {PoolClient} from 'pg';
 import {smsTransaction} from './store.js';
-import {arkeselConfig} from './arkesel.js';
+import {arkeselConfig,sendingRoutes} from './arkesel.js';
 import {orderRecipients,digest} from './policy.js';
 import {DIRECT_CONTACT_SQL} from '../db/contactHubStore.js';
 import {smsEstimate} from '../../src/utils/manualSms.js';
@@ -9,10 +9,13 @@ import {SMS_AUTO_EVENTS} from '../../shared/smsTransactional.js';
 
 /** SMS owns discovery for both account and guest orders. Push subscriptions/events are irrelevant. */
 export async function expandSmsEvents() {
-  const config=arkeselConfig();if(!config.auto)return;
+  const config=arkeselConfig();
+  if(!config.auto)return;
   return smsTransaction(async c=>{
-    const s=(await c.query('SELECT paused,auto_enabled,cutoff,auto_types FROM mysteryhub_sms.settings WHERE id=true FOR SHARE')).rows[0];
+    const s=(await c.query('SELECT paused,auto_enabled,cutoff,auto_types,balance FROM mysteryhub_sms.settings WHERE id=true FOR SHARE')).rows[0];
     if(s.paused||!s.auto_enabled||!s.cutoff)return;
+    const {automatic,automaticReady,separate}=sendingRoutes(config,s.balance);
+    if(separate&&!automaticReady)return;
     for(const stage of SMS_AUTO_EVENTS) {
       if(!s.auto_types.includes(stage))continue;
       const assistedStart=stage!=='refund_update'?assistedSmsStart():null;
@@ -48,7 +51,7 @@ export async function expandSmsEvents() {
       for(const r of result.recipients)await c.query(`INSERT INTO mysteryhub_sms.messages
         (event_key,order_id,user_id,purpose,origin,recipient,body,sender,sandbox,estimated_segments,context)
         VALUES($1,$2,$3,'transactional','automatic',$4,$5,$6,$7,$8,$9) ON CONFLICT(event_key) DO NOTHING`,
-        [digest([e.order_id,r.templateId,r.phone]),e.order_id,r.userId,r.phone,result.body,config.sender,config.sandbox,smsEstimate(result.body).segments,
+        [digest([e.order_id,r.templateId,r.phone]),e.order_id,r.userId,r.phone,result.body,automatic.sender,config.sandbox,smsEstimate(result.body).segments,
           JSON.stringify({role:r.role,templateId:r.templateId,eventType:e.template_id,experienceVersion:2})]);
     }
     await cancelObsoleteAutomatic(c);
