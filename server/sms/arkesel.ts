@@ -17,6 +17,25 @@ export function arkeselConfig(env=process.env){
 }
 export const senderFingerprint=(config=arkeselConfig())=>createHash('sha256').update(JSON.stringify([config.key,config.secret,config.sender])).digest('hex');
 export const senderBlocked=(value:any,config=arkeselConfig())=>value?.sender===config.sender&&value?.sourceFingerprint===senderFingerprint(config)&&(['pending','rejected','block'].includes(value?.status)||value?.documentsRequired===true);
+export type ArkeselConfig=ReturnType<typeof arkeselConfig>;
+export function automaticArkeselConfig(config:ArkeselConfig, sender=process.env.ARKESEL_AUTO_SENDER_ID||config.sender):ArkeselConfig {
+ const senderValid=/^[A-Za-z0-9 ._-]{1,11}$/.test(sender);
+ return {...config,sender,senderValid,sendAllowed:config.sendAllowed&&senderValid};
+}
+function senderReady(evidence:any,config:ArkeselConfig,requireProviderApproval:boolean){
+ if(!config.sendAllowed||senderBlocked(evidence,config))return false;
+ return config.sandbox||!requireProviderApproval||(evidence?.sender===config.sender
+  &&evidence.sourceFingerprint===senderFingerprint(config)&&evidence.status==='approved'&&evidence.documentsRequired===false);
+}
+export function sendingRoutes(config:ArkeselConfig,balance:any){
+ const automatic=automaticArkeselConfig(config),separate=automatic.sender!==config.sender;
+ return {
+  automatic,
+  separate,
+  manualReady:senderReady(balance?._providerSender,config,separate),
+  automaticReady:senderReady(separate?balance?._automaticProviderSender:balance?._providerSender,automatic,separate),
+ };
+}
 export const signingFingerprint=(config=arkeselConfig())=>createHash('sha256').update(JSON.stringify([config.key,config.secret])).digest('hex');
 export class ArkeselClient {
  private active=0;private calls:number[]=[];
@@ -30,8 +49,8 @@ export class ArkeselClient {
   }catch(e){if(e instanceof ArkeselError)throw e;throw new ArkeselError(submission?'UNCERTAIN':'PROVIDER',submission);}finally{this.active--;}
  }
  async balance(){const r=await this.request('/api/v2/clients/balance-details');const raw=r.data?.sms_balance;const credits=typeof raw==='number'?raw:typeof raw==='string'&&/^\d+(\.\d+)?$/.test(raw)?Number(raw):NaN;if(!Number.isFinite(credits)||credits<0||typeof r.data?.main_balance!=='string'||!/^GHS\s+\d+(\.\d{1,4})?$/.test(r.data.main_balance))throw new ArkeselError('PROVIDER');return {smsCredits:credits,mainBalance:r.data.main_balance,observedAt:new Date(this.now()).toISOString()};}
- async send(message:string,recipients:string[],personalized?:Record<string,Record<string,string>>){
-  const c=this.config();if(c.testOnly&&(recipients.length!==1||!c.testNumbers.includes(recipients[0])))throw new ArkeselError('CONFIGURATION');if(!c.sendAllowed||!message.trim()||message.length>1600||recipients.length<1||recipients.length>100||new Set(recipients).size!==recipients.length||recipients.some(p=>canonicalGhanaPhone(p)!==p))throw new ArkeselError('CONFIGURATION');
+ async send(message:string,recipients:string[],personalized?:Record<string,Record<string,string>>,c=this.config()){
+  if(c.testOnly&&(recipients.length!==1||!c.testNumbers.includes(recipients[0])))throw new ArkeselError('CONFIGURATION');if(!c.sendAllowed||!message.trim()||message.length>1600||recipients.length<1||recipients.length>100||new Set(recipients).size!==recipients.length||recipients.some(p=>canonicalGhanaPhone(p)!==p))throw new ArkeselError('CONFIGURATION');
   if(personalized&&(c.sandbox||process.env.ARKESEL_TEMPLATE_QUALIFIED!=='true'))throw new ArkeselError('CONFIGURATION');
   if(personalized&&(Object.keys(personalized).sort().join()!==recipients.map(p=>p.slice(1)).sort().join()||JSON.stringify(personalized).length>32000))throw new ArkeselError('VALIDATION');
   const payload={sender:c.sender,message,recipients:personalized||recipients.map(p=>p.slice(1)),sandbox:c.sandbox,callback_url:'https://mysteryhub-api.onrender.com/api/sms/arkesel/callback'};
@@ -39,8 +58,8 @@ export class ArkeselClient {
   return recipients.map(phone=>{const rows=Array.isArray(r.data)?r.data.filter((d:any)=>canonicalGhanaPhone(d?.recipient)===phone):[];const invalid=Array.isArray(r.data)&&r.data.some((d:any)=>Array.isArray(d?.['invalid numbers'])&&d['invalid numbers'].some((p:any)=>canonicalGhanaPhone(p)===phone));
    if(rows.length===1&&providerId(rows[0].id)&&r.data.filter((d:any)=>d?.id===rows[0].id).length===1&&!invalid)return {phone,id:rows[0].id as string,state:'accepted' as const};return {phone,id:null,state:invalid&&rows.length===0?'rejected' as const:'uncertain' as const};});
  }
- async senderStatus(){
-  const c=this.config();if(!c.senderValid)throw new ArkeselError('CONFIGURATION');
+ async senderStatus(c=this.config()){
+  if(!c.senderValid)throw new ArkeselError('CONFIGURATION');
   try{const response=await this.request('/api/v3/sender-ids/'+encodeURIComponent(c.sender)+'/status');const data=response.data;
    if(data?.sender_id!==c.sender||!['pending','approved','rejected','block'].includes(data?.verification_status))throw new ArkeselError('PROVIDER');
    return {sourceFingerprint:senderFingerprint(c),sender:c.sender,status:data.verification_status as string,documentsRequired:/^Your sender ID is approved but requires further documentation\./i.test(String(data.verification_message||'')),checkedAt:new Date(this.now()).toISOString()};

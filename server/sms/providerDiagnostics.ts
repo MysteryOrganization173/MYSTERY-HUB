@@ -1,21 +1,27 @@
 import {smsInstalled} from './store.js';
 import {getPool} from '../db/connection.js';
-import {ArkeselClient,arkeselConfig,senderFingerprint,senderBlocked} from './arkesel.js';
+import {ArkeselClient,arkeselConfig,automaticArkeselConfig,senderFingerprint,senderBlocked} from './arkesel.js';
 import {smsTransaction} from './store.js';
 
 /** A read-only provider request, never a send, sender registration or secret rotation. */
 export async function observeSmsSender(api=new ArkeselClient()) {
   const config=arkeselConfig();if(!config.enabled||!config.senderValid||!config.key||!await smsInstalled())return;
   const fingerprint=senderFingerprint(config);
-  const status=await api.senderStatus();
-  if(fingerprint!==senderFingerprint()||status.sender!==arkeselConfig().sender)return;
+  const automatic=automaticArkeselConfig(config), separate=automatic.sender!==config.sender;
+  const [status,automaticStatus]=await Promise.all([
+    api.senderStatus(),
+    separate&&automatic.senderValid ? api.senderStatus(automatic) : null,
+  ]);
+  if(fingerprint!==senderFingerprint()||automatic.sender!==automaticArkeselConfig(arkeselConfig()).sender||status.sender!==config.sender)return;
   await smsTransaction(async c=>{
     const s=(await c.query('SELECT *,current_user AS database_actor,clock_timestamp() AS observed_at FROM mysteryhub_sms.settings WHERE id FOR UPDATE')).rows[0];
     // Unknown observations never clear a confirmed negative sender verdict.
     const previous=s.balance?._providerSender;
     const verdict=status.status==='unverified'&&senderBlocked(previous,config)?{...previous,lastObservation:status}:status;
-    const pause=senderBlocked(verdict,config)&&(!s.paused||s.auto_enabled);
+    const pause=!separate&&senderBlocked(verdict,config)&&(!s.paused||s.auto_enabled);
     const balance={...s.balance,_providerSender:{...verdict,databaseObservedAt:s.observed_at}};
+    if(automaticStatus?.sender===automatic.sender)
+      balance._automaticProviderSender={...automaticStatus,databaseObservedAt:s.observed_at};
     if(pause)balance._providerIncidentAudit=[...(balance._providerIncidentAudit||[]),{
       operation:'provider_sender_incident_pause',databaseActor:s.database_actor,at:s.observed_at,
       reason:verdict.status,documentsRequired:verdict.documentsRequired,previousRevision:s.revision,
