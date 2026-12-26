@@ -4,6 +4,7 @@ import { AdminAuditStore } from '../db/adminAuditStore.js';
 import { UserRecord, toSafeUserProfile } from '../types/auth.js';
 import { generateSessionToken, generateTemporaryPassword, hashPassword, hashSessionToken, verifyPassword } from '../utils/crypto.js';
 import { normalizeEmail, normalizeGhanaPhoneIdentifier, validatePassword } from '../utils/authValidation.js';
+import { queueNewBrowserSms } from '../sms/accountMessages.js';
 
 export class AccountError extends Error {
   constructor(public status: number, message: string, public code?: string) { super(message); }
@@ -33,7 +34,7 @@ async function activeSession(user: UserRecord | null, token: string, client?: Po
   return { ...user };
 }
 
-export async function loginAccount(identifier: string, password: string, rememberMe: boolean) {
+export async function loginAccount(identifier: string, password: string, rememberMe: boolean, browserId?: unknown) {
   const candidate = await AuthStore.findUserByIdentifier(identifier);
   if (!candidate) throw new AccountError(401, 'Invalid credentials. Please check your phone/email and password.');
   return AuthStore.withLockedUser(candidate.id, async (record, client) => {
@@ -44,6 +45,9 @@ export async function loginAccount(identifier: string, password: string, remembe
     else await AuthStore.updateUserLastLogin(user.id);
     const token = generateSessionToken();
     const session = await AuthStore.createSession(user.id, token, rememberMe, client);
+    if (user.role === 'customer' && !user.must_change_password) {
+      await queueNewBrowserSms(client, user.id, browserId);
+    }
     return { success: true, user: toSafeUserProfile(user), token, expiresAt: session.expires_at };
   });
 }

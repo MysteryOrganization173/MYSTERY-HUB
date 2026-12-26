@@ -1348,7 +1348,7 @@ apiRouter.post('/auth/register', signupRateLimiter, async (req: Request, res: Re
  */
 apiRouter.post('/auth/login', loginRateLimiter, async (req: Request, res: Response) => {
   try {
-    const { identifier, password, rememberMe } = req.body || {};
+    const { identifier, password, rememberMe, browserId } = req.body || {};
 
     if (!identifier || typeof identifier !== 'string' || identifier.length > 128 || !password || typeof password !== 'string' || password.length > 128) {
       res.status(400).json({ error: 'Please provide both your phone/email and password.' });
@@ -1356,7 +1356,7 @@ apiRouter.post('/auth/login', loginRateLimiter, async (req: Request, res: Respon
     }
 
     res.setHeader('Cache-Control', 'no-store');
-    res.json(await loginAccount(identifier.trim(), password, Boolean(rememberMe)));
+    res.json(await loginAccount(identifier.trim(), password, Boolean(rememberMe), browserId));
   } catch (err) {
     if (err instanceof AccountError) { res.status(err.status).json({ error: err.message }); return; }
     res.status(500).json({ error: 'An unexpected server error occurred during login.' });

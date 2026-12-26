@@ -10,6 +10,7 @@ import { ReferralStore } from '../db/referralStore.js';
 import { validateAndNormalizeGhanaPhone, canonicalGhanaPhone, getGhanaPhoneLookupVariants } from '../utils/phone.js';
 import type { OrderRecord } from '../types/orders.js';
 import type { UserRecord } from '../types/auth.js';
+import { queueTopupSms } from '../sms/accountMessages.js';
 
 export const FINANCE_DEFAULTS={withdrawalMinimumMinor:500,withdrawalFeeBps:300,topupMinimumMinor:100,topupMaximumMinor:100_000};
 export function operationKey(value:unknown) {if(typeof value!=='string'||!/^[-a-zA-Z0-9_]{16,80}$/.test(value))throw new FinanceError('A stable request ID is required.');return value;}
@@ -54,6 +55,7 @@ export class FinanceService {
       const current=(await tx.find(row.idempotency_key))!;if(current.state==='credited')return {state:'credited'};
       if(!['initializing','pending','initialization_uncertain','failed'].includes(current.state))throw new FinanceError('Funding is closed.',409);
       await tx.append(current,'wallet',current.amount_minor,'Wallet Top-up');await tx.update(current,'credited',{...current.payload,verifiedAt:new Date().toISOString(),creditedAt:new Date().toISOString()});
+      await queueTopupSms(tx.client,current.user_id,current.id);
       if(adminId)await tx.audit(adminId,'wallet_funding_reconciled',current.id,{amount_minor:current.amount_minor});return {state:'credited'};
     });
   }

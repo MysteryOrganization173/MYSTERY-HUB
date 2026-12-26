@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {AdminPanel,AdminButton,adminField} from '../ui/AdminUi';
 import {smsRequest} from '../../../services/smsCommunications';
-import {SMS_AUTO_EVENTS,SMS_DEFAULT_AUTO_EVENTS,SMS_EVENT_LABELS} from '../../../../shared/smsTransactional';
+import {SMS_ACCOUNT_EVENTS,SMS_AUTO_EVENTS,SMS_DEFAULT_AUTO_EVENTS,SMS_EVENT_LABELS,SMS_SELECTABLE_EVENTS} from '../../../../shared/smsTransactional';
 
 export function AdminAutomaticMessages({token,ready,onRefresh}:{token:string;ready:any;onRefresh:()=>void}) {
   const [types,setTypes]=useState<string[]>([]),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
@@ -10,7 +10,7 @@ export function AdminAutomaticMessages({token,ready,onRefresh}:{token:string;rea
   useEffect(()=>()=>controller.current?.abort(),[]);
   useEffect(()=>{
     const legacy=ready?.autoTypes?.includes('payment_confirmed');
-    setTypes(legacy&&!ready.autoEnabled?[...SMS_DEFAULT_AUTO_EVENTS]:(ready?.autoTypes||[]).filter((v:string)=>(SMS_AUTO_EVENTS as readonly string[]).includes(v)));
+    setTypes(legacy&&!ready.autoEnabled?[...SMS_DEFAULT_AUTO_EVENTS]:(ready?.autoTypes||[]).filter((v:string)=>(SMS_SELECTABLE_EVENTS as readonly string[]).includes(v)));
     setVersions(Object.fromEntries((ready?.automaticTemplates||[]).map((t:any)=>[t.id,t.wordingId])));
   },[ready?.settingsRevision,ready?.automaticTemplates?.map((t:any)=>t.version).join(',')]);
   if(!ready)return <AdminPanel title="Automatic messages"><p role="status">Loading automatic message settings...</p></AdminPanel>;
@@ -22,22 +22,27 @@ export function AdminAutomaticMessages({token,ready,onRefresh}:{token:string;rea
   const save=(enabled:boolean,paused=ready.paused)=>void act('settings',{paused,autoEnabled:enabled,recipientUpdates:false,
     autoTypes:types,expectedRevision:ready.settingsRevision,confirmed:true});
   const canActivate=ready.automaticActivationReady??(ready.sendReady&&ready.autoConfigured);
+  const renderChoice=(kind:string)=><label key={kind} className="flex min-h-12 items-center gap-3 rounded-xl border border-slate-700 px-3 py-2"><input type="checkbox" checked={types.includes(kind)} onChange={e=>setTypes(e.target.checked?[...types,kind]:types.filter(t=>t!==kind))}/><span>{SMS_EVENT_LABELS[kind]}</span></label>;
   return <div className="space-y-4">
-    <AdminPanel title="Automatic order messages">
+    <AdminPanel title="Automatic SMS">
       <div className="space-y-4 text-sm">
         <p className={ready.autoEnabled?'text-emerald-200':'text-amber-200'}>{ready.autoEnabled&&!ready.paused?(canActivate?'Automatic order messages are on.':'Automatic order messages are enabled but unavailable.'):'Automatic order messages are off.'} {ready.paused?'SMS is paused.':''}</p>
         {ready.automaticSenderId&&<p>Automatic sender: {ready.automaticSenderId}</p>}
         <p className="text-slate-300">Account customers receive updates on their account number. Guests receive neutral updates on the bundle recipient number. Explicit SMS opt-outs apply. Web Push permission is separate.</p>
-        <fieldset className="space-y-2"><legend className="mb-2 font-semibold">Choose the automatic updates</legend>
-          {SMS_AUTO_EVENTS.map(kind=><label key={kind} className="flex min-h-12 items-center gap-3 rounded-xl border border-slate-700 px-3 py-2"><input type="checkbox" checked={types.includes(kind)} onChange={e=>setTypes(e.target.checked?[...types,kind]:types.filter(t=>t!==kind))}/><span>{SMS_EVENT_LABELS[kind]}</span></label>)}
+        <fieldset className="space-y-2"><legend className="mb-2 font-semibold">Order updates</legend>
+          {SMS_AUTO_EVENTS.map(renderChoice)}
         </fieldset>
+        <fieldset className="space-y-2"><legend className="mb-2 font-semibold">Account updates</legend>
+          {SMS_ACCOUNT_EVENTS.map(renderChoice)}
+        </fieldset>
+        <p className="text-xs text-slate-400">Wallet confirmations use verified credits. New-browser sign-in alerts send at most once per account in 24 hours.</p>
         <p className="text-xs text-slate-400">One received/processing update, then delivery. Fast deliveries skip stale processing messages. Refunds are optional and off in the rollout default. Registered recipient updates, automatic marketing and reminders are off.</p>
         <div className="flex flex-wrap gap-2">
           <AdminButton disabled={busy||!ready.installed} onClick={()=>save(ready.autoEnabled)}>Save selected policy</AdminButton>
-          <AdminButton variant="primary" disabled={busy||!canActivate||!types.length} onClick={()=>{if(window.confirm('Enable exactly these selected updates for NEW eligible orders? Existing orders will not be backfilled. Adding an event starts a new cutoff.'))save(true,false);}}>Enable selected automatic updates</AdminButton>
+          <AdminButton variant="primary" disabled={busy||!canActivate||!types.length} onClick={()=>{if(window.confirm('Enable the selected SMS updates for new eligible activity?'))save(true,false);}}>Enable selected automatic updates</AdminButton>
           <AdminButton disabled={busy||!ready.autoEnabled} onClick={()=>save(false)}>Turn automatic updates off</AdminButton>
         </div>
-        <p className="text-xs text-slate-400">Rollout begins: {ready.cutoff?new Date(ready.cutoff).toLocaleString():'Set when automatic updates are enabled'}. Adding an event starts a fresh cutoff for all automatic updates. Daily automatic limit: {ready.limits?.autoDailyCredits} credits. Reserve floor: {ready.limits?.lowCreditThreshold} credits.</p>
+        <p className="text-xs text-slate-400">Order rollout began {ready.cutoff?new Date(ready.cutoff).toLocaleString():'when automatic updates were enabled'}. Adding an order event starts a new order cutoff. Daily automatic limit is {ready.limits?.autoDailyCredits} credits, with a {ready.limits?.lowCreditThreshold}-credit reserve.</p>
         {!ready.autoConfigured&&<p className="text-amber-200">The server automatic-message gate is off. Saving a policy does not change the server gate.</p>}
         {ready.autoConfigured&&!canActivate&&<p className="text-amber-200">Check the automatic sender approval, signing, and worker in Settings / Readiness.</p>}
         {notice&&<p role="status" className="break-words text-emerald-200">{notice}</p>}

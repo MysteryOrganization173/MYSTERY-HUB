@@ -324,12 +324,25 @@ export async function registerOnServer(req: RegisterRequest): Promise<AuthSessio
   return data;
 }
 
+function loginBrowserId() {
+  try {
+    const key = 'mysteryhub.login-browser';
+    const existing = localStorage.getItem(key);
+    if (existing && /^[a-f0-9-]{36}$/i.test(existing)) return existing;
+    const browserId = globalThis.crypto.randomUUID();
+    localStorage.setItem(key, browserId);
+    return browserId;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function loginOnServer(req: LoginRequest): Promise<AuthSessionResponse> {
   const url = `${API_BASE_URL}/api/auth/login`;
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(req),
+    body: JSON.stringify({ ...req, browserId: loginBrowserId() }),
   });
 
   const data = await res.json();
