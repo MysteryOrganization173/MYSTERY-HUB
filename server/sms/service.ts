@@ -50,9 +50,9 @@ export class SmsService {
      throw new FinanceError('Server sending/automatic activation prerequisites are disabled.',409);
     if(!(input.autoEnabled?routes.automaticReady:routes.manualReady))
      throw new FinanceError('Provider sender approval or whitelisting is not ready. Resolve it before resuming.',409);
-    if(!config.sandbox&&old.signing_fingerprint!==signingFingerprint(config))
-     throw new FinanceError('Verify the configured signing secret against Arkesel before live activation.',409);
    }
+   if(!input.paused&&!config.sandbox&&old.signing_fingerprint!==signingFingerprint(config))
+    throw new FinanceError('Verify the configured signing secret against Arkesel before live activation.',409);
    if(old.revision!==input.expectedRevision)throw new FinanceError('Settings changed. Reload.',409);
    await c.query(`UPDATE mysteryhub_sms.settings SET paused=$1,auto_enabled=$2,recipient_updates=$3,auto_types=$4,
     cutoff=CASE WHEN NOT $1 AND $2 AND (paused OR NOT auto_enabled OR cutoff IS NULL OR NOT ($4::text[] <@ auto_types))

@@ -1,5 +1,5 @@
 import {observeSmsSender} from '../../sms/providerDiagnostics.js';
-import {ArkeselClient,arkeselConfig,senderFingerprint} from '../../sms/arkesel.js';
+import {ArkeselClient,arkeselConfig,senderFingerprint,signingFingerprint} from '../../sms/arkesel.js';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -198,6 +198,41 @@ test('SMS experience V2 native lifecycle, recipients and release policy',{skip:!
       await observeSmsSender({senderStatus:async()=>({...status,status:'unverified',reason:'PROVIDER'})} as any);settings=(await db.query('SELECT * FROM mysteryhub_sms.settings')).rows[0];assert.equal(settings.balance._providerSender.status,'pending');assert.equal(settings.paused,true);
       await observeSmsSender({senderStatus:async()=>({...status,status:'approved'})} as any);settings=(await db.query('SELECT * FROM mysteryhub_sms.settings')).rows[0];assert.equal(settings.balance._providerSender.status,'approved');assert.equal(settings.auto_enabled,false);assert.equal(settings.paused,true);
 
+    });
+    await t.test('one-step live activation uses the verified automatic sender despite a manual sender restriction',async()=>{
+      Object.assign(process.env,{ARKESEL_AUTO_SENDER_ID:'MYSTERYHUB',ARKESEL_SANDBOX_MODE:'false',ARKESEL_LIVE_APPROVED:'true',
+        ARKESEL_SENDER_APPROVED:'true',ARKESEL_WEBHOOK_SECRET:'synthetic-verified-signing-key'});
+      await db.query('UPDATE mysteryhub_sms.settings SET signing_fingerprint=$1 WHERE id',[signingFingerprint()]);
+      const before=await SmsService.readiness();
+      const activate=()=>SmsService.settings('v2-admin',{paused:false,autoEnabled:true,recipientUpdates:false,
+        autoTypes:before.autoTypes,expectedRevision:before.settingsRevision,confirmed:true});
+      assert.equal(before.paused,true);
+      assert.equal(before.automaticActivationReady,false);
+      await assert.rejects(activate,/sender approval/);
+      await observeSmsSender({senderStatus:async(config=arkeselConfig())=>({
+        sender:config.sender,sourceFingerprint:senderFingerprint(config),checkedAt:new Date().toISOString(),
+        status:'approved',documentsRequired:config.sender==='MYSTERY HUB',
+      })} as ArkeselClient);
+      assert.equal((await SmsService.readiness()).automaticActivationReady,true);
+      await activate();
+      assert.equal((await SmsService.readiness()).sendReady,false);
+      await db.query('SELECT pg_sleep(0.01)');
+      const order=await fresh();
+      const providerId=randomUUID();
+      let posts=0;
+      await smsTick({...api,send:async(_body:string,phones:string[],_personalized:unknown,route:ReturnType<typeof arkeselConfig>)=>{
+        const [intent]=await count(order.id);
+        assert.equal(intent.sender,'MYSTERYHUB');
+        assert.equal(route.sender,intent.sender);
+        posts++;
+        return [{phone:phones[0],id:providerId,state:'accepted'}];
+      }});
+      assert.equal(posts,1);
+      assert.equal((await count(order.id))[0].provider_id,providerId);
+      const after=await SmsService.readiness();
+      await SmsService.settings('v2-admin',{paused:false,autoEnabled:false,recipientUpdates:false,
+        autoTypes:after.autoTypes,expectedRevision:after.settingsRevision,confirmed:true});
+      assert.equal((await SmsService.readiness()).autoEnabled,false);
     });
     assert.equal((await db.query('SELECT count(*)::int AS n FROM finance_ledger')).rows[0].n,0);
   }finally{await db.end();for(const k of Object.keys(process.env))if(!(k in saved))delete process.env[k];Object.assign(process.env,saved);}
