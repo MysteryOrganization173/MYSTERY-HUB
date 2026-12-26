@@ -1,5 +1,5 @@
 import {studioTemplates} from './studio.js';
-import {SMS_AUTO_EVENTS} from '../../shared/smsTransactional.js';
+import {SMS_AUTO_EVENTS,SMS_SELECTABLE_EVENTS} from '../../shared/smsTransactional.js';
 import {automaticTemplateView} from './templatePublishing.js';
 import {permissionEvidence,permissionsInstalled} from './permissions.js';
 import {randomUUID} from 'node:crypto';
@@ -39,8 +39,8 @@ export class SmsService {
  }
  static async verifySigning(){if(!await smsInstalled())throw new FinanceError('SMS storage is pending.',503);const result=await client.webhookConfiguration();await getPool()!.query('UPDATE mysteryhub_sms.settings SET signing_fingerprint=$1,signing_verified_at=now() WHERE id=true',[result.matchesLocalSecret&&result.configurationFingerprint===signingFingerprint()?result.configurationFingerprint:null]);const {configurationFingerprint,...safe}=result;return safe;}
  static async balance(){if(!await smsInstalled())throw new FinanceError('Install SMS storage before recording credit checks.',503);const fingerprint=signingFingerprint(),balance=await client.balance();if(fingerprint!==signingFingerprint())throw new FinanceError('SMS configuration changed during the credit check. Check again.',409);await getPool()!.query("UPDATE mysteryhub_sms.settings SET balance=COALESCE(balance,'{}'::jsonb)||$1::jsonb,last_balance_at=now() WHERE id=true",[JSON.stringify({...balance,_configFingerprint:fingerprint})]);return balance;}
- static async settings(actor:string,input:any){strict(input,['paused','autoEnabled','recipientUpdates','autoTypes','expectedRevision','confirmed']);if(input.confirmed!==true||typeof input.paused!=='boolean'||typeof input.autoEnabled!=='boolean'||typeof input.recipientUpdates!=='boolean'||!Array.isArray(input.autoTypes)||input.autoTypes.length>5||new Set(input.autoTypes).size!==input.autoTypes.length||input.autoTypes.some((t:any)=>!['payment_confirmed','order_processing','order_delivered','delivery_attention','refund_update'].includes(t)))throw new FinanceError('Review and confirm SMS controls.');
-  if(input.autoEnabled&&(input.recipientUpdates||input.autoTypes.some((t:string)=>!(SMS_AUTO_EVENTS as readonly string[]).includes(t))))throw new FinanceError('Choose the reviewed automatic stages. Registered recipient updates and separate payment SMS are disabled.',409);
+ static async settings(actor:string,input:any){strict(input,['paused','autoEnabled','recipientUpdates','autoTypes','expectedRevision','confirmed']);if(input.confirmed!==true||typeof input.paused!=='boolean'||typeof input.autoEnabled!=='boolean'||typeof input.recipientUpdates!=='boolean'||!Array.isArray(input.autoTypes)||input.autoTypes.length>SMS_SELECTABLE_EVENTS.length+1||new Set(input.autoTypes).size!==input.autoTypes.length||input.autoTypes.some((t:any)=>!['payment_confirmed',...SMS_SELECTABLE_EVENTS].includes(t)))throw new FinanceError('Review and confirm SMS controls.');
+  if(input.autoEnabled&&(input.recipientUpdates||input.autoTypes.includes('payment_confirmed')))throw new FinanceError('Choose the reviewed automatic stages. Registered recipient updates and separate payment SMS are disabled.',409);
   const config=arkeselConfig();
   return smsTransaction(async c=>{
    const old=(await c.query('SELECT * FROM mysteryhub_sms.settings WHERE id=true FOR UPDATE')).rows[0];
@@ -54,13 +54,16 @@ export class SmsService {
    if(!input.paused&&!config.sandbox&&old.signing_fingerprint!==signingFingerprint(config))
     throw new FinanceError('Verify the configured signing secret against Arkesel before live activation.',409);
    if(old.revision!==input.expectedRevision)throw new FinanceError('Settings changed. Reload.',409);
+   const newOrderEvent=SMS_AUTO_EVENTS.some(event=>input.autoTypes.includes(event)&&!old.auto_types.includes(event));
    await c.query(`UPDATE mysteryhub_sms.settings SET paused=$1,auto_enabled=$2,recipient_updates=$3,auto_types=$4,
-    cutoff=CASE WHEN NOT $1 AND $2 AND (paused OR NOT auto_enabled OR cutoff IS NULL OR NOT ($4::text[] <@ auto_types))
+    cutoff=CASE WHEN NOT $1 AND $2 AND (paused OR NOT auto_enabled OR cutoff IS NULL OR $5)
     THEN now() ELSE cutoff END,revision=revision+1,updated_at=now() WHERE id=true`,
-    [input.paused,input.autoEnabled,input.recipientUpdates,input.autoTypes]);
+    [input.paused,input.autoEnabled,input.recipientUpdates,input.autoTypes,newOrderEvent]);
    if(input.autoEnabled)await c.query(`UPDATE mysteryhub_sms.messages m SET state='cancelled',error_code='AUTO_ROLLOUT_CUTOFF'
-    WHERE m.origin='automatic' AND m.state='queued' AND NOT EXISTS(SELECT 1 FROM orders o,mysteryhub_sms.settings s
-    WHERE o.id=m.order_id AND o.created_at>=s.cutoff AND s.id)`);
+    WHERE m.origin='automatic' AND m.state='queued' AND
+    CASE WHEN m.context->>'experienceVersion'='account-v1' THEN NOT COALESCE(m.context->>'eventType'=ANY($1::text[]),false)
+      ELSE NOT EXISTS(SELECT 1 FROM orders o,mysteryhub_sms.settings s WHERE o.id=m.order_id AND o.created_at>=s.cutoff AND s.id)
+    END`,[input.autoTypes]);
    if(input.paused||!input.autoEnabled)await c.query("UPDATE mysteryhub_sms.messages SET state='cancelled',error_code='AUTO_POLICY_PAUSED' WHERE origin='automatic' AND state='queued'");
    await AdminAuditStore.record({adminUserId:actor,action:'sms_settings',entityType:'sms_settings',entityId:'settings',
     metadata:{paused:input.paused,auto:input.autoEnabled,recipient:input.recipientUpdates,types:input.autoTypes,revision:old.revision+1}},c);
@@ -91,6 +94,9 @@ export class SmsService {
  await c.query("UPDATE mysteryhub_sms.previews SET input='{}',recipients='[]' WHERE id IN(SELECT p.id FROM mysteryhub_sms.previews p WHERE expires_at<now()-interval '1 day' AND input<>'{}'::jsonb AND NOT EXISTS(SELECT 1 FROM mysteryhub_sms.campaigns ca JOIN mysteryhub_sms.messages m ON m.campaign_id=ca.id WHERE ca.preview_id=p.id AND m.state IN ('queued','submission_started')) LIMIT 100)");
  const messages=await c.query("UPDATE mysteryhub_sms.messages SET redacted=true,body='',recipient='REDACTED',user_id=NULL,order_id=NULL,context='{}',state=CASE WHEN state IN ('queued','submission_started') THEN 'cancelled' ELSE state END WHERE id IN(SELECT id FROM mysteryhub_sms.messages WHERE created_at<now()-interval '180 days' AND NOT redacted LIMIT 100)");
  await c.query("UPDATE mysteryhub_sms.campaigns SET body='[Content removed under retention policy]' WHERE id IN(SELECT id FROM mysteryhub_sms.campaigns WHERE created_at<now()-interval '180 days' AND body<>'[Content removed under retention policy]' LIMIT 100)");
+ await c.query(`DELETE FROM mysteryhub_sms.consumed_events WHERE event_key IN (
+  SELECT event_key FROM mysteryhub_sms.consumed_events
+  WHERE event_key LIKE 'login-sms:%' AND created_at<now()-interval '180 days' LIMIT 100)`);
  if(actor)await AdminAuditStore.record({adminUserId:actor,action:'sms_retention',entityType:'sms_settings',entityId:'retention',metadata:{previews:previews.rowCount,messages:messages.rowCount}},c);return {previews:previews.rowCount,redacted:messages.rowCount};
  });}
  static async customerDeliveryActive(c:any){const s=(await c.query('SELECT paused,auto_enabled,signing_fingerprint,balance FROM mysteryhub_sms.settings WHERE id=true')).rows[0],cfg=arkeselConfig();return !!(s&&!s.paused&&s.auto_enabled&&sendingRoutes(cfg,s.balance).automaticReady&&cfg.worker&&cfg.auto&&(cfg.sandbox||s.signing_fingerprint===signingFingerprint(cfg)));}

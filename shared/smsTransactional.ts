@@ -1,9 +1,16 @@
 /** Reviewed copy only. The server supplies every order fact; AI never renders these. */
 export const SMS_AUTO_EVENTS = ['order_processing', 'order_delivered', 'delivery_attention', 'refund_update'] as const;
+export const SMS_ACCOUNT_EVENTS = ['wallet_topup_credited', 'new_browser_login'] as const;
+export const SMS_SELECTABLE_EVENTS = [...SMS_AUTO_EVENTS, ...SMS_ACCOUNT_EVENTS] as const;
+export const SMS_ACCOUNT_COPY = {
+  wallet_topup_credited: 'Your wallet top-up has been credited. Open the app to view your updated balance.',
+  new_browser_login: "A new browser signed in to your account. If this wasn't you, open the app and change your password.",
+} as const;
 export const SMS_DEFAULT_AUTO_EVENTS = ['order_processing', 'order_delivered', 'delivery_attention'] as const;
 export const SMS_EVENT_LABELS: Record<string, string> = {
   order_processing: 'Received and processing', order_delivered: 'Order delivered',
   delivery_attention: 'Delivery attention', refund_update: 'Verified refund update (optional)',
+  wallet_topup_credited: 'Wallet top-up credited', new_browser_login: 'New browser sign-in',
 };
 export const SMS_TRANSACTIONAL_COPY = {
   order_processing: {

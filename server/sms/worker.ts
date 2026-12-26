@@ -2,6 +2,7 @@ import {collectStaffSmsEscalations,maySendStaffSms} from './staffEscalation.js';
 import {observeSmsSender} from './providerDiagnostics.js';
 import {cancelObsoleteAutomatic} from './automatic.js';
 import {recordSmsRuntime} from './runtime.js';
+import {maySendAccountSms} from './accountMessages.js';
 import {randomUUID} from 'node:crypto';
 import {getPool} from '../db/connection.js';
 import {arkeselConfig,automaticArkeselConfig,ArkeselClient,ArkeselError,signingFingerprint,sendingRoutes,senderBlocked} from './arkesel.js';
@@ -40,7 +41,13 @@ async function revalidate(m:any){return smsTransaction(async c=>{
   const campaign=(await c.query("SELECT ca.*,p.input AS audience_input FROM mysteryhub_sms.campaigns ca JOIN mysteryhub_sms.previews p ON p.id=ca.preview_id JOIN sessions se ON se.token_hash=ca.session_hash AND se.expires_at>now() JOIN users u ON u.id=ca.actor_id AND u.id=se.user_id WHERE ca.id=$1 AND ca.state='queued' AND u.role='admin' AND u.status='active' AND NOT u.must_change_password",[m.campaign_id])).rows[0];if(!campaign)return false;
   const audience=await resolveAudience(c,campaign.audience_input);return audience.body===m.body&&audience.recipients.some(r=>r.phone===m.recipient);
  }
- if(!config.auto||!s.auto_enabled||m.context.experienceVersion!==2||!s.auto_types.includes(m.context.eventType)||!s.cutoff)return false;const order=(await c.query('SELECT created_at FROM orders WHERE id=$1',[m.order_id])).rows[0];if(!order||+new Date(order.created_at)<+new Date(s.cutoff))return false;const evidence=await orderRecipients(c,m.order_id,m.context.templateId,s.recipient_updates,true);return evidence.body===m.body&&evidence.recipients.some(r=>r.phone===m.recipient&&r.role===m.context.role);
+ if(!config.auto||!s.auto_enabled||!s.auto_types.includes(m.context.eventType))return false;
+ if(m.context.experienceVersion==='account-v1')return maySendAccountSms(c,m,config);
+ if(m.context.experienceVersion!==2||!s.cutoff)return false;
+ const order=(await c.query('SELECT created_at FROM orders WHERE id=$1',[m.order_id])).rows[0];
+ if(!order||+new Date(order.created_at)<+new Date(s.cutoff))return false;
+ const evidence=await orderRecipients(c,m.order_id,m.context.templateId,s.recipient_updates,true);
+ return evidence.body===m.body&&evidence.recipients.some(r=>r.phone===m.recipient&&r.role===m.context.role);
  });}
 export async function smsTick(api=new ArkeselClient()){
  const config=arkeselConfig();if(!config.sendAllowed||!config.worker||!await smsInstalled())return {disabled:true};

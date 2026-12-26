@@ -7,6 +7,11 @@ import {randomUUID} from 'node:crypto';
 import {getPool,initDatabase} from '../../db/connection.js';
 import {assertSafeTestDatabase} from '../../utils/environment.js';
 import {AuthStore} from '../../db/authStore.js';
+import {FinanceStore} from '../../db/financeStore.js';
+import {FinanceService} from '../../services/financeService.js';
+import {PaystackServerService} from '../../services/paystackService.js';
+import {loginAccount} from '../../services/accountSecurity.js';
+import {hashPassword} from '../../utils/crypto.js';
 import {AdminAssistedStore} from '../../db/adminAssistedStore.js';
 import {orderSmsVisibility} from '../../sms/orderVisibility.js';
 import {OrdersStore} from '../../db/ordersStore.js';
@@ -235,5 +240,49 @@ test('SMS experience V2 native lifecycle, recipients and release policy',{skip:!
       assert.equal((await SmsService.readiness()).autoEnabled,false);
     });
     assert.equal((await db.query('SELECT count(*)::int AS n FROM finance_ledger')).rows[0].n,0);
+    await t.test('verified wallet credits and new browser logins each produce one eligible account SMS',async test=>{
+      const save=async(types:string[])=>{
+        const r=await SmsService.readiness();
+        await SmsService.settings('v2-admin',{paused:false,autoEnabled:true,recipientUpdates:false,
+          autoTypes:types,expectedRevision:r.settingsRevision,confirmed:true});
+      };
+      await save([...SMS_DEFAULT_AUTO_EVENTS]);
+      const previousCutoff=(await SmsService.readiness()).cutoff;
+      await save([...SMS_DEFAULT_AUTO_EVENTS,'wallet_topup_credited','new_browser_login']);
+      assert.deepEqual((await SmsService.readiness()).cutoff,previousCutoff);
+
+      const userId='account-sms-buyer',email='account-sms@fixture.test',password='SyntheticFixturePass123';
+      await AuthStore.createUser({id:userId,name:'Fixture buyer',email,phone:'0551234567',passwordHash:await hashPassword(password),role:'customer'});
+      const browserId=randomUUID();
+      const messages=async()=>(await db.query(`SELECT state,body,estimated_segments,context,recipient FROM mysteryhub_sms.messages
+        WHERE user_id=$1 ORDER BY created_at,id`,[userId])).rows;
+      await assert.rejects(loginAccount(email,'IncorrectFixturePassword',false,browserId),/Invalid credentials/);
+      assert.equal((await messages()).length,0);
+      const logins=await Promise.all([loginAccount(email,password,false,browserId),loginAccount(email,password,false,browserId)]);
+      assert.ok(logins.every(login=>login.success));
+      await loginAccount(email,password,false,randomUUID());
+      assert.equal((await messages()).length,1);
+      assert.equal((await messages())[0].context.eventType,'new_browser_login');
+
+      const reference='MH-WALLET-'+randomUUID();
+      const operation=await FinanceStore.transaction(userId,tx=>tx.create('topup','topup:'+randomUUID(),500,
+        {reference,purpose:'wallet_topup',currency:'GHS'},'pending'));
+      const result={isVerified:true,status:'success',reference,amountPesewas:500,currency:'GHS',
+        metadata:{purpose:'wallet_topup',topup_id:operation.id,user_id:userId}};
+      const verification=test.mock.method(PaystackServerService,'verifyTransaction',async()=>({...result,amountPesewas:1}));
+      await assert.rejects(FinanceService.verifyTopup(reference,userId),/did not match/);
+      assert.equal((await messages()).length,1);
+      verification.mock.mockImplementation(async()=>result);
+      await Promise.all([FinanceService.verifyTopup(reference,userId),FinanceService.verifyTopup(reference,userId)]);
+      assert.equal((await FinanceService.summary(userId)).walletMinor,500);
+      const queued=await messages();
+      assert.equal(queued.length,2);
+      assert.equal(queued[1].context.eventType,'wallet_topup_credited');
+      assert.ok(queued.every(msg=>msg.estimated_segments===1&&msg.recipient==='+233551234567'));
+      assert.ok(queued.every(msg=>!msg.body.includes(reference)&&!msg.body.includes(email)&&!JSON.stringify(msg.context).includes(browserId)));
+      await smsTick(api);
+      await smsTick(api);
+      assert.ok((await messages()).every(msg=>msg.state==='accepted'));
+    });
   }finally{await db.end();for(const k of Object.keys(process.env))if(!(k in saved))delete process.env[k];Object.assign(process.env,saved);}
 });

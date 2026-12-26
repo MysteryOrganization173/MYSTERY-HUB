@@ -61,7 +61,11 @@ export async function expandSmsEvents() {
 export async function cancelObsoleteAutomatic(c:PoolClient) {
   await c.query(`UPDATE mysteryhub_sms.messages m SET state='cancelled',error_code='AUTOMATIC_EVENT_OBSOLETE',updated_at=now()
     FROM mysteryhub_sms.settings s WHERE s.id AND m.origin='automatic' AND m.state='queued' AND
-    (m.context->>'experienceVersion' IS DISTINCT FROM '2' OR NOT COALESCE(m.context->>'eventType'=ANY(s.auto_types),false)
-      OR NOT EXISTS(SELECT 1 FROM public.orders o WHERE o.id=m.order_id AND o.created_at>=s.cutoff)
-      OR (m.context->>'templateId'='order_processing' AND EXISTS(SELECT 1 FROM public.orders o WHERE o.id=m.order_id AND (o.status NOT IN ('submitted','processing') OR o.manual_review))))`);
+    (NOT COALESCE(m.context->>'eventType'=ANY(s.auto_types),false)
+      OR CASE WHEN m.context->>'experienceVersion'='account-v1' THEN m.order_id IS NOT NULL
+        ELSE m.context->>'experienceVersion' IS DISTINCT FROM '2'
+          OR NOT EXISTS(SELECT 1 FROM public.orders o WHERE o.id=m.order_id AND o.created_at>=s.cutoff)
+          OR (m.context->>'templateId'='order_processing' AND EXISTS(SELECT 1 FROM public.orders o
+            WHERE o.id=m.order_id AND (o.status NOT IN ('submitted','processing') OR o.manual_review)))
+        END)`);
 }
