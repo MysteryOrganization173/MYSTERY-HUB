@@ -291,7 +291,7 @@
     max-height: calc(100vh - 120px);
     overflow: auto;
   }
-  & .reading details {
+  & .reading > details {
     display: none;
   }
   & .reading nav {
@@ -549,7 +549,7 @@
     & aside {
       display: none;
     }
-    & .reading details {
+    & .reading > details {
       display: block;
       margin-bottom: 32px;
       border-bottom: 1px solid var(--line);
