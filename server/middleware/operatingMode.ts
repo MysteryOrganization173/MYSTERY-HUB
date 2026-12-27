@@ -8,9 +8,16 @@ import { dataPublicPage, servicePausedMessage } from '../../shared/operatingMode
 // Match methods and routes, not service names supplied by the browser. The default for new public APIs is closed.
 const reads = /^\/api\/(?:health|operating-mode|checkout-assistance|recipient-watches|paid-delayed-orders\/(?:MH-WAIT-[0-9A-F]{12}|availability\/[a-z0-9-]{1,48})|auth\/me|service-status|seasonal\/status|commercial\/(?:products|quote\/[^/]+)|instant-bundles(?:\/[^/]+\/quote)?|websites\/[^/]+\/store-orders\/[^/]+|results-checkers\/orders\/[^/]+\/receipt|orders\/(?:lookup\/[^/]+|my-orders)|account\/orders(?:\/[^/]+\/reorder)?|payments\/verify\/[^/]+|sms\/(?:arkesel\/callback|preferences)|notifications\/(?:config|preferences|subscriptions|guest|inbox(?:\/[0-9a-f-]{36})?))$/i;
 const writes = /^\/api\/(?:checkout-assistance|recipient-watches|paid-delayed-orders(?:\/quote)?|auth\/(?:register|login|logout|logout-all|change-password)|payments\/(?:initialize|cancel)|finance\/topups\/[^/]+\/verify|webhooks\/(?:paystack|success-biz-hub))$/i;
+export function developerOperation(method:string,path:string){
+  const match=/^\/api\/developers\/(test|live)\/v1\/(.+)$/.exec(path);
+  if(!match)return false;
+  const route=match[2];
+  if(method==='GET')return /^(ping|account|balance|networks|packages(?:\/[\w-]{1,64})?|status|transactions|events|orders(?:\/[a-f0-9-]{36})?)$/.test(route);
+  return method==='POST'&&/^(recipients\/check|orders|orders\/[a-f0-9-]{36}\/confirm)$/.test(route);
+}
 export function dataApiAllowed(method: string, path: string) {
-  if (method==='GET' && /^\/api\/developers\/(?:profile|test\/v1\/(?:ping|networks|packages))$/.test(path)) return true;
-  if (method==='POST' && /^\/api\/developers\/(?:verification(?:\/sms|\/confirm)?|activate|keys\/(?:create|replace|revoke))$/.test(path)) return true;
+  if(developerOperation(method,path)||method==='GET'&&path==='/api/developers/profile')return true;
+  if(method==='POST'&&/^\/api\/developers\/(?:workspace|verification(?:\/sms|\/confirm)?|activate|keys\/(?:create|replace|revoke))$/.test(path))return true;
   const canonical = path.replace(/\/$/, '');
   if (/^\/api\/admin(?:\/|$)/i.test(canonical)) return true; // Individual Admin routers authorize all their operations.
   if (method === 'GET' || method === 'HEAD') return reads.test(canonical);
@@ -22,9 +29,12 @@ export function dataApiAllowed(method: string, path: string) {
 
 export const enforceOperatingMode: RequestHandler = async (req,res,next) => {
   // Test keys cannot be treated as anonymous guest checkout requests.
-  if (/^\s*Bearer\s+mh_test_/i.test(req.headers.authorization||'') &&
-      !(req.method==='GET' && /^\/api\/developers\/test\/v1\/(?:ping|networks|packages)$/.test(req.path))) {
-    res.status(401).set('Cache-Control','no-store').json({error:'Test keys only authorize the test API.'});return;
+  const credential=/^\s*Bearer\s+mh_(test|live)_/i.exec(req.headers.authorization||'');
+  if(credential&&(!developerOperation(req.method,req.path)||!req.path.startsWith('/api/developers/'+credential[1]+'/'))){
+    res.status(401).set('Cache-Control','no-store').json({error:'Incorrect credential environment.',code:'invalid_key'});return;
+  }
+  if(/^\/api\/developers\/(test|live)\/v1\//i.test(req.path)&&!developerOperation(req.method,req.path)){
+    res.sendStatus(404);return;
   }
   // Recovery callbacks must never wait for the public mode setting. Their original auth is unchanged.
   if (req.method==='POST' && /^\/api\/webhooks\/(?:paystack|success-biz-hub)\/?$/i.test(req.path) ||

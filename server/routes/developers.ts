@@ -1,3 +1,8 @@
+import { apiV1, logRequest } from '../developer/api.js';
+import { account, ApiProblem, environment, gates, requireLive } from '../developer/core.js';
+import { adminAction, consoleAction } from '../developer/operations.js';
+import { initialize, verifyDeposit } from '../developer/funding.js';
+import { verifyPassword } from '../utils/crypto.js';
 import { developerOtpProvider, OtpProviderError } from '../sms/developerOtp.js';
 import { visitorKey } from '../utils/visitorKey.js';
 import { Router, type Request, type Response } from 'express';
@@ -32,9 +37,12 @@ function endpoint(handler: (req: Request) => Promise<unknown>) {
     try {
       res.json(await handler(req));
     } catch (e) {
-      res.status(e instanceof Failure ? e.status : 503).json({
+      res.status(e instanceof Failure || e instanceof ApiProblem ? e.status : 503).json({
+        ...(e instanceof ApiProblem ? { code: e.code } : {}),
         error:
-          e instanceof Failure ? e.message : 'Developer service temporarily unavailable. Try again shortly.',
+          e instanceof Failure || e instanceof ApiProblem
+            ? e.message
+            : 'Developer service temporarily unavailable. Try again shortly.',
       });
     }
   };
@@ -119,15 +127,28 @@ async function profile(c: PoolClient, user: UserRecord): Promise<DeveloperProfil
     events: [],
   };
   if (!row) return result;
+  if (gates().keys && result.active) {
+    result.liveIssuance = !!(
+      await c.query(
+        "SELECT 1 FROM mysteryhub_developers.accounts WHERE owner=$1 AND environment='live' AND terms=$2",
+        [user.id, gates().terms],
+      )
+    ).rowCount;
+  }
+  if (user.password_changed_at)
+    await c.query(
+      'UPDATE mysteryhub_developers.credentials SET revoked_at=now(),digest=NULL WHERE user_id=$1 AND created_at<$2 AND revoked_at IS NULL',
+      [user.id, user.password_changed_at],
+    );
   result.keys = (
     await c.query(
-      'SELECT id,label,prefix,created_at,last_used_at,revoked_at FROM mysteryhub_developers.credentials WHERE user_id=$1 ORDER BY revoked_at IS NULL DESC,created_at DESC LIMIT 30',
+      'SELECT id,label,environment,prefix,created_at,last_used_at,revoked_at FROM mysteryhub_developers.credentials WHERE user_id=$1 ORDER BY revoked_at IS NULL DESC,created_at DESC LIMIT 30',
       args,
     )
   ).rows;
   result.activity = (
     await c.query(
-      "SELECT id,operation,status,prefix,created_at FROM mysteryhub_developers.activity WHERE user_id=$1 AND created_at>now()-interval '30 days' ORDER BY created_at DESC LIMIT 50",
+      "SELECT id,environment,operation,status,prefix,created_at FROM mysteryhub_developers.activity WHERE user_id=$1 AND created_at>now()-interval '30 days' ORDER BY created_at DESC LIMIT 50",
       args,
     )
   ).rows;
@@ -240,15 +261,12 @@ developerRouter.post(
       });
     } catch (err) {
       await getPool()!.query(
-        "UPDATE mysteryhub_developers.otp_requests SET state='failed' WHERE id=$1 AND state='sending'",
-        [destination.id],
+        "UPDATE mysteryhub_developers.otp_requests SET state='failed',failure=$2 WHERE id=$1 AND state='sending'",
+        [destination.id, err instanceof OtpProviderError ? err.reason : 'unavailable'],
       );
-      const credit = err instanceof OtpProviderError && err.reason === 'credit';
       throw new Failure(
         503,
-        credit
-          ? 'Verification SMS is temporarily out of credit. Use support if needed.'
-          : 'Could not send a verification SMS. Wait a minute or use support.',
+        'We couldn’t send a verification code. Please try again later or use WhatsApp support.',
       );
     }
     const sent = await getPool()!.query(
@@ -368,6 +386,7 @@ developerRouter.post(
         'Accept the current preview terms.',
       );
       if (!p.active) {
+        check(gates().registration, 403, 'New developer registration is paused.');
         await c.query(
           'UPDATE mysteryhub_developers.profiles SET terms=$1,accepted_at=now(),updated_at=now() WHERE user_id=$2',
           [previewVersion, u.id],
@@ -386,10 +405,17 @@ for (const action of ['create', 'replace', 'revoke']) {
       locked(req, req.user!.id, async (c, u) => {
         const p = await profile(c, u);
         check(p.active || action === 'revoke', 403, 'Activate your test profile first.');
+        const env = environment(req.body?.environment ?? 'test');
+        if (env === 'live' && action !== 'revoke') {
+          check(gates().keys, 403, 'Live key issuance is paused.');
+          requireLive(await account(c, u.id, env));
+          await stepUp(req.body, u);
+        }
         if (action !== 'create') {
           const id = req.body?.id;
           check(
-            typeof id === 'string' && p.keys.some((k) => k.id === id && !k.revoked_at),
+            typeof id === 'string' &&
+              p.keys.some((k) => k.id === id && k.environment === env && !k.revoked_at),
             404,
             'Active key not found.',
           );
@@ -403,20 +429,20 @@ for (const action of ['create', 'replace', 'revoke']) {
         }
         const label = typeof req.body?.label === 'string' ? req.body.label.trim() : '';
         check(
-          /^[\p{L}\p{N} ._-]{1,48}$/u.test(label) && !/mh_test_/i.test(label),
+          /^[\p{L}\p{N} ._-]{1,48}$/u.test(label) && !/mh_(test|live)_/i.test(label),
           422,
           'Use a short name with letters, numbers, periods, spaces, underscores or hyphens.',
         );
         check(
-          action === 'replace' || p.keys.filter((k) => !k.revoked_at).length < 5,
+          action === 'replace' || p.keys.filter((k) => k.environment === env && !k.revoked_at).length < 5,
           409,
           'Revoke an unused key first. Five active keys are allowed.',
         );
-        const secret = 'mh_test_' + randomBytes(32).toString('base64url');
+        const secret = 'mh_' + env + '_' + randomBytes(32).toString('base64url');
         const id = randomUUID();
         await c.query(
-          'INSERT INTO mysteryhub_developers.credentials(id,user_id,label,prefix,digest) VALUES($1,$2,$3,$4,$5)',
-          [id, u.id, label, secret.slice(0, 16), hash(secret)],
+          'INSERT INTO mysteryhub_developers.credentials(id,user_id,label,prefix,digest,environment) VALUES($1,$2,$3,$4,$5,$6)',
+          [id, u.id, label, secret.slice(0, 16), hash(secret), env],
         );
         await audit(c, u.id, 'Key created', id);
         return { secret };
@@ -510,7 +536,7 @@ developerAdmin.post(
           typeof reason === 'string' &&
           reason.trim().length >= 5 &&
           reason.length <= 160 &&
-          !/mh_test_/i.test(reason),
+          !/mh_(test|live)_/i.test(reason),
         422,
         'Give a reason for changing access.',
       );
@@ -521,6 +547,11 @@ developerAdmin.post(
       check(changed.rowCount, 409, 'Refresh developer status.');
       if (suspended) {
         await revokeAll(c, u.id);
+        await c.query('UPDATE mysteryhub_developers.accounts SET hook=NULL WHERE owner=$1', [u.id]);
+        await c.query(
+          "UPDATE mysteryhub_developers.deliveries SET state='cancelled',next_try=NULL WHERE owner=$1 AND next_try IS NOT NULL",
+          [u.id],
+        );
         await c.query(
           "UPDATE mysteryhub_developers.otp_requests SET state='closed' WHERE user_id=$1 AND state IN ('sending','sent')",
           [u.id],
@@ -543,70 +574,64 @@ developerAdmin.post(
   ),
 );
 
-// Only synthetic reads. A credential digest is never a customer session identifier.
-export const developerTest = Router();
-developerTest.use(noStore, createRateLimiter({ windowMs: 60000, max: 600, enforceInTests: true }));
-for (const operation of Object.keys(testFixtures) as (keyof typeof testFixtures)[]) {
-  developerTest.get('/' + operation, async (req, res) => {
-    const token = /^Bearer (mh_test_[\w-]{43})$/.exec(req.headers.authorization || '')?.[1];
-    const denied = () => res.status(401).json({ error: 'A valid test key is required.' });
-    if (!token) {
-      denied();
-      return;
-    }
-    const requestId = randomUUID();
-    const db = getPool();
-    try {
-      if (!db) throw new Error();
-      const c = await db.connect();
-      try {
-        await c.query('BEGIN');
-        const key = (
-          await c.query(
-            `SELECT k.id,k.user_id,k.prefix,u.phone,p.contact_digest FROM mysteryhub_developers.credentials k
- JOIN mysteryhub_developers.profiles p ON p.user_id=k.user_id JOIN users u ON u.id=k.user_id
- WHERE k.digest=$1 AND k.revoked_at IS NULL AND NOT p.suspended AND p.verified_at IS NOT NULL AND p.terms=$2
- AND u.status='active' AND NOT u.must_change_password FOR UPDATE OF p,k`,
-            [hash(token), previewVersion],
-          )
-        ).rows[0];
-        if (!key || !phone(key) || digest(key) !== key.contact_digest) {
-          await c.query('ROLLBACK');
-          denied();
-          return;
-        }
-        const recent = await c.query(
-          "SELECT 1 FROM mysteryhub_developers.activity WHERE user_id=$1 AND created_at>now()-interval '1 minute' LIMIT 30",
-          [key.user_id],
-        );
-        if (recent.rowCount === 30) {
-          await c.query('ROLLBACK');
-          res.status(429).set('Retry-After', '60').json({ error: 'Wait one minute before retrying.' });
-          return;
-        }
-        await c.query('UPDATE mysteryhub_developers.credentials SET last_used_at=now() WHERE id=$1', [
-          key.id,
-        ]);
-        await c.query(
-          'INSERT INTO mysteryhub_developers.activity(id,user_id,operation,status,prefix) VALUES($1,$2,$3,200,$4)',
-          [requestId, key.user_id, operation, key.prefix],
-        );
-        await c.query(
-          `DELETE FROM mysteryhub_developers.activity WHERE id IN (
- (SELECT id FROM mysteryhub_developers.activity WHERE user_id=$1 ORDER BY created_at DESC OFFSET 100)
- UNION ALL (SELECT id FROM mysteryhub_developers.activity WHERE created_at<now()-interval '30 days' ORDER BY created_at LIMIT 100))`,
-          [key.user_id],
-        );
-        await c.query('COMMIT');
-        res.set('X-Request-ID', requestId).json({ ...testFixtures[operation], requestId });
-      } catch (e) {
-        await c.query('ROLLBACK');
-        throw e;
-      } finally {
-        c.release();
-      }
-    } catch {
-      res.status(503).json({ error: 'Test service unavailable.' });
-    }
-  });
+async function stepUp(body: any, user: UserRecord) {
+  check(
+    typeof body.password === 'string' &&
+      body.password.length <= 128 &&
+      (await verifyPassword(body.password, user.password_hash)),
+    403,
+    'Confirm your current password.',
+  );
 }
+developerRouter.post(
+  '/workspace',
+  endpoint(async (req) => {
+    const b = req.body || {};
+    const result = await locked(req, req.user!.id, async (c, u) => {
+      check((await profile(c, u)).active, 403, 'Activate your profile.');
+      const env = environment(b.env);
+      if (env === 'live' && ['deposit', 'policy', 'hook', 'terms', 'sample', 'replay'].includes(b.action))
+        await stepUp(b, u);
+      const ctx = await account(c, u.id, env);
+      if (b.action === 'verify_payment') {
+        check(env === 'live', 403, 'Live payment only.');
+        return { verify: true };
+      }
+      if (b.action === 'deposit' && env === 'live' && b.method !== 'manual')
+        check(u.email, 422, 'Add an email address in your account.');
+      const data = await consoleAction(ctx, b);
+      if (b.action === 'play') {
+        const requestId = randomUUID();
+        await logRequest(
+          c,
+          u.id,
+          'Playground',
+          requestId,
+          b.route === 'confirm' ? 'orders/id/confirm' : b.route === 'lookup' ? 'orders/id' : b.route,
+          200,
+          env,
+        );
+        return { ...data, success: true, environment: env, requestId };
+      }
+      if (['hook', 'policy', 'terms', 'reset', 'deposit', 'transfer'].includes(b.action))
+        await audit(c, u.id, env + ' ' + b.action + (b.action === 'policy' ? ' ' + b.policy : ''));
+      return data;
+    });
+    if (b.action === 'verify_payment') return verifyDeposit(b.id, req.user!.id);
+    if (b.action === 'deposit' && b.env === 'live' && result.method !== 'manual')
+      return initialize(result, req.user!.email);
+    return result;
+  }),
+);
+developerAdmin.post(
+  '/operations',
+  endpoint((req) =>
+    locked(req, req.user!.id, async (c, u) => {
+      const b = req.body || {};
+      if (b.env === 'live' && b.action !== 'summary') await stepUp(b, u);
+      return adminAction(c, u.id, b);
+    }),
+  ),
+);
+export const developerTest = apiV1('test');
+export const developerLive = apiV1('live');

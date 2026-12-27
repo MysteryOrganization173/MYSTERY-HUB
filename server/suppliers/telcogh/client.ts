@@ -314,6 +314,19 @@ export class TelcoghClient {
     if (!phone || !Number.isSafeInteger(product.productId) || product.productId <= 0 ||
         !['mtn','telecel'].includes(product.network)) throw new TelcoghError('unqualified_product');
     if (!await SupplierFundingStore.beginAttempt(order,product.costMinor,String(product.productId),undefined,true,beforeAttempt)) throw new TelcoghError('uncertain_submission');
+    return this.submitQualified(product,mapping,phone);
+  }
+
+  async submitDeveloper(product:TelcoghProduct,mapping:TelcoghMapping,recipient:string){
+    const phone=phoneOf(recipient);
+    if(!phone || !qualifiedTelcoghMappings.includes(mapping) || mapping.auth!==this.auth ||
+      mapping.hubProductId!=='mtn-standard-1gb' || !supplierFundingEnabled() ||
+      process.env.DEVELOPER_RESALE_APPROVED!=='true' || process.env.DEVELOPER_LIVE_ORDERS!=='true')
+      throw new TelcoghError('unqualified_product');
+    return this.submitQualified(matchTelcoghProduct([product],mapping),mapping,phone);
+  }
+
+  private async submitQualified(product:TelcoghProduct,mapping:TelcoghMapping,phone:string){
     // Use exactly the account-qualified request form. Never retry with the other selector.
     const payload = mapping.submissionSelector === 'product_id' ? {product_id:product.productId,phone}
       : {network:product.network.toUpperCase(),recipient:phone,package_size:product.size};

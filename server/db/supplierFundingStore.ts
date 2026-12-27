@@ -76,10 +76,21 @@ async function available(client: PoolClient, provider: string, wallet: Wallet) {
   const result = await client.query<{ open_minor: string }>(`SELECT COALESCE(sum(cost_minor),0)::text AS open_minor
     FROM ${commitments} WHERE provider=$1 AND currency='GHS'
     AND settled_observed_at IS NULL AND (released_at IS NULL OR reacquired_at IS NOT NULL)`, [provider]);
-  return BigInt(wallet.observed_minor) - BigInt(wallet.reserve_minor) - BigInt(wallet.opening_exposure_minor) - BigInt(result.rows[0].open_minor);
+  let developerExposure = 0n;
+  if (provider === 'telcogh' && process.env.DEVELOPER_RESALE_APPROVED === 'true') {
+    const exposure = await client.query(`SELECT coalesce(sum(cost),0) AS amount FROM mysteryhub_developers.purchases
+      WHERE environment='live' AND (financial='reserved' OR financial='debited' AND updated_at >= $1)`, [wallet.observed_at]);
+    developerExposure = BigInt(exposure.rows[0].amount);
+  }
+  return BigInt(wallet.observed_minor) - developerExposure - BigInt(wallet.reserve_minor) - BigInt(wallet.opening_exposure_minor) - BigInt(result.rows[0].open_minor);
 }
 
 export class SupplierFundingStore {
+  static async checkDeveloperCapacity(client:PoolClient, cost:number) {
+    const wallet=await lockWallet(client,'telcogh');
+    if (await available(client,'telcogh',wallet) < BigInt(cost)) throw new SupplierFundingUnavailable();
+  }
+
   // Timestamp the start with the database clock, before the uncached provider read.
   static async observe<T extends { currency: string; balancePesewas: number }>(provider: string, read: () => Promise<T>): Promise<T> {
     if (!supplierFundingEnabled()) return read();
