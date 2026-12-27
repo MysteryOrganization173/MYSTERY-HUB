@@ -1177,6 +1177,12 @@ export async function handlePaystackWebhook(req: Request, res: Response): Promis
       const currency = data.currency;
 
       if (paymentRef) {
+        if (typeof paymentRef==='string' && paymentRef.startsWith('MH-DEP-')) {
+          if(!isValidSignature){res.sendStatus(401);return;}
+          const {verifyDeposit}=await import('../developer/funding.js');
+          await verifyDeposit(paymentRef);
+          res.sendStatus(200);return;
+        }
         if (typeof paymentRef === 'string' && paymentRef.startsWith('MH-WALLET-') && !paymentRef.startsWith('MH_WALLET_ORDER_')) {
           if (!isValidSignature) {res.status(401).json({error:'Invalid signature.'});return;}
           await FinanceService.verifyTopup(paymentRef);res.status(200).json({status:'success'});return;

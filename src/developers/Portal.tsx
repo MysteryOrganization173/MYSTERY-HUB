@@ -7,12 +7,13 @@ import { Home, Pricing, Product } from './Showcase';
 import { useFullOperations } from '../context/OperatingMode';
 import { useWebsitePresentation } from '../context/WebsitePresentation';
 import { product, pricing, start, pageNames } from './routes';
-import { example, operations } from './model';
+import { ops, endpoint } from './contracts';
+import { example } from './model';
 import { Exchange, Lab } from './Example';
 import './portal.css';
 
 import { workspace, testGuide } from './routes';
-import { TestGuide } from './TestGuide';
+import { TestGuide, ErrorGuide } from './TestGuide';
 const Workspace = lazy(() => import('./Console').then((m) => ({ default: m.Console })));
 const path = location.pathname.replace(/\/$/, '');
 const familyUrl = (slug: string) => base + '/apis/' + slug;
@@ -44,9 +45,9 @@ function SearchDocs() {
       })),
     )
     .concat(
-      operations.map(([key, name, , route, body]) => ({
-        name,
-        body: route + ' · ' + body,
+      ops.map(([route, body], key) => ({
+        name: endpoint(key).method + ' /' + route,
+        body,
         page: 'API reference',
         url: reference + '#' + key,
         index: 0,
@@ -263,6 +264,12 @@ function Docs({ page }: { page: Article }) {
           </section>
         ))}
         {page.url === testGuide && <TestGuide />}
+        {page.url === guide + '/errors' && <ErrorGuide />}
+        {page.url !== testGuide && (
+          <a className="try" href={testGuide}>
+            V1 operations and downloads →
+          </a>
+        )}
         {page.op && (
           <section id="example">
             <h2>Illustrative exchange</h2>
@@ -346,7 +353,16 @@ export function Portal() {
           <Product />
         ) : path === pricing ? (
           <Pricing />
-        ) : path === sandbox || path === reference || path === reference + '/payments' ? (
+        ) : path === reference ? (
+          <article className="wrap overview">
+            <div className="eyebrow">API reference / v1</div>
+            <h1>Data bundles</h1>
+            <a className="try" href={sandbox}>
+              Try the browser simulator →
+            </a>
+            <TestGuide />
+          </article>
+        ) : path === sandbox || path === reference + '/payments' ? (
           <Lab interactive={path === sandbox} />
         ) : article ? (
           <Docs page={article} />

@@ -92,7 +92,7 @@ export const articles: Article[] = [
       ],
       [
         'Access and availability',
-        'Simulate orders without a key or use the authenticated test API for read-only requests. Live ordering is unavailable.',
+        'Simulate orders without a key or use the authenticated test API for simulated purchases and refunds. Live ordering is unavailable.',
       ],
     ],
   },
@@ -142,7 +142,7 @@ export const articles: Article[] = [
     url: guide + '/test-api',
     group: 'Integration',
     title: 'Authenticated test API',
-    intro: 'Run a real read-only request against fictional fixtures. No order or payment is created.',
+    intro: 'Use virtual GHS to verify eligibility, order bundles and reconcile simulated deliveries.',
     sections: [
       [
         'Activate test access',
@@ -216,7 +216,7 @@ export const articles: Article[] = [
     sections: [
       [
         'Idempotency',
-        'Give each purchase intent a unique local reference before submission. Keep it across retries. A new intentional purchase needs a new reference, even for the same recipient and bundle. Server-side deduplication rules are pending.',
+        'Give each purchase intent a unique local reference before submission. Keep it across retries. A new intentional purchase needs a new reference, even for the same recipient and bundle. The test API deduplicates by account, environment and Idempotency-Key.',
       ],
       [
         'Pending delivery',
@@ -240,7 +240,7 @@ export const articles: Article[] = [
       ],
       [
         'Separate environments',
-        'Use fictional data in the simulator. Test keys only authorize the three authenticated test reads.',
+        'Use fictional data in the simulator. Test credentials authorize sandbox operations only.',
       ],
       [
         'Protect personal data',
@@ -253,7 +253,7 @@ export const articles: Article[] = [
     group: 'Integration',
     title: 'Pricing and balances',
     op: 'balance',
-    intro: 'Design a purchasing ledger separately from retail checkout. Developer funding is unavailable.',
+    intro: 'Design a purchasing ledger separately from retail checkout. Use virtual funds in Test. Live funding is unavailable.',
     sections: [
       [
         'Package pricing',
@@ -261,7 +261,7 @@ export const articles: Article[] = [
       ],
       [
         'Prepaid purchasing',
-        'The proposed developer balance would be restricted to eligible purchases. An earlier balance check cannot reserve funds. Two concurrent purchases could both see the same available amount.',
+        'The developer balance is restricted to eligible purchases. An earlier balance check cannot reserve funds. Two concurrent purchases could both see the same available amount.',
       ],
       [
         'Wallet-free Checkout · Coming soon',
@@ -283,7 +283,7 @@ export const articles: Article[] = [
     sections: [
       [
         'Receive safely',
-        'Verify the raw payload using the future documented verification method before trusting it. Keep event processing separate from the customer-facing request.',
+        'Check the X-MH-Signature hex HMAC-SHA256 over X-MH-Timestamp, a period and the raw body using the endpoint secret. Reject timestamps over five minutes old. Keep event processing separate from the customer-facing request.',
       ],
       [
         'Handle repeated events',
@@ -321,7 +321,7 @@ export const articles: Article[] = [
     group: 'Resources',
     title: 'Support and FAQs',
     intro:
-      'For existing retail orders, use Mystery Hub support with your order reference. Sandbox orders exist only in this tab.',
+      'For existing retail orders, use Mystery Hub support with your order reference. The public simulator stores orders in this tab. Signed-in test orders persist until reset.',
     sections: [
       [
         'Do I need an account?',

@@ -1,3 +1,5 @@
+import { destination, publicAddress } from '../../developer/hooks.js';
+import { paymentMatches } from '../../developer/funding.js';
 import {
   createDeveloperOtpProvider,
   developerOtpMessage,
@@ -292,5 +294,180 @@ test('isolated PostgreSQL developer journey and authorization boundaries', { ski
         .rowCount,
       0,
     );
+  });
+  await t.test('developer commerce isolation, reservations, proof, refunds and recovery', async () => {
+    const merchant = await create('0240000019');
+    const customer = merchant.token;
+    const p = merchant.user;
+    const challenge = await call(root + 'verification', customer, {});
+    await call(adm + 'verify', staff.token, { code: challenge.code, sender: '0240000019' });
+    await call(root + 'activate', customer, terms);
+    const workspace = (body: any, status = 200) =>
+      call(root + 'workspace', customer, { env: 'test', ...body }, status);
+    const ops = (body: any, status = 200) =>
+      call(adm + 'operations', staff.token, { env: 'test', ...body }, status);
+    await call(adm + 'operations', customer, { env: 'test', action: 'summary' }, 403);
+    const state = await ops({ action: 'summary' });
+    await ops({ action: 'controls', revision: state.config.revision, opening: 1000 });
+    await workspace({ action: 'reset', confirm: 'RESET' });
+    const fresh = await issue(customer);
+    const read = (op: string) => call(testRoot + '/' + op, fresh);
+    const api = async (path: string, body: any, key: string, status = 200) => {
+      const response = await fetch(host + testRoot + '/' + path, {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + fresh,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': key,
+        },
+        body: JSON.stringify(body),
+      });
+      const data = await response.json();
+      if (status) assert.equal(response.status, status, JSON.stringify(data));
+      return data;
+    };
+    const start = await read('balance');
+    assert.equal(start.available_minor, 1000);
+    const product = (await read('packages')).packages[0];
+    const body = { recipient: '0241234567', package_id: product.id, version: product.version };
+    const key = randomUUID();
+    const same = await Promise.all([
+      api('orders', { ...body, scenario: 'unverified' }, key),
+      api('orders', { ...body, scenario: 'unverified' }, key),
+    ]);
+    assert.equal(same[0].id, same[1].id);
+    assert.equal(same[0].status, 'confirmation_required');
+    assert.equal((await read('balance')).reserved_minor, 0);
+    await api('orders', body, key, 409);
+    const requests = await Promise.all(
+      Array.from({ length: 10 }, (_, n) =>
+        api('orders', { ...body, recipient: '024123456' + n, scenario: 'timeout' }, randomUUID(), 0),
+      ),
+    );
+    assert.equal(requests.filter((r) => r.status === 'under_review').length, 2);
+    assert.equal(requests.filter((r) => r.code === 'insufficient_balance').length, 8);
+    const left = await read('balance');
+    assert.equal(left.available_minor, 182);
+    assert.equal(left.reserved_minor, 818);
+    await workspace({ action: 'reset', confirm: 'RESET' });
+    const failed = await api('orders', { ...body, scenario: 'failed' }, randomUUID());
+    assert.equal(failed.financial, 'refunded');
+    assert.equal((await read('balance')).available_minor, 1000);
+    const intent = await api('orders', { ...body, scenario: 'unverified' }, randomUUID());
+    const accepted = await api('orders/' + intent.id + '/confirm', {}, randomUUID());
+    assert.equal(accepted.financial, 'reserved');
+    await pool.query(
+      "UPDATE mysteryhub_developers.purchases SET next_check=now()-interval '1 second' WHERE id=$1",
+      [intent.id],
+    );
+    assert.equal((await read('orders/' + intent.id)).status, 'delivered');
+    const manual = await workspace({ action: 'deposit', method: 'manual', amount: 10000, fee: 0 });
+    const evidence = { transaction: 'TX123456', payer: '0240000001' };
+    await workspace({ action: 'transfer', id: manual.id, ...evidence });
+    const approval = {
+      action: 'review',
+      owner: p.id,
+      id: manual.id,
+      decision: 'approve',
+      matched: true,
+      amount: 10000,
+      transaction: evidence.transaction,
+      payer: '+233240000001',
+    };
+    const reviews = await Promise.allSettled([ops(approval), ops(approval)]);
+    assert.equal(reviews.filter((r) => r.status === 'fulfilled').length, 1);
+    const second = await workspace({ action: 'deposit', method: 'manual', amount: 10000, fee: 0 });
+    await workspace({ action: 'transfer', id: second.id, ...evidence });
+    await ops({ ...approval, id: second.id }, 409);
+    const summary = await workspace({ action: 'summary' });
+    assert.equal(summary.balance.available_minor, 10591);
+    assert.ok(summary.events.some((e: any) => e.event === 'order.refunded'));
+    assert.equal(summary.entries.filter((e: any) => e.kind === 'credit').length, 1);
+    assert.equal((await workspace({ action: 'summary', env: 'live' })).balance.available_minor, 0);
+    await workspace({ action: 'deposit', method: 'manual', amount: 10000, fee: 0, env: 'live' }, 403);
+    await assert.rejects(
+      pool.query('DELETE FROM mysteryhub_developers.entries WHERE owner=$1', [p.id]),
+      /immutable/,
+    );
+    assert.equal((await pool.query('SELECT 1 FROM orders')).rowCount, 0);
+    assert.equal((await pool.query('SELECT 1 FROM finance_ledger')).rowCount, 0);
+    for (const ip of [
+      '127.0.0.1',
+      '10.0.0.4',
+      '169.254.169.254',
+      '::1',
+      '100.64.0.1',
+      '192.168.1.1',
+      '224.0.0.1',
+    ])
+      assert.equal(publicAddress(ip), false);
+    for (const url of [
+      'http://demo.org',
+      'https://127.0.0.1',
+      'https://example.org:81',
+      'https://user@host.com',
+    ])
+      assert.throws(() => destination(url));
+    assert.equal(
+      summary.entries.reduce((sum: number, e: any) => sum + e.available_delta, 0),
+      summary.balance.available_minor,
+    );
+    assert.equal(
+      summary.entries.reduce((sum: number, e: any) => sum + e.reserved_delta, 0),
+      summary.balance.reserved_minor,
+    );
+    for (const [scenario, code] of Object.entries({
+      unavailable: 'verification_unavailable',
+      suspended: 'recipient_restricted',
+      ineligible: 'ineligible',
+      rate_limit: 'rate_limited',
+      maintenance: 'maintenance',
+    })) {
+      assert.equal(
+        (
+          await workspace(
+            { action: 'play', route: 'recipients/check', input: { ...body, scenario } },
+            scenario === 'rate_limit'
+              ? 429
+              : scenario === 'suspended'
+                ? 409
+                : scenario === 'ineligible'
+                  ? 422
+                  : 503,
+          )
+        ).code,
+        code,
+      );
+    }
+    await workspace(
+      { action: 'play', route: 'submit', input: { ...body, version: 0 }, key: randomUUID() },
+      409,
+    );
+    assert.equal((await workspace({ action: 'play', route: 'lookup', id: intent.id })).financial, 'debited');
+    assert.equal((await workspace({ action: 'summary' })).balance.available_minor, 10591);
+    const cfg = (await ops({ action: 'summary' })).config;
+    await ops({ action: 'controls', revision: cfg.revision, paystack: false });
+    await workspace({ action: 'deposit', amount: 10000, fee: 0, method: 'card' }, 403);
+    const charge = {
+      status: 'success',
+      channel: 'mobile_money',
+      domain: 'live',
+      reference: 'MH-DEP-example',
+      currency: 'GHS',
+      amount: 10200,
+      id: 9,
+      metadata: { owner: p.id, purpose: 'developer_funding' },
+    };
+    const d = { amount: 10000, fee: 200, id: charge.reference, method: 'mobile_money', owner: p.id };
+    assert.ok(paymentMatches(d, charge));
+    for (const change of [
+      { channel: 'card' },
+      { currency: 'USD' },
+      { domain: 'test' },
+      { amount: 10000 },
+      { reference: 'retail' },
+      { metadata: {} },
+    ])
+      assert.equal(paymentMatches(d, { ...charge, ...change }), false);
   });
 });

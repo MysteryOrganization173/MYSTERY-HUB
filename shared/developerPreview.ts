@@ -2,7 +2,7 @@ export const previewVersion = 'test-2026-12-v1';
 export const previewTerms = [
   'Use only synthetic data and keep test credentials on your server. Revoke exposed keys promptly.',
   'Use the test endpoints for integration work. Respect rate limits and do not attempt to access other accounts.',
-  'Test responses do not deliver data, move money or create orders. Access may be suspended for abuse.',
+  'Test orders are simulated. They never deliver data or move real money. Access may be suspended for abuse.',
   'Mystery Hub records key events and limited request metadata for security and diagnostics.',
 ];
 export const testRoot = '/api/developers/test/v1';
@@ -18,6 +18,7 @@ export const testFixtures = {
   },
 };
 export type DeveloperKey = {
+  environment: string;
   id: string;
   label: string;
   prefix: string;
@@ -36,9 +37,17 @@ export type DeveloperProfile = {
   suspended: boolean;
   active: boolean;
   admin: boolean;
+  liveIssuance?: boolean;
   pending: boolean;
   sms: { available: boolean; resendIn: number; pending: boolean };
   keys: DeveloperKey[];
-  activity: { id: string; operation: string; status: number; created_at: string; prefix: string }[];
+  activity: {
+    environment: string;
+    id: string;
+    operation: string;
+    status: number;
+    created_at: string;
+    prefix: string;
+  }[];
   events: { action: string; created_at: string; credential: string | null }[];
 };

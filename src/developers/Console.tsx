@@ -1,3 +1,4 @@
+import { Workspace } from './Workspace';
 import { useEffect, useState, useRef, type FormEvent } from 'react';
 import {
   LayoutDashboard,
@@ -45,7 +46,10 @@ async function api<T>(route: string, body?: unknown): Promise<T> {
   if (token !== getActiveSessionToken()) throw new Error('Session changed. Reload the console.');
   const data = await r.json().catch(() => null);
   if (!r.ok || !data)
-    throw Object.assign(new Error(data?.error || 'Service unavailable. Try again.'), { status: r.status });
+    throw Object.assign(new Error(data?.error || 'Service unavailable. Try again.'), {
+      status: r.status,
+      code: data?.code,
+    });
   return data;
 }
 function clearSession() {
@@ -61,6 +65,7 @@ function signOut() {
 }
 const sections = [
   ['overview', 'Overview', LayoutDashboard],
+  ['playground', 'Playground', Terminal],
   ['keys', 'API keys', KeyRound],
   ['requests', 'Requests', Activity],
   ['balance', 'Purchasing balance', Wallet],
@@ -221,7 +226,7 @@ function Onboarding({ p, run, refresh }: { p: DeveloperProfile; run: Task; refre
           <br />
           <span>test environment</span>
         </h1>
-        <p>Connect your server to a read-only catalogue of fictional networks and packages.</p>
+        <p>Connect your server to virtual funds and simulated bundle orders.</p>
         <ol className="milestones">
           {['Sign in to Mystery Hub', 'Verify your phone', 'Accept preview terms'].map((item, i) => (
             <li key={item} aria-current={i === (p.verified ? 2 : 1) ? 'step' : undefined}>
@@ -409,7 +414,7 @@ function ActivityList({ p, compact = false }: { p: DeveloperProfile; compact?: b
       {p.activity.length === 0 ? (
         <div className="quiet">
           <Activity />
-          <h3>No test requests yet</h3>
+          <h3>No requests yet</h3>
           <p>Send a ping from your server, then refresh to see the result here.</p>
           <a className="try" href={testGuide}>
             Read the test guide <ArrowRight />
@@ -417,12 +422,17 @@ function ActivityList({ p, compact = false }: { p: DeveloperProfile; compact?: b
         </div>
       ) : (
         <>
-          <p>Up to {compact ? 3 : 50} accepted requests from the past 30 days. Times are local.</p>
+          <p>Up to {compact ? 3 : 50} requests from the past 30 days. Times are local.</p>
           {p.activity.slice(0, compact ? 3 : 50).map((a) => (
             <div className="record" key={a.id}>
               <div>
                 <b>
-                  {a.status} · GET /{a.operation}
+                  {a.status} ·{' '}
+                  {a.operation === 'submit'
+                    ? 'POST /orders'
+                    : a.operation === 'recipients/check' || a.operation.endsWith('/confirm')
+                      ? 'POST /' + a.operation
+                      : 'GET /' + a.operation}
                 </b>
                 <small>
                   {format(a.created_at)} · {a.prefix}…
@@ -465,7 +475,7 @@ function KeyList({
           </div>
           {manage && !k.revoked_at && (
             <div className="keyActions">
-              {['Replace', 'Revoke'].map((a) => (
+              {(k.environment === 'live' && !p.liveIssuance ? ['Revoke'] : ['Replace', 'Revoke']).map((a) => (
                 <button key={a} onClick={() => manage(a.toLowerCase(), k.id, k.label)}>
                   {a}
                 </button>
@@ -492,7 +502,7 @@ function Reveal({ secret, dismiss }: { secret: string; dismiss: () => void }) {
   }, []);
   return (
     <dialog className="reveal" ref={ref} aria-labelledby="secret-title" onClose={dismiss}>
-      <h2 id="secret-title">Save your test key</h2>
+      <h2 id="secret-title">Save your API key</h2>
       <p>
         Shown once for two minutes. Store it in your server’s secret manager. Keep it out of browser code,
         chat and source control.
@@ -517,7 +527,18 @@ function Reveal({ secret, dismiss }: { secret: string; dismiss: () => void }) {
     </dialog>
   );
 }
-function Keys({ p, run, refresh }: { p: DeveloperProfile; run: Task; refresh: () => Promise<void> }) {
+function Keys({
+  p,
+  run,
+  refresh,
+  env,
+}: {
+  env: string;
+  p: DeveloperProfile;
+  run: Task;
+  refresh: () => Promise<void>;
+}) {
+  const password = useRef<HTMLInputElement>(null);
   const [name, set] = useState(''),
     [secret, show] = useState('');
   function manage(action: string, id: string, label: string) {
@@ -527,7 +548,13 @@ function Keys({ p, run, refresh }: { p: DeveloperProfile; run: Task; refresh: ()
     )
       return;
     run(async () => {
-      const result = await api<{ secret?: string }>('developers/keys/' + action, { id, label });
+      const result = await api<{ secret?: string }>('developers/keys/' + action, {
+        id,
+        label,
+        environment: env,
+        password: password.current?.value,
+      });
+      if (password.current) password.current.value = '';
       set('');
       if (result.secret) show(result.secret);
       await refresh();
@@ -535,33 +562,48 @@ function Keys({ p, run, refresh }: { p: DeveloperProfile; run: Task; refresh: ()
   }
   return (
     <>
-      <h2>Test credentials</h2>
-      <p>Up to five active keys per account. Replacing a key immediately disables the previous one.</p>
-      <form
-        className="issue"
-        onSubmit={(e) => {
-          e.preventDefault();
-          manage('create', '', name);
-        }}
-      >
-        <label>
-          Key name
-          <input
-            placeholder="e.g. Store staging"
-            required
-            maxLength={48}
-            value={name}
-            onChange={(e) => set(e.target.value)}
-          />
-        </label>
-        <button
-          className="action primary"
-          disabled={!name.trim() || p.keys.filter((k) => !k.revoked_at).length >= 5}
-        >
-          <KeyRound />
-          Create test key
-        </button>
-      </form>
+      <h2>{env === 'test' ? 'Test' : 'Live'} credentials</h2>
+      {env === 'live' && !p.liveIssuance ? (
+        <p>
+          Live key issuance requires commercial approval and accepted Live terms. You can still revoke an
+          existing key.
+        </p>
+      ) : (
+        <>
+          {env === 'live' && (
+            <label className="issue">
+              Password for live issuance and replacement
+              <input ref={password} type="password" autoComplete="current-password" />
+            </label>
+          )}
+          <p>Up to five active keys per account. Replacing a key immediately disables the previous one.</p>
+          <form
+            className="issue"
+            onSubmit={(e) => {
+              e.preventDefault();
+              manage('create', '', name);
+            }}
+          >
+            <label>
+              Key name
+              <input
+                placeholder="e.g. Store staging"
+                required
+                maxLength={48}
+                value={name}
+                onChange={(e) => set(e.target.value)}
+              />
+            </label>
+            <button
+              className="action primary"
+              disabled={!name.trim() || p.keys.filter((k) => !k.revoked_at).length >= 5}
+            >
+              <KeyRound />
+              Create {env} key
+            </button>
+          </form>
+        </>
+      )}
       {secret && <Reveal secret={secret} dismiss={() => show('')} />}
       <KeyList p={p} manage={manage} />
     </>
@@ -648,7 +690,7 @@ function Admin({ run }: { run: Task }) {
             className="try"
             onClick={() => {
               const reason = prompt(
-                'Reason for changing developer access only. Suspension permanently revokes test keys.',
+                'Reason for changing developer access only. Suspension permanently revokes all developer keys.',
               );
               if (reason)
                 run(async () =>
@@ -668,6 +710,7 @@ function Admin({ run }: { run: Task }) {
   );
 }
 export function Console() {
+  const [env, change] = useState('test');
   const [p, save] = useState<DeveloperProfile>(),
     [tab, select] = useState(location.hash.slice(1)),
     [busy, wait] = useState(false),
@@ -754,7 +797,7 @@ export function Console() {
           <aside>
             <div className="who">
               <strong>{p.name}</strong>
-              <small>{p.active ? 'Active · Test mode' : 'Staff access'}</small>
+              <small>{p.active ? 'Active · ' + env : 'Staff access'}</small>
             </div>
             {!p.active && (
               <a className="try" href="#overview">
@@ -779,96 +822,75 @@ export function Console() {
               <div>
                 <div className="eyebrow">
                   <Terminal />
-                  Test environment
+                  {env === 'test' ? 'Test environment' : 'Live environment'}
                 </div>
                 <h1>{active[1]}</h1>
               </div>
-              <button onClick={() => run(refresh)}>
-                <RefreshCw />
-                {busy ? 'Loading' : 'Refresh'}
-              </button>
+              <select aria-label="Environment" value={env} onChange={(e) => change(e.target.value)}>
+                <option value="test">Test</option>
+                <option value="live">Live</option>
+              </select>
             </div>
-            {active[0] === 'overview' ? (
-              <>
-                <div className="launch">
-                  <div>
-                    <h2>{keys ? 'Connect your server' : 'Create your first key'}</h2>
-                    <p>
-                      {keys
-                        ? 'Load your key as MH_TEST_KEY on your server. Run a ping, then refresh to see the request.'
-                        : 'Your profile is active. Start with a named test credential for a read-only integration.'}
-                    </p>
-                    <a className="action primary" href="#keys">
-                      {keys ? 'Manage' : 'Create'} test keys <ArrowRight />
-                    </a>
-                  </div>
-                  <div className="meter">
-                    <KeyRound />
-                    <strong>{keys} / 5</strong>Active keys
-                  </div>
-                </div>
-                <div className="workGrid">
-                  <section>
-                    <ActivityList p={p} compact />
-                    <a className="try" href="#requests">
-                      View requests <ArrowRight />
-                    </a>
-                  </section>
-                  <section>
-                    <h2>Quickstart</h2>
-                    <TestGuide compact />
-                    <a className="try" href={testGuide}>
-                      Test API guide <ChevronRight />
-                    </a>
-                  </section>
-                </div>
-              </>
-            ) : active[0] === 'keys' ? (
-              <Keys p={p} run={run} refresh={refresh} />
+            {active[0] === 'keys' ? (
+              <Keys
+                key={env}
+                p={{ ...p, keys: p.keys.filter((k) => k.environment === env) }}
+                run={run}
+                refresh={refresh}
+                env={env}
+              />
             ) : active[0] === 'requests' ? (
-              <ActivityList p={p} />
-            ) : active[0] === 'admin' ? (
-              <Admin run={run} />
-            ) : active[0] === 'settings' ? (
               <>
-                <h2>{p.name}</h2>
-                <p>
-                  Account {p.id} · Verified phone ending {p.contact}
-                </p>
-                <p>
-                  Preview terms {p.terms} accepted {format(p.accepted_at)}.
-                </p>
-                <a className="try" href="/">
-                  Manage your Mystery Hub account <ArrowRight />
-                </a>
-                <Events p={p} />
+                <button className="try" onClick={() => run(refresh)}>
+                  <RefreshCw />
+                  Refresh
+                </button>
+                <ActivityList p={{ ...p, activity: p.activity.filter((a) => a.environment === env) }} />
               </>
             ) : (
-              <div className="paper">
-                <Terminal />
-                <h2>Coming soon</h2>
-                <p>
-                  {active[0] === 'balance'
-                    ? 'A restricted prepaid balance would cover eligible developer purchases. Funding and transfers are unavailable.'
-                    : active[0] === 'orders'
-                      ? 'The authenticated API supports test reads only. Explore order states in the local simulator. Retail orders stay in My Orders.'
-                      : 'Plan your event handler using the illustrative payload. No callback endpoints are registered or contacted.'}
-                </p>
-                <a
-                  className="try"
-                  href={
-                    active[0] === 'balance' ? pricing : active[0] === 'orders' ? sandbox : guide + '/webhooks'
-                  }
-                >
-                  Explore{' '}
-                  {active[0] === 'balance'
-                    ? 'pricing'
-                    : active[0] === 'orders'
-                      ? 'the sandbox'
-                      : 'the webhook guide'}{' '}
-                  <ArrowRight />
-                </a>
-              </div>
+              <Workspace key={active[0] + env} tab={active[0]} env={env} api={api}>
+                {active[0] === 'overview' && (
+                  <div className="workGrid">
+                    <section>
+                      <h2>Credentials</h2>
+                      <p>
+                        {p.keys.filter((k) => k.environment === env && !k.revoked_at).length} active {env}{' '}
+                        keys
+                      </p>
+                      <a className="try" href="#keys">
+                        Manage credentials <ArrowRight />
+                      </a>
+                    </section>
+                    {env === 'test' && (
+                      <section>
+                        <h2>First request</h2>
+                        <TestGuide compact />
+                      </section>
+                    )}
+                  </div>
+                )}
+                {active[0] === 'admin' && (
+                  <details>
+                    <summary>Inspect accounts and verify support references</summary>
+                    <Admin run={run} />
+                  </details>
+                )}
+                {active[0] === 'settings' && (
+                  <>
+                    <h2>{p.name}</h2>
+                    <p>
+                      Account {p.id} · Verified phone ending {p.contact}
+                    </p>
+                    <p>
+                      Preview terms {p.terms} accepted {format(p.accepted_at)}.
+                    </p>
+                    <a className="try" href="/">
+                      Manage your Mystery Hub account <ArrowRight />
+                    </a>
+                    <Events p={p} />
+                  </>
+                )}
+              </Workspace>
             )}
             <div className="resource">
               <a href={guide}>

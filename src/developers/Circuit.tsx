@@ -1,9 +1,19 @@
+import {useRef,useEffect} from 'react';
 // Each slab uses the same isometric outline. The traces continue into the hero margins.
 export function Circuit() {
+  const ref=useRef<SVGSVGElement>(null);
+  useEffect(()=>{
+    const svg=ref.current!;
+    let visible=false;
+    const sync=()=>svg.classList.toggle('animating',visible&&!document.hidden);
+    const observer=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;sync()});
+    observer.observe(svg);document.addEventListener('visibilitychange',sync);
+    return ()=>{observer.disconnect();document.removeEventListener('visibilitychange',sync)};
+  },[]);
   const outline =
     'M-165 -10 L-18 -91 Q0 -101 18 -91 L165 -10 Q183 0 165 10 L18 91 Q0 101 -18 91 L-165 10 Q-183 0 -165 -10Z';
   return (
-    <svg className="circuit" viewBox="-360 -255 720 510" fill="none" aria-hidden="true">
+    <svg ref={ref} className="circuit" viewBox="-360 -255 720 510" fill="none" aria-hidden="true">
       <defs>
         <pattern id="mesh" width="72" height="40" patternUnits="userSpaceOnUse">
           <path d="M0 0L72 40M0 40L72 0" stroke="#59eab6" opacity=".12" />
@@ -51,7 +61,7 @@ export function Circuit() {
         <use key={s} href="#wire" transform={`translate(0 34) scale(${s})`} />
       ))}
       {[72, 16, -48, -112].map((y, i) => (
-        <g key={y} transform={`translate(0 ${y + 16})`}>
+        <g className={"stack layer"+i} key={y} transform={`translate(0 ${y + 16})`}>
           <use href="#tile" stroke="#00ff98" strokeWidth="10" filter="url(#light)" opacity=".55" y="17" />
           <path
             d="M-174 0v20q0 6 9 10L-18 111Q0 121 18 111L165 30q9 -4 9 -10V0"

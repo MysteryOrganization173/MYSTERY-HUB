@@ -1,3 +1,4 @@
+import {commerceTables,commerceSchema} from '../developer/schema.js';
 // One atomic startup query. No changes to existing users, wallet or order data.
 export const DEVELOPER_SCHEMA = `
 DO $dev$
@@ -41,7 +42,8 @@ BEGIN
  );
  CREATE INDEX IF NOT EXISTS dev_otp_recent ON mysteryhub_developers.otp_requests(created_at DESC);
  CREATE INDEX IF NOT EXISTS dev_otp_account ON mysteryhub_developers.otp_requests(user_id,created_at DESC);
- FOREACH t IN ARRAY ARRAY['profiles','credentials','events','activity','otp_requests'] LOOP
+ ${commerceSchema}
+ FOREACH t IN ARRAY ARRAY['profiles','credentials','events','activity','otp_requests','${commerceTables.join("','")}'] LOOP
  IF NOT EXISTS(SELECT 1 FROM pg_class WHERE oid=format('mysteryhub_developers.%I',t)::regclass AND pg_has_role(current_user,relowner,'USAGE') AND NOT relforcerowsecurity) THEN RAISE EXCEPTION 'Developer schema owner mismatch'; END IF;
  EXECUTE format('ALTER TABLE mysteryhub_developers.%I ENABLE ROW LEVEL SECURITY',t);
  EXECUTE format('REVOKE ALL ON TABLE mysteryhub_developers.%I FROM PUBLIC',t);

@@ -291,7 +291,7 @@
     max-height: calc(100vh - 120px);
     overflow: auto;
   }
-  & .reading details {
+  & .reading > details {
     display: none;
   }
   & .reading nav {
@@ -549,7 +549,7 @@
     & aside {
       display: none;
     }
-    & .reading details {
+    & .reading > details {
       display: block;
       margin-bottom: 32px;
       border-bottom: 1px solid var(--line);
@@ -1293,3 +1293,22 @@
 .dev .test-guide .languages{display:flex;flex-wrap:wrap}
 .dev .test-guide .languages button[aria-pressed=true]{color:var(--green);border-color:currentColor}
 @media(max-width:480px){.dev header .wrap{flex-wrap:wrap;height:auto;min-height:68px;padding-block:6px}.dev .identity{gap:4px}.dev .backHub{font-size:.8rem;padding:0 5px}.dev header nav.open{top:100%}}
+@keyframes devHover { 50% { translate:0 var(--float,-4px) } }
+@keyframes devPulse { 45% {opacity:.3} }
+@media(prefers-reduced-motion:no-preference){
+ .dev .circuit.animating .stack{animation:devHover 6s ease-in-out infinite}
+ .dev .circuit .stack.layer1{animation-delay:-1s;--float:-5px}
+ .dev .circuit .stack.layer2{animation-delay:-1.8s;--float:-6px}
+ .dev .circuit .stack.layer3{animation-delay:-2.6s;--float:-10px}
+ .dev .circuit.animating .stack circle{animation:devPulse 3s ease-in-out infinite}
+ .dev .circuit.animating .stack circle:nth-child(odd){animation-delay:-1s}
+}
+.dev .test-guide :is(select,input){display:block;width:100%;background:#10191b;color:inherit;font:inherit;border:1px solid #38514f;border-radius:.6rem;padding:.8rem;margin:.65rem 0}
+.dev .test-guide .kit{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:.6rem;margin-block:1rem}
+.dev .test-guide .kit button{padding:.85rem;border:1px solid #28443e;border-radius:.6rem;display:flex;align-items:center;gap:.55rem;color:#67ebae;font:500 .88rem monospace}
+.dev .test-guide .kit button:hover{background:#143b2e}
+.dev .test-guide details{border-bottom:1px solid #28443e;padding:.75rem 0;overflow-wrap:anywhere}
+.dev .test-guide summary{cursor:pointer;color:#89edba}
+.dev .test-guide label{display:block;margin-block:1rem}
+.dev .test-guide p{margin-block:1rem}
+.dev .test-guide .try{margin-right:1rem}
