@@ -1,0 +1,222 @@
+.dev .commerce {
+  --muted: #b1c1c7;
+  & fieldset,
+  & .labGrid > *,
+  & .records {
+    min-width: 0;
+  }
+  & .rail,
+  & .line,
+  & .tabs,
+  & .copyField,
+  & .lookup {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  & .rail,
+  & .line {
+    justify-content: space-between;
+    padding: 0.7rem 0;
+  }
+  & .line {
+    border-bottom: 1px solid var(--line);
+  }
+  & .rail button,
+  & .line button,
+  & .tabs button,
+  & summary,
+  & .copyField {
+    min-height: 44px;
+  }
+  & .rail h2 {
+    margin: 0 auto 0 0;
+  }
+  & .walletLine {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.3rem;
+    flex-wrap: wrap;
+    padding: 2rem 1.6rem;
+    background: linear-gradient(105deg, #122c25, #10181b 57%);
+    border-block: 1px solid #265343;
+    margin: 1rem 0;
+  }
+  & .walletLine strong {
+    display: block;
+    font-size: 1.2rem;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+  }
+  & .walletLine > div:first-child strong {
+    font-size: clamp(1.65rem, 2.6vw, 2.9rem);
+  }
+  & .walletLine button,
+  & .good,
+  & .outcome:is([data-state='available'], [data-state='delivered'], [data-state='approved']) {
+    color: var(--green);
+  }
+  & .outcome {
+    color: #ffcc80;
+    font-size: 0.9rem;
+  }
+  & .walletLine button {
+    font-size: 0.86rem;
+    padding: 0.45rem 0;
+  }
+  & .records {
+    margin-block: 1.6rem;
+  }
+  & .records details {
+    border-top: 1px solid var(--line);
+  }
+  & .records summary {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr 1fr auto 1.3rem;
+    gap: 1rem;
+    padding: 1rem 0.3rem;
+    align-items: center;
+    cursor: pointer;
+    transition: background 0.16s;
+  }
+  & .records summary:hover,
+  & details[open] > summary {
+    background: #12211f;
+  }
+  & .ref,
+  & .copyField {
+    font: 0.87rem/1.55 monospace;
+    color: #abd9d0;
+  }
+  & .inspect {
+    padding: 1.3rem;
+    background: var(--surface);
+    border-left: 2px solid var(--green);
+    margin-bottom: 1rem;
+  }
+  & dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
+    gap: 1rem;
+    margin-block: 1rem;
+  }
+  & dt {
+    font-size: 0.85rem;
+    color: var(--muted);
+    text-transform: capitalize;
+  }
+  & .labGrid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    gap: clamp(1.5rem, 3vw, 4rem);
+    padding-block: 1.5rem;
+  }
+  & .labGrid .sample {
+    margin-top: 1rem;
+  }
+  & .labGrid pre {
+    max-height: 28rem;
+    overflow: auto;
+  }
+  & label {
+    display: block;
+    font-size: 0.94rem;
+    color: #d9e3e2;
+    margin-block: 1rem;
+  }
+  & input:not([type='checkbox']),
+  & select {
+    display: block;
+    width: 100%;
+    min-height: 45px;
+    margin-top: 0.45rem;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid #334446;
+    border-radius: 7px;
+    background: #0f171b;
+    color: white;
+    font-size: 1rem;
+  }
+  & .lookup {
+    display: flex;
+    max-width: 220px;
+    flex-wrap: nowrap;
+    margin: 0;
+    gap: 0.3rem;
+  }
+  & .lookup input {
+    background: none;
+    border: 0;
+    min-width: 0;
+    margin: 0;
+  }
+  & .tabs {
+    gap: 0.35rem;
+    border-block: 1px solid var(--line);
+    padding: 0.55rem 0;
+    margin-bottom: 1.3rem;
+  }
+  & .tabs button {
+    color: var(--muted);
+    padding: 0.5rem 0.75rem;
+    border-radius: 6px;
+    text-transform: capitalize;
+  }
+  & .tabs button[aria-pressed='true'] {
+    background: #15342b;
+    color: var(--green);
+  }
+  & .switches label {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 40px;
+    margin: 0.35rem 0;
+  }
+  & .inspect form {
+    max-width: 540px;
+  }
+  & .copyField {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  & .warning {
+    color: #ffb6a3;
+  }
+  @media (max-width: 1080px) {
+    & .labGrid {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 720px) {
+    & .records summary {
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+    }
+    & summary svg,
+    & .ref {
+      display: none;
+    }
+    & .walletLine {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding: 1rem;
+      gap: 1rem;
+      overflow-wrap: anywhere;
+    }
+    & .walletLine > div:first-child {
+      width: 100%;
+      grid-column: 1/-1;
+    }
+  }
+}
+.dev .workTitle select {
+  background: #142a23;
+  border: 1px solid #295544;
+  border-radius: 6px;
+  color: #8cebc0;
+  padding: 0.65rem;
+}

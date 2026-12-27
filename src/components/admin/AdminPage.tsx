@@ -44,7 +44,7 @@ import {
   BarChart3,
 } from 'lucide-react';
 
-export type AdminTab = 'analytics' | 'commercial' | 'finance' | 'overview' | 'orders' | 'marketplace' | 'waitlist' | 'customers' | 'system' | 'earn' | 'websites' | 'notifications';
+export type AdminTab = 'developers' | 'analytics' | 'commercial' | 'finance' | 'overview' | 'orders' | 'marketplace' | 'waitlist' | 'customers' | 'system' | 'earn' | 'websites' | 'notifications';
 
 /**
  * Every admin area, grouped by the job the founder is doing. One definition drives the
@@ -55,6 +55,7 @@ const ADMIN_AREAS: Record<AdminTab, { label: string; short: string; group: strin
   overview: { label: 'Overview', short: 'Overview', group: 'Operate', icon: LayoutDashboard },
   analytics:{label:'Analytics & Growth',short:'Growth',group:'Operate',icon:BarChart3},
   orders: { label: 'Orders & delivery', short: 'Orders', group: 'Operate', icon: ShoppingBag },
+  developers: { label:'Developers',short:'Developers',group:'Operate',icon:Users },
   customers: { label: 'Customers & security', short: 'Customers', group: 'Operate', icon: Users },
   marketplace: { label: 'Marketplace', short: 'Marketplace', group: 'Sell', icon: Store },
   websites: { label: 'Website Builder & Ultra', short: 'Websites', group: 'Sell', icon: Globe },
@@ -296,6 +297,7 @@ function AdminWorkspace({ token, adminId, adminLabel, activeTab, param, navigate
             <button type="button" className="min-h-11 text-slate-300" onClick={leads.dismiss}>Dismiss banner for this session</button>
           </div>}
           {activeTab==='commercial'&&<AdminCommercialSection token={token}/>}
+          {activeTab==='developers'&&<section className="p-6"><h2 className="text-xl font-bold">Developer operations</h2><p className="my-4">Review deposits, delivery exceptions, network controls, developer rates and access restrictions.</p><a href="/developers/console#admin" className="inline-block rounded-lg bg-emerald-400 px-4 py-3 text-slate-950">Open developer administration →</a></section>}
           {activeTab==='finance'&&<AdminFinanceSection sessionToken={token} initialView={param} onOpenCustomer={id=>navigate('customers',id)} onChanged={onSignalsChanged}/>}
           {activeTab === 'earn' && <AdminMysteryEarnSection sessionToken={token} initialReferrerId={param||null} onOpenCustomer={id => navigate('customers', id)} />}
           {activeTab === 'overview' && (

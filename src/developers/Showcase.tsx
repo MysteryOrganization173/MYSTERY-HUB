@@ -141,7 +141,7 @@ export function Home({ full }: { full: boolean }) {
             </h1>
             <p>
               Bring mobile data bundles into your app in Ghana. Read the docs and simulate an order today.
-              Connect to the read-only test API in your console.
+              Test purchases and refunds with virtual funds in the console.
             </p>
             <Actions />
           </div>
@@ -162,7 +162,7 @@ export function Home({ full }: { full: boolean }) {
               ['Reseller websites', 'Compare packages and check eligibility', guide + '/data-bundles'],
               ['Customer apps', 'Keep order status in sync with webhooks', guide + '/webhooks'],
               ['Agent and staff tools', 'Reconcile each purchase by reference', guide + '/orders'],
-              ['Server integrations', 'Inspect the illustrative API reference', reference],
+              ['Server integrations', 'Browse v1 and download a starter', reference],
             ].map(([name, text, url]) => (
               <a key={url} href={url}>
                 <span>
@@ -238,11 +238,11 @@ export function Home({ full }: { full: boolean }) {
             ],
             [
               'How will I know a bundle was delivered?',
-              'Keep the order ID. Check its status and reconcile it with planned webhook updates. A pending order still requires confirmation.',
+              'Keep the order ID. Check its status and reconcile it with webhook events. Confirm only when the status is confirmation_required.',
             ],
             [
               'Can I connect my server now?',
-              'You can design against the illustrative examples. Live credentials, developer funding and production integrations are unavailable.',
+              'Integrate against the authenticated test API. Live credentials, developer funding and production integrations are unavailable.',
             ],
           ].map(([q, a]) => (
             <details key={q}>
