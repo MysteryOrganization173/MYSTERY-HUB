@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS mysteryhub_developers.purchases(
  FOREIGN KEY(owner,environment) REFERENCES mysteryhub_developers.accounts,
  UNIQUE(owner,environment,intent));
 CREATE INDEX IF NOT EXISTS dev_history ON mysteryhub_developers.purchases(owner,environment,epoch,created_at DESC);
+CREATE INDEX IF NOT EXISTS dev_directory ON mysteryhub_developers.purchases(environment,recipient,created_at DESC) WHERE financial <> 'not_charged';
+ALTER TABLE mysteryhub_developers.activity ADD COLUMN IF NOT EXISTS duration_ms integer, ADD COLUMN IF NOT EXISTS code text, ADD COLUMN IF NOT EXISTS order_id uuid;
+CREATE INDEX IF NOT EXISTS dev_request_order ON mysteryhub_developers.activity(user_id,environment,order_id) WHERE order_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS dev_dispatch ON mysteryhub_developers.purchases(environment,next_check) WHERE next_check IS NOT NULL;
 CREATE TABLE IF NOT EXISTS mysteryhub_developers.deposits(
  id text PRIMARY KEY,owner text NOT NULL,environment text NOT NULL,epoch int NOT NULL,

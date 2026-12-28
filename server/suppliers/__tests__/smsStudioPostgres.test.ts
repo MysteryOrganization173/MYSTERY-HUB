@@ -54,7 +54,8 @@ test('native SMS studio: audience evidence, template versions and financial isol
   await t.test('fast/instant claims require current evidence even for a custom message',async()=>{
    const input={filters:{source:'registered'},selected:selection.selected,purpose:'marketing',body:'Instant delivery is currently available. Check verified service details.'};
    await assert.rejects(()=>SmsService.preview('studio-admin',input),/performance/);
-   assert.equal((await SmsService.preview('studio-admin',{...input,claimConfirmed:true,claimEvidence:'Synthetic confirmed current operational performance'})).unique,1);
+   await assert.rejects(()=>SmsService.preview('studio-admin',{...input,claimConfirmed:true,claimEvidence:'   '}),/performance/);
+   assert.equal((await SmsService.preview('studio-admin',{...input,claimConfirmed:true,claimEvidence:'Ops #83'})).unique,1);
   });
   await t.test('studio reads and prepared drafts preserve automatic policy, financial records and provider silence',async()=>{
    assert.deepEqual((await db.query('SELECT revision,paused,auto_enabled,auto_types,cutoff FROM mysteryhub_sms.settings')).rows,baseline);

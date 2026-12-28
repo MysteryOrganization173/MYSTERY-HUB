@@ -22,11 +22,16 @@ export async function claimSms(credits:number){return smsTransaction(async c=>{
  const config=arkeselConfig(),s=(await c.query("SELECT paused,auto_enabled,signing_fingerprint,balance FROM mysteryhub_sms.settings WHERE id=true FOR SHARE")).rows[0];
  if(!config.sendAllowed||s.paused||!config.sandbox&&s.signing_fingerprint!==signingFingerprint(config))return null;
  const routes=sendingRoutes(config,s.balance);
+ const use=(await c.query(`SELECT COALESCE(SUM(estimated_segments) FILTER(WHERE network_started_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),0)::int AS total,COALESCE(SUM(estimated_segments) FILTER(WHERE origin='automatic' AND network_started_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),0)::int AS auto,COALESCE(SUM(estimated_segments) FILTER(WHERE network_started_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' OR state IN ('submission_started','uncertain','accepted')),0)::int AS floor_reserve,count(*) FILTER(WHERE network_started_at>now()-interval '1 minute')::int AS recent FROM mysteryhub_sms.messages WHERE sandbox=$1 AND network_started_at IS NOT NULL`,[config.sandbox])).rows[0];
+ // Select under the submission lock. A capped automatic route must not
+ // block an affordable manual message or consume the shared reserve.
+ const available=Math.floor(Math.min(config.daily-use.total,credits-use.floor_reserve-config.lowCredits));
+ if(!config.lowCredits||!Number.isFinite(available)||available<1||use.recent>=10)return null;
+ const automatic=Math.max(0,Math.min(available,config.autoDaily-use.auto));
  const m=(await c.query(`SELECT * FROM mysteryhub_sms.messages WHERE state='queued' AND sandbox=$1
   AND CASE WHEN origin='automatic' THEN $2::boolean ELSE $3::boolean END
-  ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`,[config.sandbox,routes.automaticReady,routes.manualReady])).rows[0];if(!m)return null;
- const use=(await c.query(`SELECT COALESCE(SUM(estimated_segments) FILTER(WHERE network_started_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),0)::int AS total,COALESCE(SUM(estimated_segments) FILTER(WHERE origin='automatic' AND network_started_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'),0)::int AS auto,COALESCE(SUM(estimated_segments) FILTER(WHERE network_started_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' OR state IN ('submission_started','uncertain','accepted')),0)::int AS floor_reserve,count(*) FILTER(WHERE network_started_at>now()-interval '1 minute')::int AS recent FROM mysteryhub_sms.messages WHERE sandbox=$1 AND network_started_at IS NOT NULL`,[config.sandbox])).rows[0];
- if(!config.daily||!config.autoDaily||use.total+m.estimated_segments>config.daily||m.origin==='automatic'&&use.auto+m.estimated_segments>config.autoDaily||use.recent>=10||credits-use.floor_reserve<m.estimated_segments+config.lowCredits)return null;
+  AND estimated_segments BETWEEN 1 AND CASE WHEN origin='automatic' THEN $4::int ELSE $5::int END
+  ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`,[config.sandbox,routes.automaticReady,routes.manualReady,automatic,available])).rows[0];if(!m)return null;
  if(m.origin==='automatic'&&(!config.auto||!s.auto_enabled)){await c.query("UPDATE mysteryhub_sms.messages SET state='cancelled',error_code='AUTO_DISABLED' WHERE id=$1",[m.id]);return null;}
  const lease=randomUUID();await c.query("UPDATE mysteryhub_sms.messages SET state='submission_started',network_started_at=now(),claim=$2,lease_until=now()+interval '90 seconds',updated_at=now() WHERE id=$1",[m.id,lease]);await c.query("INSERT INTO mysteryhub_sms.attempts(id,message_id,state) VALUES($1,$2,'submission_started')",[lease,m.id]);return {...m,claim:lease};
  });}

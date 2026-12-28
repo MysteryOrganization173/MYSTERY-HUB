@@ -1,4 +1,4 @@
-import { Workspace } from './Workspace';
+import { Workspace, Requests } from './Workspace';
 import { useEffect, useState, useRef, type FormEvent } from 'react';
 import {
   LayoutDashboard,
@@ -27,8 +27,9 @@ import {
 } from '../utils/authStorage';
 import { BUSINESS_CONFIG } from '../config/business';
 import { guide, reference, sandbox, pricing, testGuide } from './routes';
-import { TestGuide } from './TestGuide';
+import { Menu, Download, FileCode2, X } from 'lucide-react';
 import './console.css';
+import './phase31.css';
 
 const format = (s: string | null) =>
   s ? new Date(s).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : 'Never';
@@ -49,6 +50,7 @@ async function api<T>(route: string, body?: unknown): Promise<T> {
     throw Object.assign(new Error(data?.error || 'Service unavailable. Try again.'), {
       status: r.status,
       code: data?.code,
+      requestId: data?.requestId,
     });
   return data;
 }
@@ -69,6 +71,7 @@ const sections = [
   ['keys', 'API keys', KeyRound],
   ['requests', 'Requests', Activity],
   ['balance', 'Purchasing balance', Wallet],
+  ['ledger', 'Ledger', BookOpen],
   ['orders', 'Orders', Package],
   ['webhooks', 'Webhooks', Webhook],
   ['settings', 'Settings', Settings],
@@ -407,45 +410,6 @@ function Onboarding({ p, run, refresh }: { p: DeveloperProfile; run: Task; refre
     </div>
   );
 }
-function ActivityList({ p, compact = false }: { p: DeveloperProfile; compact?: boolean }) {
-  return (
-    <>
-      <h2>Recent requests</h2>
-      {p.activity.length === 0 ? (
-        <div className="quiet">
-          <Activity />
-          <h3>No requests yet</h3>
-          <p>Send a ping from your server, then refresh to see the result here.</p>
-          <a className="try" href={testGuide}>
-            Read the test guide <ArrowRight />
-          </a>
-        </div>
-      ) : (
-        <>
-          <p>Up to {compact ? 3 : 50} requests from the past 30 days. Times are local.</p>
-          {p.activity.slice(0, compact ? 3 : 50).map((a) => (
-            <div className="record" key={a.id}>
-              <div>
-                <b>
-                  {a.status} ·{' '}
-                  {a.operation === 'submit'
-                    ? 'POST /orders'
-                    : a.operation === 'recipients/check' || a.operation.endsWith('/confirm')
-                      ? 'POST /' + a.operation
-                      : 'GET /' + a.operation}
-                </b>
-                <small>
-                  {format(a.created_at)} · {a.prefix}…
-                </small>
-              </div>
-              <code>{a.id}</code>
-            </div>
-          ))}
-        </>
-      )}
-    </>
-  );
-}
 function KeyList({
   p,
   manage,
@@ -465,7 +429,10 @@ function KeyList({
       {p.keys.map((k) => (
         <div key={k.id} className="record">
           <div>
-            <strong>{k.label}</strong>
+            <strong>{k.label}</strong>{' '}
+            <span className="keyEnv">
+              {k.environment} · v1 {k.environment === 'test' ? 'sandbox' : 'commercial'} access
+            </span>
             <small>
               <code>{k.prefix}…</code> · {k.revoked_at ? 'Revoked ' + format(k.revoked_at) : 'Active'}
             </small>
@@ -576,7 +543,10 @@ function Keys({
               <input ref={password} type="password" autoComplete="current-password" />
             </label>
           )}
-          <p>Up to five active keys per account. Replacing a key immediately disables the previous one.</p>
+          <p>
+            Keep keys on your server. Each environment allows five active keys. Replacing a key immediately
+            disables the previous one.
+          </p>
           <form
             className="issue"
             onSubmit={(e) => {
@@ -605,7 +575,22 @@ function Keys({
         </>
       )}
       {secret && <Reveal secret={secret} dismiss={() => show('')} />}
+      <details>
+        <summary>Permissions and safe rotation</summary>
+        <p>
+          A key acts on this account in{' '}
+          {env === 'test' ? 'Test only, using virtual funds' : 'Live only, subject to purchasing controls'}.
+          It can read balances and history, check recipients and submit orders. It cannot approve deposits or
+          manage access. To rotate without downtime, create a separate key, switch your server, confirm its
+          last use and revoke the old key.
+        </p>
+      </details>
       <KeyList p={p} manage={manage} />
+      {env === 'test' && (
+        <a className="try" href={testGuide}>
+          Make your first authenticated request <ArrowRight />
+        </a>
+      )}
     </>
   );
 }
@@ -689,14 +674,15 @@ function Admin({ run }: { run: Task }) {
           <button
             className="try"
             onClick={() => {
-              const reason = prompt(
-                'Reason for changing developer access only. Suspension permanently revokes all developer keys.',
-              );
-              if (reason)
+              if (
+                confirm(
+                  p.suspended
+                    ? 'Restore developer access? Revoked keys will stay revoked.'
+                    : 'Suspend developer access and permanently revoke all developer keys?',
+                )
+              )
                 run(async () =>
-                  inspect(
-                    await api('admin/developers/access', { id: p.id, suspended: !p.suspended, reason }),
-                  ),
+                  inspect(await api('admin/developers/access', { id: p.id, suspended: !p.suspended })),
                 );
             }}
           >
@@ -710,6 +696,7 @@ function Admin({ run }: { run: Task }) {
   );
 }
 export function Console() {
+  const [drawer, toggle] = useState(false);
   const [env, change] = useState('test');
   const [p, save] = useState<DeveloperProfile>(),
     [tab, select] = useState(location.hash.slice(1)),
@@ -743,7 +730,9 @@ export function Console() {
   useEffect(() => {
     if (signed) void run(refresh);
     const sync = () => {
+      toggle(false);
       select(location.hash.slice(1));
+      if (location.hash === '#requests') void run(refresh);
       fail('');
       window.scrollTo(0, 0);
     };
@@ -766,7 +755,7 @@ export function Console() {
     if (error) document.querySelector('.console .warning')?.scrollIntoView({ block: 'center' });
   }, [error]);
   const visible = sections.filter(([key]) => (key === 'admin' ? p?.admin : p?.active));
-  const active = visible.find(([k]) => k === tab) ?? visible[0];
+  const active = visible.find(([k]) => k === tab.split('/')[0]) ?? visible[0];
   const keys = p?.keys.filter((k) => !k.revoked_at).length;
   return (
     <div className="console">
@@ -794,23 +783,64 @@ export function Console() {
         </fieldset>
       ) : (
         <div className="desk wrap">
-          <aside>
+          <button
+            className="workspaceToggle"
+            aria-expanded={drawer}
+            aria-controls="workspaceNav"
+            onClick={() => toggle(!drawer)}
+          >
+            {drawer ? <X /> : <Menu />} Workspace <span>{p.name}</span>
+          </button>
+          <aside id="workspaceNav" data-open={drawer}>
             <div className="who">
-              <strong>{p.name}</strong>
-              <small>{p.active ? 'Active · ' + env : 'Staff access'}</small>
+              <span className="monogram">{p.name.slice(0, 1)}</span>
+              <div>
+                <strong>{p.name}</strong>
+                <small>{p.active ? 'Developer' : 'Staff access'}</small>
+              </div>
             </div>
             {!p.active && (
               <a className="try" href="#overview">
                 Set up test access
               </a>
             )}
-            <nav aria-label="Workspace">
-              {visible.map(([key, name, Icon]) => (
-                <a key={key} href={'#' + key} aria-current={key === active[0] ? 'page' : undefined}>
-                  <Icon />
-                  {name}
+            <nav aria-label="Workspace" onClick={() => toggle(false)}>
+              {(
+                [
+                  ['Workspace', ['overview', 'playground']],
+                  ['Development', ['keys', 'requests', 'webhooks']],
+                  ['Commerce', ['balance', 'orders', 'ledger']],
+                  ['Account', ['settings', 'admin']],
+                ] as const
+              ).map(([name, ids]) => {
+                const items = visible.filter(([key]) => ids.some((x) => x === key));
+                return items.length ? (
+                  <div key={name}>
+                    <small>{name}</small>
+                    {items.map(([id, title, Icon]) => (
+                      <a key={id} href={'#' + id} aria-current={id === active[0] ? 'page' : undefined}>
+                        <Icon />
+                        {title}
+                      </a>
+                    ))}
+                  </div>
+                ) : null;
+              })}
+              <div>
+                <small>Resources</small>
+                <a href={guide}>
+                  <BookOpen />
+                  Documentation
                 </a>
-              ))}
+                <a href={reference}>
+                  <FileCode2 />
+                  API reference
+                </a>
+                <a href={testGuide + '#downloads'}>
+                  <Download />
+                  Downloads
+                </a>
+              </div>
             </nav>
             <button onClick={signOut}>
               <LogOut />
@@ -818,11 +848,11 @@ export function Console() {
             </button>
           </aside>
           <fieldset disabled={busy} className="work" aria-busy={busy}>
-            <div className="workTitle">
+            <div className="workTitle" data-env={env}>
               <div>
                 <div className="eyebrow">
                   <Terminal />
-                  {env === 'test' ? 'Test environment' : 'Live environment'}
+                  {env === 'test' ? 'Test · Virtual funds' : 'Live · Commercial access'}
                 </div>
                 <h1>{active[1]}</h1>
               </div>
@@ -845,30 +875,10 @@ export function Console() {
                   <RefreshCw />
                   Refresh
                 </button>
-                <ActivityList p={{ ...p, activity: p.activity.filter((a) => a.environment === env) }} />
+                <Requests rows={p.activity.filter((a) => a.environment === env)} />
               </>
             ) : (
-              <Workspace key={active[0] + env} tab={active[0]} env={env} api={api}>
-                {active[0] === 'overview' && (
-                  <div className="workGrid">
-                    <section>
-                      <h2>Credentials</h2>
-                      <p>
-                        {p.keys.filter((k) => k.environment === env && !k.revoked_at).length} active {env}{' '}
-                        keys
-                      </p>
-                      <a className="try" href="#keys">
-                        Manage credentials <ArrowRight />
-                      </a>
-                    </section>
-                    {env === 'test' && (
-                      <section>
-                        <h2>First request</h2>
-                        <TestGuide compact />
-                      </section>
-                    )}
-                  </div>
-                )}
+              <Workspace key={tab + env} initialOrder={tab.split('/')[1]} tab={active[0]} env={env} api={api}>
                 {active[0] === 'admin' && (
                   <details>
                     <summary>Inspect accounts and verify support references</summary>
@@ -892,18 +902,6 @@ export function Console() {
                 )}
               </Workspace>
             )}
-            <div className="resource">
-              <a href={guide}>
-                <BookOpen />
-                Documentation
-              </a>
-              <a href={reference}>
-                API reference <ArrowRight />
-              </a>
-              <a href={testGuide}>
-                Test contract <ArrowRight />
-              </a>
-            </div>
           </fieldset>
         </div>
       )}

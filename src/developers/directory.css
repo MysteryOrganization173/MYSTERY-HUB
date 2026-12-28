@@ -1,0 +1,287 @@
+.dev .commerce .recipientDirectory {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  & :is(h2, h3) {
+    margin: 0;
+  }
+  & p {
+    font-size: 0.92rem;
+    line-height: 1.6;
+    margin: 0.35rem 0;
+  }
+  & button {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: center;
+    border: 1px solid #33494d;
+    border-radius: 8px;
+    padding: 0.5rem 0.8rem;
+    font-size: 0.89rem;
+    gap: 0.4rem;
+  }
+  & button:hover {
+    border-color: var(--green);
+  }
+  & button[type='submit'],
+  & button.recipientToggle {
+    background: #113229;
+    color: #90f5c9;
+    border-color: #275d49;
+  }
+  &
+    :is(
+      .recipientHeading,
+      .recipientRef,
+      .recipientTools,
+      .recipientChecks,
+      .recipientAxis,
+      .recipientNotice
+    ),
+  & .recipientDrawer header {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    flex-wrap: wrap;
+  }
+  & .recipientHeading,
+  & .recipientDrawer header,
+  & .recipientAxis {
+    justify-content: space-between;
+  }
+  & .recipientHeading {
+    margin: 1.4rem 0 1rem;
+  }
+  & .recipientHeading > div:first-child {
+    flex: 1 1 19rem;
+  }
+  & .recipientTools {
+    align-items: flex-end;
+  }
+  & .recipientTools > span {
+    align-self: center;
+  }
+  & .recipientTools > label {
+    flex: 1 1 15rem;
+  }
+  & label {
+    min-width: 0;
+    margin: 0;
+  }
+  & label svg,
+  & summary svg {
+    display: inline;
+    vertical-align: middle;
+  }
+  & summary {
+    cursor: pointer;
+    padding: 0.75rem 0.4rem;
+    border-radius: 6px;
+    color: #c8d8db;
+  }
+  & summary:hover {
+    color: white;
+    background: #112122;
+  }
+  & form {
+    margin: 1.5rem 0 1rem;
+    border-block: 1px solid var(--line);
+    padding: 0.9rem 0 0.4rem;
+  }
+  & form details {
+    margin-top: 0.5rem;
+  }
+  & .recipientChecks label,
+  & .recipientRef label {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 44px;
+    cursor: pointer;
+  }
+  & .recipientChecks {
+    margin: 0.7rem 0;
+    column-gap: 1.4rem;
+    row-gap: 0;
+  }
+  & .recipientFilters,
+  & .recipientMetrics,
+  & .recipientList,
+  & .recipientAnalytics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+    gap: 0.85rem;
+  }
+  & .recipientFilters {
+    margin: 1rem 0;
+  }
+  & .recipientMetrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+    background: linear-gradient(115deg, #122b25, #10181c 56%);
+    padding: 1rem;
+    border-radius: 10px;
+  }
+  & .recipientMetrics strong {
+    font-size: 1.28rem;
+    letter-spacing: -0.035em;
+    display: block;
+  }
+  & .recipientMetrics > div:first-child strong {
+    color: var(--green);
+  }
+  & .recipientAnalysis {
+    margin: 0.5rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+  & .recipientAnalytics {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    margin: 1rem 0;
+  }
+  & .recipientAnalytics section {
+    border-left: 2px solid #275d49;
+    padding: 0.2rem 0.9rem;
+  }
+  & .recipientPlot {
+    height: 6rem;
+    display: flex;
+    align-items: end;
+    gap: 4px;
+    margin-top: 0.8rem;
+  }
+  & .recipientPlot span {
+    flex: 1;
+    max-width: 2rem;
+    background: #46dba0;
+    border-radius: 3px 3px 0 0;
+  }
+  & .recipientAxis {
+    font-size: 0.87rem;
+    margin: 0.45rem 0;
+    gap: 0.3rem;
+  }
+  & .recipientList {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 305px), 1fr));
+  }
+  & .recipientList article {
+    padding: 1rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  & .recipientList article:hover {
+    border-color: #457569;
+  }
+  & .recipientRef {
+    gap: 0.35rem;
+  }
+  & .recipientPhone {
+    padding: 0.3rem 0;
+    border: 0;
+    color: #87eac0;
+    font-size: 1.04rem;
+    font-weight: 600;
+  }
+  & .recipientRef button:not(.recipientPhone) {
+    margin-left: auto;
+  }
+  & .recipientRef button span:empty {
+    display: none;
+  }
+  & .recipientList strong {
+    color: white;
+  }
+  & .recipientWarning {
+    color: #ffd48e;
+  }
+  & .recipientEmpty {
+    text-align: center;
+    border: 1px dashed #304044;
+    border-radius: 12px;
+    padding: 2rem;
+  }
+  & .recipientEmpty :is(svg, p) {
+    margin: 0.5rem auto;
+  }
+  & .recipientNotice {
+    flex-wrap: nowrap;
+    margin-top: 1.3rem;
+    font-size: 0.84rem;
+    max-width: unset;
+  }
+  & .recipientList + .recipientTools {
+    margin-top: 1rem;
+  }
+  & .recipientDrawer {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(100%, 32rem);
+    max-width: 100%;
+    max-height: 100dvh;
+    height: 100dvh;
+    background: #0a1014;
+    color: white;
+    margin: 0;
+    border-left: 1px solid #314341;
+    padding: 0 clamp(1rem, 3vw, 1.75rem) 2.5rem;
+    overscroll-behavior: contain;
+    overflow-y: auto;
+  }
+  & .recipientDrawer::backdrop {
+    background: #02080cc7;
+  }
+  & .recipientDrawer header {
+    padding: 1rem 0;
+    margin-bottom: 1rem;
+    flex-wrap: nowrap;
+    background: #0a1014;
+  }
+  & .recipientDrawer fieldset {
+    margin-top: 1rem;
+  }
+  & .recipientDrawer details {
+    border-top: 1px solid var(--line);
+    padding: 0.5rem 0;
+  }
+  & .recipientDrawer summary strong {
+    display: block;
+    color: var(--green);
+    font-weight: 500;
+    text-transform: capitalize;
+  }
+  & .recipientDrawer .recipientRef {
+    margin-top: 0.55rem;
+  }
+  & .recipientDrawer code {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: #9fddcd;
+  }
+  & .recipientDrawer h3 {
+    margin-top: 1rem;
+    font-size: 0.98rem;
+  }
+  & .recipientDrawer time {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  @media (max-width: 520px) {
+    & .recipientMetrics {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    & .recipientTools > label {
+      flex-basis: 100%;
+    }
+    & .recipientTools > button {
+      flex: 1 1 auto;
+    }
+    & .recipientDrawer header h2 {
+      font-size: 1.18rem;
+    }
+    & input[type='date'] {
+      min-width: 0;
+    }
+  }
+  @media print {
+    display: none;
+  }
+}

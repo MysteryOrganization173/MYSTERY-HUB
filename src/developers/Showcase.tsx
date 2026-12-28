@@ -70,7 +70,7 @@ function Lookup() {
 }
 const steps = [
   [Smartphone, 'Your app', 'Select a package and confirm the recipient.'],
-  [Server, 'Your server', 'Submit one purchase key to the planned API.'],
+  [Server, 'Your server', 'Submit a unique purchase key to the Test API.'],
   [Wallet, 'Balance', 'Check and debit restricted purchasing funds.'],
   [Radio, 'Mobile network', 'Follow processing through to a network outcome.'],
   [Activity, 'Reconciliation', 'Match the status and debit to your own records.'],
@@ -78,7 +78,7 @@ const steps = [
 function Flow() {
   return (
     <section className="wrap band">
-      <div className="eyebrow">Planned integration</div>
+      <div className="eyebrow">Test integration</div>
       <h2>Follow a bundle from app to recipient</h2>
       <div className="flow">
         {steps.map(([Icon, title, desc]) => (
@@ -177,7 +177,7 @@ export function Home({ full }: { full: boolean }) {
         <div>
           <Rate />
           <p className="note">
-            A restricted prepaid balance and volume benefits are planned. Funding is unavailable.
+            Try funding with virtual GHS in Console. Commercial deposits and purchases remain closed.
           </p>
         </div>
       </section>
@@ -186,7 +186,7 @@ export function Home({ full }: { full: boolean }) {
         <h2>Wallet-free Checkout</h2>
         <p>
           Offer data bundles in your app without keeping a prepaid supplier balance. Mystery Hub would manage
-          checkout and verify payments.
+          an approved hosted checkout and verify payments. Your app could track orders and reconcile results.
         </p>
         <a className="try" href={pricing + '#checkout'}>
           Compare integration models <ArrowRight />

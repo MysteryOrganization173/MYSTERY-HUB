@@ -41,6 +41,28 @@ test('native SMS storage, approvals, event capture, crash boundaries and financi
   await db.query('UPDATE mysteryhub_sms.settings SET balance=$1,last_balance_at=now() WHERE id=true',[JSON.stringify({smsCredits:10000,mainBalance:'GHS 0.00',_configFingerprint:signingFingerprint()})]);
   let readiness=await SmsService.readiness();await SmsService.settings(admin,{paused:false,autoEnabled:false,recipientUpdates:false,autoTypes:['order_processing','order_delivered','delivery_attention'],expectedRevision:readiness.settingsRevision,confirmed:true});
   const queue=async(body='Reviewed operational fixture',purpose='operational')=>{const p=await SmsService.preview(admin,{...previewInput,body,purpose});const r=await SmsService.campaign(admin,'sms-fixture-session',{previewId:p.id,requestId:randomUUID(),confirmed:true,queue:true});return (await db.query('SELECT * FROM mysteryhub_sms.messages WHERE campaign_id=$1',[r.id])).rows[0];};
+  await t.test('Main Balance cannot fund a campaign and stale SMS credits cannot authorize it',async()=>{
+   const current=(await db.query('SELECT balance FROM mysteryhub_sms.settings WHERE id')).rows[0].balance;
+   try{
+    await db.query('UPDATE mysteryhub_sms.settings SET balance=$1,last_balance_at=now() WHERE id',[JSON.stringify({...current,smsCredits:10,mainBalance:'GHS 9999.00'})]);
+    await assert.rejects(()=>queue('Reserve is protected'),/Insufficient Arkesel credits/);
+    await db.query("UPDATE mysteryhub_sms.settings SET balance=$1,last_balance_at=now()-interval '10 minutes' WHERE id",[JSON.stringify(current)]);
+    await assert.rejects(()=>queue('Balance is stale'),/Check current Arkesel credits/);
+    assert.equal(await claimSms(10000),null);
+   }finally{await db.query('UPDATE mysteryhub_sms.settings SET balance=$1,last_balance_at=now() WHERE id',[JSON.stringify(current)]);}
+  });
+  await t.test('a prepared draft needs no send confirmation and creates no deliveries',async()=>{
+   const p=await SmsService.preview(admin,{...previewInput,body:'Prepared only'});
+   const request={previewId:p.id,requestId:randomUUID(),confirmed:false};
+   assert.equal(new Date(p.expiresAt).valueOf(),(await db.query('SELECT expires_at FROM mysteryhub_sms.previews WHERE id=$1',[p.id])).rows[0].expires_at.valueOf());
+   await assert.rejects(()=>SmsService.campaign(admin,'sms-fixture-session',{...request,queue:true}),/confirmation/);
+   const draft=await SmsService.campaign(admin,'sms-fixture-session',{...request,queue:false});
+   assert.equal(draft.state,'draft');
+   assert.deepEqual((await db.query('SELECT state, network_started_at FROM mysteryhub_sms.messages WHERE campaign_id=$1',[draft.id])).rows,[{state:'draft',network_started_at:null}]);
+   assert.equal(await claimSms(10000),null,'draft recipients are ineligible for delivery');
+   await db.query("DELETE FROM mysteryhub_sms.messages WHERE campaign_id=$1 AND state='draft'",[draft.id]);
+   await db.query('DELETE FROM mysteryhub_sms.campaigns WHERE id=$1',[draft.id]);
+  });
   await t.test('idle SMS skips claims and repeated credit calls, then sends new work on the next tick',async()=>{
    let credits=0;
    const idle={...api,balance:async()=>{credits++;return api.balance();}};
@@ -53,11 +75,20 @@ test('native SMS storage, approvals, event capture, crash boundaries and financi
    assert.deepEqual(await smsTick(idle),{idle:true});
    assert.equal(credits,1);
    const m=await queue('New work after idle');
+   const savedCap=process.env.ARKESEL_AUTO_DAILY_CREDITS;
+   process.env.ARKESEL_AUTO_DAILY_CREDITS='0';
+   const status=await SmsService.readiness();
+   assert.equal(status.automaticActivationReady,false);
+   assert.equal(status.sendReady,true);
+   await assert.rejects(()=>SmsService.settings(admin,{paused:false,autoEnabled:true,recipientUpdates:false,autoTypes:status.autoTypes,expectedRevision:status.settingsRevision,confirmed:true}),/daily SMS limits/);
+   assert.equal(await claimSms(10),null,'retains the shared low-credit reserve');
    let sends=0;
    await smsTick({...idle,send:async(_text:string,phones:string[])=>{
     sends++;
     return phones.map(phone=>({phone,id:randomUUID(),state:'accepted'}));
    }});
+   if(savedCap===undefined)delete process.env.ARKESEL_AUTO_DAILY_CREDITS;
+   else process.env.ARKESEL_AUTO_DAILY_CREDITS=savedCap;
    assert.equal(credits,2);
    assert.equal(sends,1);
    assert.equal((await db.query('SELECT state FROM mysteryhub_sms.messages WHERE id=$1',[m.id])).rows[0].state,'accepted');

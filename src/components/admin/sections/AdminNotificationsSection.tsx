@@ -229,8 +229,8 @@ function SendDetail({ token, client, summary, onClose }: { token: string; client
         </>}
       </div>
       {cancelling && <ConfirmAction title="Cancel the rest of this announcement?" summary={<>{stillQueued.toLocaleString()} queued {stillQueued === 1 ? 'delivery' : 'deliveries'} will not be sent. Anything already handed to the push service cannot be recalled.</>}
-        fields={[{ key: 'reason', label: 'Reason, for the audit log', minLength: 5, maxLength: 200, placeholder: 'Wrong page in the announcement' }]}
-        acknowledgement="I understand the rest of this announcement will not be sent." confirmLabel="Cancel the rest" tone="danger"
+        fields={[{ key: 'reason', label: 'Audit note', required: false, maxLength: 200, placeholder: 'Wrong page in the announcement' }]}
+        confirmLabel="Cancel the rest" tone="danger"
         busy={cancelBusy} error={cancelError} onConfirm={values => void cancelRest(values)} onClose={() => { if (!cancelBusy) setCancelling(false); }} />}
     </AdminSheet>
   );

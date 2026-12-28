@@ -1312,3 +1312,16 @@
 .dev .test-guide label{display:block;margin-block:1rem}
 .dev .test-guide p{margin-block:1rem}
 .dev .test-guide .try{margin-right:1rem}
+.dev .overview.apiReference{width:min(92%,1280px);max-width:none}
+.dev .apiReference p{max-width:75ch}
+.dev .apiGrid{display:grid;grid-template-columns:minmax(0,1fr);gap:1.5rem}
+.dev .apiGrid nav{display:none}
+.dev .test-guide :is(#operation,#downloads,details){scroll-margin-top:105px}
+@media(min-width:1180px){
+.dev .apiReference .apiGrid{grid-template-columns:308px minmax(0,1fr)}
+.dev .apiReference .apiGrid nav{position:sticky;top:90px;align-self:start;max-height:calc(100dvh - 100px);overflow:auto;display:grid}
+.dev .apiGrid nav a{display:flex;align-items:center;gap:.5rem;min-height:44px;font: .83rem monospace;padding:.45rem;border-radius:.5rem;overflow-wrap:anywhere}
+.dev .apiGrid nav a:hover,.dev .apiGrid nav a[aria-current]{background:#11332d}
+.dev .apiGrid nav b{color:var(--green);min-width:36px}
+.dev .apiGrid nav b[data-method=POST]{color:#ffcc80}
+}

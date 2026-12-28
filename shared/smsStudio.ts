@@ -25,3 +25,8 @@ export const SMS_CAMPAIGN_GOALS = [
 export const SMS_BUYING_GROUPS:Record<string,string>={recent:'Recently active',normal:'Buying normally',due:'Possibly due',unusual:'Unusually inactive',long_inactive:'Long inactive',one_time:'One-time buyer',insufficient:'Insufficient history'};
 
 export const smsChannelMention=(value:string)=>/\{\{channel_url\}\}|(?:https?:\/\/)?(?:www\.)?whatsapp\.com\/channel\//i.test(value);
+
+export function requiresPerformanceEvidence(templateId: string | undefined, body: string) {
+  return SMS_STUDIO_TEMPLATES.some(t => t.id === templateId && 'requiresPerformanceEvidence' in t)
+    || /instant|express|moving fast|fast delivery/i.test(body);
+}
