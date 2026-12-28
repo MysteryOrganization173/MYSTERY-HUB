@@ -45,6 +45,9 @@ export type DeveloperProfile = {
     environment: string;
     id: string;
     operation: string;
+    duration_ms?: number;
+    code?: string;
+    order_id?: string;
     status: number;
     created_at: string;
     prefix: string;

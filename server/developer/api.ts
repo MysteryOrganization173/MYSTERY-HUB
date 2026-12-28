@@ -42,15 +42,16 @@ export async function logRequest(
   );
   await c.query(
     `DELETE FROM mysteryhub_developers.activity WHERE id IN (
- (SELECT id FROM mysteryhub_developers.activity WHERE user_id=$1 ORDER BY created_at DESC OFFSET 100)
+ (SELECT id FROM mysteryhub_developers.activity WHERE user_id=$1 AND environment=$2 AND (prefix='Playground')=$3 ORDER BY created_at DESC OFFSET 100)
  UNION ALL (SELECT id FROM mysteryhub_developers.activity WHERE created_at<now()-interval '30 days' ORDER BY created_at LIMIT 100))`,
-    [owner],
+    [owner, env, prefix === 'Playground'],
   );
 }
 export function apiV1(env: Env) {
   const router = Router();
   router.use(createRateLimiter({ windowMs: 60000, max: 600, enforceInTests: true }));
   router.all('*', async (req: Request, res) => {
+    const start = Date.now();
     const requestId = randomUUID();
     res.set({ 'Cache-Control': 'private, no-store', 'X-Request-ID': requestId });
     const base = { environment: env, requestId };
@@ -67,8 +68,8 @@ export function apiV1(env: Env) {
       const admission = await transaction(async (c) => {
         const key = await authenticate(c, env, token[1]);
         const recent = await c.query(
-          "SELECT 1 FROM mysteryhub_developers.activity WHERE user_id=$1 AND created_at>now()-interval '1 minute' LIMIT 30",
-          [key.user_id],
+          "SELECT 1 FROM mysteryhub_developers.activity WHERE user_id=$1 AND environment=$2 AND prefix<>'Playground' AND created_at>now()-interval '1 minute' LIMIT 30",
+          [key.user_id, env],
         );
         ensure(recent.rowCount !== 30, 429, 'rate_limited', 'Wait one minute.');
         await c.query('UPDATE mysteryhub_developers.credentials SET last_used_at=now() WHERE id=$1', [
@@ -134,13 +135,19 @@ export function apiV1(env: Env) {
             ctx.row.qualifiedCost = offer.product.costMinor;
           }
           const data = await execute(ctx, route, b, intent);
-          await c.query('UPDATE mysteryhub_developers.activity SET status=200 WHERE id=$1', [requestId]);
+          await c.query(
+            'UPDATE mysteryhub_developers.activity SET status=200,duration_ms=$2,order_id=$3 WHERE id=$1',
+            [requestId, Date.now() - start, 'financial' in data ? data.id : null],
+          );
           return data;
         });
       } catch (e) {
         if (e instanceof ApiProblem)
           await transaction((c) =>
-            c.query('UPDATE mysteryhub_developers.activity SET status=$2 WHERE id=$1', [requestId, e.status]),
+            c.query(
+              'UPDATE mysteryhub_developers.activity SET status=$2,duration_ms=$3,code=$4 WHERE id=$1',
+              [requestId, e.status, Date.now() - start, e.code],
+            ),
           );
         throw e;
       }

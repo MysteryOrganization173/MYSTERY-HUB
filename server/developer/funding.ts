@@ -1,3 +1,4 @@
+import { depositFee } from '../../shared/developerMoney.js';
 import { newPaystackPaymentsAllowed } from '../services/operatingMode.js';
 import { randomUUID } from 'node:crypto';
 import { getPool } from '../db/connection.js';
@@ -32,7 +33,7 @@ export async function deposit(ctx: Context, b: any) {
     'funding_disabled',
     'Funding method unavailable.',
   );
-  const fee = method === 'mobile_money' && options.fee ? Math.floor((amount * 2 + 50) / 100) : 0;
+  const fee = depositFee(amount, method, options.fee);
   ensure(b.fee === fee, 409, 'fee_changed', 'Review the funding quote.');
   const id = 'MH-DEP-' + randomUUID();
   const result = (
@@ -58,15 +59,18 @@ export async function deposit(ctx: Context, b: any) {
 async function credit(ctx: Context, d: any, actor: string, receipt: string) {
   if (d.status === 'approved') return;
   const r = await ctx.c.query(
-    "UPDATE mysteryhub_developers.deposits SET status='approved',receipt=$2,reviewer=$3,updated_at=clock_timestamp() WHERE id=$1 AND status IN ('submitted','under_review','pending') RETURNING *",
+    "UPDATE mysteryhub_developers.deposits SET status='approved',reason=NULL,receipt=$2,reviewer=$3,updated_at=clock_timestamp() WHERE id=$1 AND status IN ('submitted','under_review','pending') RETURNING *",
     [d.id, receipt, actor],
   );
   ensure(r.rowCount, 409, 'deposit_closed', 'Review the deposit status.');
   Object.assign(d, r.rows[0]);
   await post(ctx, 'credit', d.amount, d.id, actor);
 }
+const transferId = (value: unknown) =>
+  typeof value === 'string' ? value.toUpperCase().replace(/[ -]/g, '') : '';
+
 export async function evidence(ctx: Context, b: any) {
-  const id = typeof b.transaction === 'string' ? b.transaction.toUpperCase().replace(/[ -]/g, '') : '';
+  const id = transferId(b.transaction);
   const payer = typeof b.payer === 'string' ? canonicalGhanaPhone(b.payer) : null;
   ensure(
     /^[A-Z0-9]{6,40}$/.test(id) && payer,
@@ -99,8 +103,8 @@ export async function review(ctx: Context, b: any, actor: string) {
       funding(ctx).manual &&
         b.matched === true &&
         b.amount === d.amount &&
-        b.transaction === d.evidence &&
-        b.payer === d.payer,
+        d.evidence && transferId(b.transaction) === d.evidence &&
+        d.payer && typeof b.payer === 'string' && canonicalGhanaPhone(b.payer) === d.payer,
       409,
       'mismatch',
       'Independently match sender, time, receiver, amount and transfer ID.',
@@ -115,16 +119,18 @@ export async function review(ctx: Context, b: any, actor: string) {
   } else {
     ensure(
       ['rejected', 'under_review'].includes(b.decision) &&
-        typeof b.reason === 'string' &&
-        b.reason.trim().length >= 5 &&
-        b.reason.length <= 160,
+        (b.reason == null || (typeof b.reason === 'string' && b.reason.length <= 160 &&
+          !/[\x00-\x08\x0b\x0c\x0e-\x1f]|sk_(?:live|test)_|Bearer\s/i.test(b.reason))),
       422,
       'reason',
-      'Give the developer a reason and next step.',
+      'Choose a review outcome. Optional notes can contain up to 160 characters and must exclude secrets.',
     );
+    const reason = b.reason?.trim() || (b.decision === 'rejected'
+      ? 'Deposit declined. Contact support with the deposit reference before sending another transfer.'
+      : 'Deposit under review. Keep your receipt and wait for an update before sending another transfer.');
     await ctx.c.query(
       'UPDATE mysteryhub_developers.deposits SET status=$1,reason=$2,reviewer=$3,updated_at=now() WHERE id=$4',
-      [b.decision, b.reason, actor, d.id],
+      [b.decision, reason, actor, d.id],
     );
   }
 }

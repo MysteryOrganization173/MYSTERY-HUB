@@ -7,9 +7,9 @@ import { Home, Pricing, Product } from './Showcase';
 import { useFullOperations } from '../context/OperatingMode';
 import { useWebsitePresentation } from '../context/WebsitePresentation';
 import { product, pricing, start, pageNames } from './routes';
-import { ops, endpoint } from './contracts';
-import { example } from './model';
-import { Exchange, Lab } from './Example';
+import { ops, endpoint, errors } from './contracts';
+import { samples } from './snippets';
+import { Code, Lab } from './Example';
 import './portal.css';
 
 import { workspace, testGuide } from './routes';
@@ -34,6 +34,21 @@ const anchor = (title: string) => title.toLowerCase().replaceAll(' ', '-');
 function SearchDocs() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [term, set] = useState('');
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === 'k' &&
+        !document.querySelector('dialog[open]')
+      ) {
+        e.preventDefault();
+        dialog.current?.showModal();
+        dialog.current?.querySelector('input')?.focus();
+      }
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
   const results = articles
     .flatMap((a) =>
       [[a.title, a.intro], ...a.sections].map(([name, body], index) => ({
@@ -45,6 +60,13 @@ function SearchDocs() {
       })),
     )
     .concat(
+      errors.map(([status, code, body]) => ({
+        name: status + ' · ' + code,
+        body,
+        page: 'Error reference',
+        url: guide + '/errors#' + code,
+        index: 0,
+      })),
       ops.map(([route, body], key) => ({
         name: endpoint(key).method + ' /' + route,
         body,
@@ -272,8 +294,24 @@ function Docs({ page }: { page: Article }) {
         )}
         {page.op && (
           <section id="example">
-            <h2>Illustrative exchange</h2>
-            <Exchange result={example(page.op)} />
+            <h2>Authenticated test request</h2>
+            <Code
+              label="cURL · Test"
+              value={
+                samples(
+                  {
+                    networks: 11,
+                    packages: 0,
+                    recipient: 2,
+                    order: 3,
+                    balance: 9,
+                    event: 8,
+                    status: 5,
+                    history: 6,
+                  }[page.op],
+                ).cURL
+              }
+            />
             <a className="try" href={reference + '#' + page.op}>
               View fields and errors <ArrowRight />
             </a>
@@ -311,7 +349,7 @@ function Docs({ page }: { page: Article }) {
               {title}
             </a>
           ))}
-          {page.op && <a href="#example">Illustrative exchange</a>}
+          {page.op && <a href="#example">Authenticated test request</a>}
         </nav>
       </aside>
     </div>
@@ -354,7 +392,7 @@ export function Portal() {
         ) : path === pricing ? (
           <Pricing />
         ) : path === reference ? (
-          <article className="wrap overview">
+          <article className="wrap overview apiReference">
             <div className="eyebrow">API reference / v1</div>
             <h1>Data bundles</h1>
             <a className="try" href={sandbox}>

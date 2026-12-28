@@ -1,3 +1,5 @@
+import { samples } from './snippets';
+import { integrationArchive } from './archive';
 import { useState, useEffect } from 'react';
 import { Download } from 'lucide-react';
 import { Code } from './Example';
@@ -12,6 +14,20 @@ import readme from './kit/README.md?raw';
 
 const library: Record<string, unknown> = {
   ...downloads(),
+  'curl-examples.txt': ops.map(([path], i) => '# ' + path + '\n' + samples(i).cURL).join('\n\n'),
+  'checklist.md': [
+    'Verify your registered phone and accept test terms',
+    'Store a Test key server-side and call ping',
+    'Fetch packages and latest price version',
+    'Check the recipient and handle unavailable verification',
+    'Confirm delays only after informed consent',
+    'Save a unique key per purchase and reuse on identical retries',
+    'Match order status with ledger and signed events',
+    'Test holds, refunds, retries and key rotation',
+    'Wait for separate commercial approval before live use',
+  ]
+    .map((x) => '- [ ] ' + x)
+    .join('\n'),
   'README.md': readme,
   'start.mjs': node,
   'start.py': python,
@@ -24,16 +40,24 @@ function save(name: string) {
   const value = library[name],
     a = document.createElement('a');
   a.href = URL.createObjectURL(
-    new Blob([typeof value === 'string' ? value : JSON.stringify(value, null, 2)], {
-      type: 'application/octet-stream',
-    }),
+    name.endsWith('.zip')
+      ? integrationArchive(library)
+      : new Blob([typeof value === 'string' ? value : JSON.stringify(value, null, 2)], {
+          type: 'application/octet-stream',
+        }),
   );
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 }
 export function ErrorGuide() {
-  const [q, set] = useState('');
+  const lookup = () => errors.find((r) => r[1] === location.hash.slice(1))?.[1] || '';
+  const [q, set] = useState(lookup);
+  useEffect(() => {
+    const update = () => set(lookup());
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
   const filtered = errors.filter((row) => row.join(' ').toLowerCase().includes(q.toLowerCase()));
   return (
     <section className="test-guide">
@@ -51,7 +75,7 @@ export function ErrorGuide() {
       </p>
       {!filtered.length && <p>No matching errors.</p>}
       {filtered.map(([http, code, recovery]) => (
-        <details key={code}>
+        <details key={code} id={code} open={q === code}>
           <summary>
             {http} · {code}
           </summary>
@@ -96,22 +120,16 @@ export function TestGuide({ compact = false }: { compact?: boolean }) {
     const update = () => {
       choose(fromHash());
       set('cURL');
+      if (location.hash !== '#downloads') document.getElementById('operation')?.scrollIntoView();
     };
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
-  const { method, body, url, description, headers, response } = endpoint(i);
-  const curl =
-    'curl -X ' +
-    method +
-    ' "' +
-    url +
-    '" -H "Authorization: Bearer $MH_TEST_KEY" ' +
-    Object.entries(headers)
-      .map(([k, v]) => '-H "' + k + ': ' + v + '"')
-      .join(' ') +
-    (body ? " -d '" + JSON.stringify(body) + "'" : '');
-  const examples: Record<string, string> = { cURL: curl, 'Node.js': node, Python: python, PHP: php };
+  const { method, body, url, description, response } = endpoint(i);
+  const examples: Record<string, string> = samples(i, body);
+  useEffect(() => {
+    if (location.hash === '#downloads') document.getElementById('downloads')?.scrollIntoView();
+  }, []);
   return (
     <div className="test-guide">
       {!compact && (
@@ -130,52 +148,64 @@ export function TestGuide({ compact = false }: { compact?: boolean }) {
           </p>
         </>
       )}
-      <label>
-        Operation
-        <select
-          value={i}
-          onChange={(e) => {
-            choose(+e.target.value);
-            set('cURL');
-          }}
-        >
-          {ops.map(([path], j) => (
-            <option value={j} key={j}>
-              {endpoint(j).method} /{path}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p>{description}</p>
-      {[4, 5].includes(i) && (
-        <p>Replace the example UUID with your own order ID. No request body is needed.</p>
-      )}
-      {[6, 7, 8].includes(i) && (
-        <p>
-          Optional filters include page (integer starting at 1, 50 per page), from (inclusive ISO timestamp)
-          and to (exclusive ISO timestamp).
-        </p>
-      )}
-      {body && (
-        <p>
-          Send recipient and package_id as strings. Orders also require an integer version and a unique
-          Idempotency-Key header of 8–96 letters, digits, dots, underscores or hyphens. Retry with identical
-          inputs. Optional policy accepts verified_only, confirm_unverified or accept_delayed within your
-          account limits.
-        </p>
-      )}
-      <div className="languages">
-        {Object.keys(examples).map((k) => (
-          <button key={k} aria-pressed={lang === k} onClick={() => set(k)}>
-            {k}
-          </button>
-        ))}
+      <div className={compact ? '' : 'apiGrid'}>
+        {!compact && (
+          <nav aria-label="API operations">
+            {ops.map(([path], n) => (
+              <a key={n} href={'#' + n} aria-current={n === i ? 'page' : undefined}>
+                <b data-method={endpoint(n).method}>{endpoint(n).method}</b>/{path}
+              </a>
+            ))}
+          </nav>
+        )}
+        <div id="operation">
+          <label>
+            Operation
+            <select
+              value={i}
+              onChange={(e) => {
+                location.hash = e.target.value;
+                choose(+e.target.value);
+                set('cURL');
+              }}
+            >
+              {ops.map(([path], j) => (
+                <option value={j} key={j}>
+                  {endpoint(j).method} /{path}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p>{description}</p>
+          <Code label={method + ' · Test URL'} value={url} />
+          {[4, 5].includes(i) && (
+            <p>Replace the example UUID with your own order ID. No request body is needed.</p>
+          )}
+          {[6, 7, 8].includes(i) && (
+            <p>
+              Optional filters include page (integer starting at 1, 50 per page), from (inclusive ISO
+              timestamp) and to (exclusive ISO timestamp).
+            </p>
+          )}
+          {body && (
+            <p>
+              Send recipient and package_id as strings. Orders also require an integer version and a unique
+              Idempotency-Key header of 8–96 letters, digits, dots, underscores or hyphens. Retry with
+              identical inputs. Optional policy accepts verified_only, confirm_unverified or accept_delayed
+              within your account limits.
+            </p>
+          )}
+          <div className="languages">
+            {Object.keys(examples).map((k) => (
+              <button key={k} aria-pressed={lang === k} onClick={() => set(k)}>
+                {k}
+              </button>
+            ))}
+          </div>
+          <Code label={method + ' /' + ops[i][0] + ' · ' + lang} value={examples[lang]} />
+          <Code label="200 · Example response" value={JSON.stringify(response, null, 2)} />
+        </div>
       </div>
-      <Code
-        label={lang === 'cURL' ? method + ' · Test' : 'Full purchase flow · ' + lang}
-        value={examples[lang]}
-      />
-      <Code label="200 · Example response" value={JSON.stringify(response, null, 2)} />
       <a className="try" href={workspace + '#playground'}>
         Open playground →
       </a>
@@ -200,7 +230,10 @@ export function TestGuide({ compact = false }: { compact?: boolean }) {
           <a className="try" href={guide + '/errors'}>
             Search errors and recovery →
           </a>
-          <h2>Integration kit</h2>
+          <h2 id="downloads">Integration kit</h2>
+          <button className="action primary" onClick={() => save('mystery-hub-test-kit.zip')}>
+            <Download /> Download complete kit
+          </button>
           <p>
             Start with the README. Inject the test key and a unique purchase reference through your server
             environment. Run one example per intent.

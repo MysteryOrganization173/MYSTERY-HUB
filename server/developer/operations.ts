@@ -26,6 +26,7 @@ import { deposit, evidence, funding, review } from './funding.js';
 import { subscribe } from './hooks.js';
 import { AdminAuditStore } from '../db/adminAuditStore.js';
 import { developerOtpProvider } from '../sms/developerOtp.js';
+import { dashboard, adminMetrics } from './metrics.js';
 import { supplierReady } from './supplier.js';
 
 export async function history(ctx: Context, type: string, q: any = {}) {
@@ -105,7 +106,12 @@ export async function execute(ctx: Context, route: string, b: any, key: string) 
     ensure(pkg, 404, 'package_missing', 'Unknown package.');
     return pkg;
   }
-  ensure(route.startsWith('orders/') && /^[\da-f-]{36}$/.test(id), 404, 'missing', 'Unknown operation.');
+  ensure(
+    route.startsWith('orders/') && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id),
+    404,
+    'missing',
+    'Unknown operation.',
+  );
   if (action === 'confirm') return confirm(ctx, id);
   const o = (
     await ctx.c.query(
@@ -129,6 +135,8 @@ export async function consoleAction(ctx: Context, b: any) {
       )
     ).rows[0];
     return {
+      ...(b.view === 'overview' ? await dashboard(ctx, b.days) : {}),
+      owner,
       balance: balance(ctx),
       totals,
       packages: catalogue(ctx),
@@ -139,10 +147,51 @@ export async function consoleAction(ctx: Context, b: any) {
       hook: row.hook,
       eventTypes,
       limit: row.spend_limit,
-      orders: await history(ctx, 'purchases', b),
-      entries: await history(ctx, 'entries', b),
-      deposits: await history(ctx, 'deposits', b),
-      events: await history(ctx, 'deliveries', b),
+      orders:
+        !b.view || ['overview', 'orders', 'playground'].includes(b.view)
+          ? await history(ctx, 'purchases', b)
+          : [],
+      entries: !b.view || ['balance', 'orders'].includes(b.view) ? await history(ctx, 'entries', b) : [],
+      deposits: !b.view || b.view === 'balance' ? await history(ctx, 'deposits', b) : [],
+      events: !b.view || ['webhooks', 'orders'].includes(b.view) ? await history(ctx, 'deliveries', b) : [],
+    };
+  }
+  if (b.action === 'inspect') {
+    ensure(
+      typeof b.id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(b.id),
+      422,
+      'invalid_request',
+      'Use an order ID.',
+    );
+    const args = [owner, env, row.epoch, b.id];
+    const order = (
+      await c.query(
+        'SELECT * FROM mysteryhub_developers.purchases WHERE owner=$1 AND environment=$2 AND epoch=$3 AND id=$4',
+        args,
+      )
+    ).rows[0];
+    ensure(order, 404, 'missing', 'Order not found.');
+    const related = async (table: string, columns: string) =>
+      (
+        await c.query(
+          'SELECT ' +
+            columns +
+            ' FROM mysteryhub_developers.' +
+            table +
+            ' WHERE owner=$1 AND environment=$2 AND epoch=$3 AND reference=$4 ORDER BY created_at ASC LIMIT 50',
+          args,
+        )
+      ).rows;
+    return {
+      order: publicOrder(order),
+      events: await related('deliveries', 'id,event,state,created_at'),
+      entries: await related('entries', 'id,kind,amount,created_at'),
+      requests: (
+        await c.query(
+          'SELECT id,operation,status,created_at FROM mysteryhub_developers.activity WHERE user_id=$1 AND environment=$2 AND order_id=$3 ORDER BY created_at DESC LIMIT 10',
+          [owner, env, b.id],
+        )
+      ).rows,
     };
   }
   if (b.action === 'terms') {
@@ -165,6 +214,7 @@ export async function consoleAction(ctx: Context, b: any) {
         [
           'ping',
           'lookup',
+          'package',
           'account',
           'networks',
           'status',
@@ -181,9 +231,18 @@ export async function consoleAction(ctx: Context, b: any) {
       'play',
       'Only test operations are available.',
     );
+    if (b.route === 'package') {
+      ensure(
+        typeof b.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(b.id),
+        422,
+        'invalid_request',
+        'Enter a valid package ID.',
+      );
+      return execute(ctx, 'packages/' + b.id, {}, '');
+    }
     if (['confirm', 'lookup'].includes(b.route))
       ensure(
-        typeof b.id === 'string' && /^[a-f0-9-]{36}$/.test(b.id),
+        typeof b.id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(b.id),
         422,
         'invalid_request',
         'Use an order ID.',
@@ -270,7 +329,7 @@ export async function adminAction(c: PoolClient, actor: string, b: any) {
     ).rows[0];
     return {
       config,
-      metrics,
+      metrics: { ...metrics, ...(await adminMetrics(c, env)) },
       flags: gates(),
       supplier: supplierReady(),
       otp: developerOtpProvider.ready(),
@@ -309,7 +368,15 @@ export async function adminAction(c: PoolClient, actor: string, b: any) {
     'operation',
     'Unsupported operation.',
   );
+  let changes: Record<string, unknown> = {};
   if (b.action === 'controls') {
+    const note = typeof b.note === 'string' ? b.note.trim() : '';
+    ensure(
+      note.length <= 160 && !/mh_(test|live)_/i.test(note),
+      422,
+      'note',
+      'Keep the note under 161 characters and omit credentials.',
+    );
     const patch: Record<string, any> = {};
     for (const k of [
       'purchases',
@@ -364,6 +431,22 @@ export async function adminAction(c: PoolClient, actor: string, b: any) {
       );
       patch.overrides = { ...previous.overrides, [b.override.owner]: b.override.price };
     }
+    const before = { ...(await settings(c, env)) };
+    const changedKeys = Object.keys(patch).filter(
+      (k) => !['receiver', 'overrides'].includes(k) && before[k] !== patch[k],
+    );
+    changes = {
+      note: note || undefined,
+      fields: changedKeys.map((k) => ({ setting: k, before: before[k], after: patch[k] })),
+      receiverChanged: !!patch.receiver,
+      override: b.override
+        ? {
+            owner: b.override.owner,
+            previous: previous.overrides?.[b.override.owner],
+            next: b.override.price,
+          }
+        : undefined,
+    };
     const changed = await c.query(
       'UPDATE mysteryhub_developers.controls SET settings=settings||$1::jsonb,revision=revision+1,updated_at=now() WHERE environment=$2 AND revision=$3',
       [JSON.stringify(patch), env, b.revision],
@@ -401,6 +484,10 @@ export async function adminAction(c: PoolClient, actor: string, b: any) {
       metadata: {
         environment: env,
         decision: b.decision,
+        changes,
+        requestId: randomUUID(),
+        source: 'developer_admin',
+        outcome: 'saved',
         revision: b.revision,
         amount: b.amount,
         price: b.price,

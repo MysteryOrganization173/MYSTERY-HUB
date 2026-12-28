@@ -158,7 +158,7 @@ export const articles: Article[] = [
       ],
       [
         'Handle errors',
-        'For 401, check the key and profile status. Limit all keys together to 30 requests per minute. On 429 wait for Retry-After before trying again. On 503 back off and retry later.',
+        'For 401, check the key and profile status. Limit all keys in an environment together to 30 requests per minute. On 429 wait for Retry-After before trying again. On 503 back off and retry later.',
       ],
     ],
   },
@@ -168,15 +168,15 @@ export const articles: Article[] = [
     title: 'Request conventions',
     op: 'packages',
     intro:
-      'Read each example as a proposed exchange between your server and Mystery Hub. Paths and fields may change.',
+      'Call the authenticated Test API from your server using your test key. The public simulator runs separately in your browser.',
     sections: [
       [
         'Reading a request',
-        'GET examples put filters in the URL. POST examples use a JSON body. The reserved example.invalid host prevents these teaching snippets from addressing a live service.',
+        'GET examples put filters in the URL. POST examples use a JSON body. Send the Bearer key in the Authorization header. The test environment uses virtual funds.',
       ],
       [
         'Interpreting a result',
-        'Inspect the HTTP status and the JSON body together. A 202 in the demo means the order was recorded. Only a delivered status represents fulfillment.',
+        'Inspect the HTTP status and the JSON body together. HTTP 200 means the request succeeded. Check status and financial before reporting delivery. Only a delivered status represents fulfillment.',
       ],
       [
         'Identifiers',
@@ -212,7 +212,7 @@ export const articles: Article[] = [
     group: 'Integration',
     title: 'Order lifecycle',
     intro:
-      'Design for the gap between submitting an order and learning whether the recipient received data. These are proposed workflow concepts.',
+      'Design for the gap between submitting an order and learning whether the recipient received data. Use the order ID to track a sandbox purchase and reconcile its ledger entries.',
     sections: [
       [
         'Idempotency',

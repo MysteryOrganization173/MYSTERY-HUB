@@ -1,3 +1,4 @@
+import { directory } from '../developer/directory.js';
 import { apiV1, logRequest } from '../developer/api.js';
 import { account, ApiProblem, environment, gates, requireLive } from '../developer/core.js';
 import { adminAction, consoleAction } from '../developer/operations.js';
@@ -38,7 +39,12 @@ function endpoint(handler: (req: Request) => Promise<unknown>) {
       res.json(await handler(req));
     } catch (e) {
       res.status(e instanceof Failure || e instanceof ApiProblem ? e.status : 503).json({
-        ...(e instanceof ApiProblem ? { code: e.code } : {}),
+        ...(e instanceof ApiProblem
+          ? {
+              code: e.code,
+              ...('requestId' in e ? { requestId: e.requestId, environment: 'test', success: false } : {}),
+            }
+          : {}),
         error:
           e instanceof Failure || e instanceof ApiProblem
             ? e.message
@@ -77,7 +83,7 @@ async function locked<T>(req: Request, id: string, fn: (c: PoolClient, user: Use
     return fn(c, user);
   });
 }
-async function profile(c: PoolClient, user: UserRecord): Promise<DeveloperProfile> {
+async function profile(c: PoolClient, user: UserRecord, brief = false): Promise<DeveloperProfile> {
   const args = [user.id];
   const row = (
     await c.query(
@@ -126,7 +132,7 @@ async function profile(c: PoolClient, user: UserRecord): Promise<DeveloperProfil
     activity: [],
     events: [],
   };
-  if (!row) return result;
+  if (!row || brief) return result;
   if (gates().keys && result.active) {
     result.liveIssuance = !!(
       await c.query(
@@ -148,7 +154,7 @@ async function profile(c: PoolClient, user: UserRecord): Promise<DeveloperProfil
   ).rows;
   result.activity = (
     await c.query(
-      "SELECT id,environment,operation,status,prefix,created_at FROM mysteryhub_developers.activity WHERE user_id=$1 AND created_at>now()-interval '30 days' ORDER BY created_at DESC LIMIT 50",
+      "SELECT id,environment,operation,status,prefix,created_at,duration_ms,code,order_id FROM mysteryhub_developers.activity WHERE user_id=$1 AND created_at>now()-interval '30 days' ORDER BY created_at DESC LIMIT 50",
       args,
     )
   ).rows;
@@ -529,16 +535,21 @@ developerAdmin.post(
   writes,
   endpoint((req) =>
     locked(req, String(req.body?.id), async (c, u) => {
-      const { suspended, reason } = req.body;
+      const {
+        suspended,
+        reason = suspended
+          ? 'Administrator suspended developer access and revoked keys.'
+          : 'Administrator restored developer access.',
+      } = req.body;
       check(
         u.id !== req.user!.id &&
           typeof suspended === 'boolean' &&
           typeof reason === 'string' &&
-          reason.trim().length >= 5 &&
+          reason.trim().length >= 1 &&
           reason.length <= 160 &&
           !/mh_(test|live)_/i.test(reason),
         422,
-        'Give a reason for changing access.',
+        'Select another developer and provide valid access settings.',
       );
       const changed = await c.query(
         'UPDATE mysteryhub_developers.profiles SET suspended=$1,challenge=NULL,expires_at=NULL,updated_at=now() WHERE user_id=$2 AND suspended<>$1',
@@ -588,7 +599,7 @@ developerRouter.post(
   endpoint(async (req) => {
     const b = req.body || {};
     const result = await locked(req, req.user!.id, async (c, u) => {
-      check((await profile(c, u)).active, 403, 'Activate your profile.');
+      check((await profile(c, u, true)).active, 403, 'Activate your profile.');
       const env = environment(b.env);
       if (env === 'live' && ['deposit', 'policy', 'hook', 'terms', 'sample', 'replay'].includes(b.action))
         await stepUp(b, u);
@@ -599,24 +610,40 @@ developerRouter.post(
       }
       if (b.action === 'deposit' && env === 'live' && b.method !== 'manual')
         check(u.email, 422, 'Add an email address in your account.');
-      const data = await consoleAction(ctx, b);
-      if (b.action === 'play') {
-        const requestId = randomUUID();
-        await logRequest(
-          c,
-          u.id,
-          'Playground',
-          requestId,
-          b.route === 'confirm' ? 'orders/id/confirm' : b.route === 'lookup' ? 'orders/id' : b.route,
-          200,
-          env,
+      if (b.action === 'play' && env === 'test') {
+        const requestId = randomUUID(),
+          start = Date.now();
+        const operation =
+          b.route === 'confirm'
+            ? 'orders/id/confirm'
+            : b.route === 'lookup'
+              ? 'orders/id'
+              : b.route === 'package'
+                ? 'packages/id'
+                : b.route;
+        await c.query('SAVEPOINT play_request');
+        let data: any, problem: ApiProblem | undefined;
+        try {
+          data = await consoleAction(ctx, b);
+        } catch (e) {
+          if (!(e instanceof ApiProblem) || e.code === 'play') throw e;
+          await c.query('ROLLBACK TO SAVEPOINT play_request');
+          problem = e;
+        }
+        await logRequest(c, u.id, 'Playground', requestId, operation, problem?.status ?? 200, env);
+        await c.query(
+          'UPDATE mysteryhub_developers.activity SET duration_ms=$2,code=$3,order_id=$4 WHERE id=$1',
+          [requestId, Date.now() - start, problem?.code, data?.financial ? data.id : null],
         );
+        if (problem) return { playError: problem, requestId };
         return { ...data, success: true, environment: env, requestId };
       }
+      const data = await consoleAction(ctx, b);
       if (['hook', 'policy', 'terms', 'reset', 'deposit', 'transfer'].includes(b.action))
         await audit(c, u.id, env + ' ' + b.action + (b.action === 'policy' ? ' ' + b.policy : ''));
       return data;
     });
+    if (result.playError) throw Object.assign(result.playError, { requestId: result.requestId });
     if (b.action === 'verify_payment') return verifyDeposit(b.id, req.user!.id);
     if (b.action === 'deposit' && b.env === 'live' && result.method !== 'manual')
       return initialize(result, req.user!.email);
@@ -628,6 +655,7 @@ developerAdmin.post(
   endpoint((req) =>
     locked(req, req.user!.id, async (c, u) => {
       const b = req.body || {};
+      if (b.action === 'directory') return directory(c, u, b);
       if (b.env === 'live' && b.action !== 'summary') await stepUp(b, u);
       return adminAction(c, u.id, b);
     }),

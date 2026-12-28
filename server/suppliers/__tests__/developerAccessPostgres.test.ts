@@ -1,3 +1,4 @@
+import { depositFee, money, pesewas } from '../../../shared/developerMoney.js';
 import { destination, publicAddress } from '../../developer/hooks.js';
 import { paymentMatches } from '../../developer/funding.js';
 import {
@@ -19,6 +20,18 @@ import { developerRouter, developerTest, developerAdmin } from '../../routes/dev
 import { enforceOperatingMode } from '../../middleware/operatingMode.js';
 import { previewVersion, testRoot } from '../../../shared/developerPreview.js';
 import { randomUUID } from 'node:crypto';
+test('developer currency uses integer pesewas and fees apply only to eligible Mobile Money deposits', () => {
+  assert.equal(pesewas('4.09'), 409);
+  assert.equal(pesewas('0.01'), 1);
+  assert.equal(pesewas('1000000.00'), 100000000);
+  for (const invalid of ['1000000.01', '0', '1.999', '-1', '2e2', '']) assert.equal(pesewas(invalid), null);
+  assert.equal(money('409'), 'GH₵4.09');
+  assert.equal(depositFee(10000, 'mobile_money', false), 0);
+  for (const method of ['manual', 'card']) assert.equal(depositFee(10000, method, true), 0);
+  assert.equal(depositFee(10000, 'mobile_money', true), 200);
+  assert.equal(depositFee(25, 'mobile_money', true), 1);
+});
+
 const url = process.env.MYSTERY_DEVELOPER_POSTGRES_URL;
 test('isolated PostgreSQL developer journey and authorization boundaries', { skip: !url }, async (t) => {
   assert.equal(process.env.DATABASE_URL, undefined);
@@ -310,6 +323,17 @@ test('isolated PostgreSQL developer journey and authorization boundaries', { ski
     const state = await ops({ action: 'summary' });
     await ops({ action: 'controls', revision: state.config.revision, opening: 1000 });
     await workspace({ action: 'reset', confirm: 'RESET' });
+    const overview = (days = 7) => workspace({ action: 'summary', view: 'overview', days });
+    const empty = await overview(30);
+    assert.equal(empty.days, 30);
+    assert.equal(empty.health.ordered, false);
+    assert.equal(+empty.health.keys, 0);
+    assert.deepEqual(empty.series, []);
+    assert.deepEqual(empty.requests, []);
+    assert.equal(empty.funding.fee, false);
+    assert.equal(empty.funding.receiver.number, 'DEMO ONLY');
+    assert.equal(+state.metrics.credited, 0);
+    assert.equal(state.metrics.supplier_cost, null);
     const fresh = await issue(customer);
     const read = (op: string) => call(testRoot + '/' + op, fresh);
     const api = async (path: string, body: any, key: string, status = 200) => {
@@ -349,7 +373,12 @@ test('isolated PostgreSQL developer journey and authorization boundaries', { ski
     const left = await read('balance');
     assert.equal(left.available_minor, 182);
     assert.equal(left.reserved_minor, 818);
+    const held = await overview();
+    assert.equal(+held.health.keys, 1);
+    assert.equal(+held.health.outstanding, 2);
+    assert.equal(held.series.reduce((n: number, r: any) => n + r.review, 0), 2);
     await workspace({ action: 'reset', confirm: 'RESET' });
+    await workspace({ action: 'inspect', id: same[0].id }, 404);
     const failed = await api('orders', { ...body, scenario: 'failed' }, randomUUID());
     assert.equal(failed.financial, 'refunded');
     assert.equal((await read('balance')).available_minor, 1000);
@@ -374,10 +403,26 @@ test('isolated PostgreSQL developer journey and authorization boundaries', { ski
       transaction: evidence.transaction,
       payer: '+233240000001',
     };
-    const reviews = await Promise.allSettled([ops(approval), ops(approval)]);
+    const hold = { action: 'review', owner: p.id, id: manual.id, decision: 'under_review' };
+    await ops(hold);
+    const depositRecord = async (id: string) =>
+      (await workspace({ action: 'summary', view: 'balance' })).deposits.find((r: any) => r.id === id);
+    assert.match((await depositRecord(manual.id)).reason, /under review/);
+    await ops({ ...hold, reason: 'A' });
+    assert.equal((await depositRecord(manual.id)).reason, 'A');
+    await ops({ ...approval, payer: '0240000002' }, 409);
+    await ops({ ...approval, matched: false }, 409);
+    await ops({ ...approval, transaction: 'TX123457' }, 409);
+    await ops({ ...approval, amount: 9999 }, 409);
+    const localApproval = { ...approval, payer: '024 000 0001', transaction: 'tx-123456' };
+    const reviews = await Promise.allSettled([ops(localApproval), ops(localApproval)]);
     assert.equal(reviews.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal((await depositRecord(manual.id)).reason, null);
     const second = await workspace({ action: 'deposit', method: 'manual', amount: 10000, fee: 0 });
     await workspace({ action: 'transfer', id: second.id, ...evidence });
+    await ops({ ...approval, id: second.id }, 409);
+    await ops({ ...hold, id: second.id, decision: 'rejected' });
+    assert.match((await depositRecord(second.id)).reason, /declined/);
     await ops({ ...approval, id: second.id }, 409);
     const summary = await workspace({ action: 'summary' });
     assert.equal(summary.balance.available_minor, 10591);
@@ -445,7 +490,58 @@ test('isolated PostgreSQL developer journey and authorization boundaries', { ski
     );
     assert.equal((await workspace({ action: 'play', route: 'lookup', id: intent.id })).financial, 'debited');
     assert.equal((await workspace({ action: 'summary' })).balance.available_minor, 10591);
-    const cfg = (await ops({ action: 'summary' })).config;
+    const success = await workspace({ action: 'play', route: 'lookup', id: intent.id });
+    assert.equal(success.success, true);
+    assert.equal(success.environment, 'test');
+    assert.ok(success.requestId);
+    const pkg = await workspace({ action: 'play', route: 'package', id: product.id });
+    assert.equal(pkg.id, product.id);
+    const error = await workspace({ action: 'play', route: 'package', id: 'absent' }, 404);
+    assert.equal(error.code, 'package_missing');
+    assert.equal(error.success, false);
+    assert.ok(error.requestId);
+    const malformed = '-'.repeat(36);
+    await workspace({ action: 'inspect', id: malformed }, 422);
+    await workspace({ action: 'play', route: 'lookup', id: malformed }, 422);
+    const trace = await workspace({ action: 'inspect', id: intent.id });
+    assert.equal(trace.order.id, intent.id);
+    assert.equal(trace.order.recipient_suffix, '4567');
+    assert.ok(!JSON.stringify(trace).includes(body.recipient));
+    assert.ok(trace.requests.some((r: any) => r.id === success.requestId));
+    assert.deepEqual(trace.entries.map((r: any) => r.kind), ['reserve', 'capture']);
+    assert.ok(trace.events.some((e: any) => e.event === 'order.delivered'));
+    await call(root + 'workspace', a.token, { action: 'inspect', env: 'test', id: intent.id }, 404);
+    await workspace({ action: 'inspect', env: 'live', id: intent.id }, 404);
+    await workspace({ action: 'play', route: 'lookup', env: 'live', id: intent.id }, 403);
+    const snapshot = await overview(99);
+    assert.equal(snapshot.days, 7);
+    assert.equal(snapshot.health.ordered, true);
+    assert.equal(+snapshot.health.outstanding, 0);
+    assert.equal(snapshot.series.reduce((n: number, r: any) => n + Number(r.spent), 0), 409);
+    assert.equal(snapshot.requests.find((r: any) => r.id === error.requestId)?.status, 404);
+    assert.equal(snapshot.balance.available_minor, 10591);
+    assert.deepEqual(snapshot.deposits, []);
+    const { config: cfg, metrics } = await ops({ action: 'summary' });
+    assert.equal(+metrics.orders, 2);
+    assert.equal(+metrics.captured, 818);
+    assert.equal(+metrics.refunds, 409);
+    assert.equal(+metrics.credited, 10000);
+    assert.equal(+metrics.reviews, 0);
+    assert.equal(metrics.gross, null);
+    const play = { action: 'play', route: 'submit', input: body, key: randomUUID() };
+    const purchase = await workspace(play);
+    assert.equal(purchase.status, 'delivered');
+    assert.equal((await workspace(play)).id, purchase.id);
+    const rejected = await workspace(
+      { ...play, key: randomUUID(), input: { ...body, scenario: 'insufficient' } },
+      409,
+    );
+    assert.equal(rejected.code, 'insufficient_balance');
+    const after = await overview(1);
+    assert.equal(after.balance.available_minor, 10591 - purchase.amount_minor);
+    assert.equal(after.orders.length, 3);
+    assert.ok(after.requests.some((r: any) => r.id === rejected.requestId && r.status === 409));
+    await workspace({ action: 'deposit', method: 'mobile_money', amount: 10000, fee: 200 }, 409);
     await ops({ action: 'controls', revision: cfg.revision, paystack: false });
     await workspace({ action: 'deposit', amount: 10000, fee: 0, method: 'card' }, 403);
     const charge = {
