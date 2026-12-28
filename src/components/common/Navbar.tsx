@@ -1,5 +1,5 @@
 import {useToolsVisibility} from '../../tools/routes';
-import { CodeXml } from 'lucide-react';
+import { CodeXml, FileStack } from 'lucide-react';
 import { useDatabaseAvailable, useFullOperations } from '../../context/OperatingMode';
 import React, { useState, useEffect, useRef } from 'react';
 import { useOverlayLock } from '../../utils/overlayStack';
@@ -437,7 +437,7 @@ export const Navbar: React.FC = () => {
               <section aria-labelledby="menu-explore">
                 <h2 id="menu-explore" className={groupHeading}>Explore</h2>
                 <ul className="space-y-0.5">{explore.map(renderEntry)}
-                  {toolsEnabled && <li><a href="/tools" className="mh-menu-link flex min-h-11 items-center px-3 text-sm text-emerald-300">Tools</a></li>}
+                  {toolsEnabled && <li><a href="/tools" className="mh-menu-link flex min-h-11 items-center px-3 text-sm text-emerald-300"><FileStack aria-hidden="true" size={16}/>Tools</a></li>}
                   <li><a href="/developers" className="mh-menu-link flex gap-3 items-center min-h-11 px-3 text-sm text-emerald-300"><CodeXml size={16}/>Developers</a></li></ul>
               </section>
               <section aria-labelledby="menu-help">

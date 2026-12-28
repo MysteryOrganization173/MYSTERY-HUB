@@ -32,7 +32,8 @@ export function Preview({ source, page, options }: { source: Source; page: Page;
       },
       { rootMargin: '120px' },
     );
-    observer.observe(canvas);
+    // The canvas is hidden until painted. Observe the persistent tile or result container.
+    observer.observe(canvas.parentElement!);
     return () => {
       observer.disconnect();
       active?.abort();

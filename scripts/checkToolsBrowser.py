@@ -216,6 +216,11 @@ load("bad.pdf")
 load("1.pdf")
 p.get_by_label("Clockwise rotation").select_option("270")
 hit("Rotate all")
+p.wait_for_function("""() => {
+    const c = document.querySelector('.mt-paper canvas');
+    return c && !c.hidden && c.width > c.height && c.height > 0 &&
+        c.getContext('2d').getImageData(5, 5, 1, 1).data[0] === 255;
+}""")
 snap("mobile")
 hit("Save PDF")
 assert all(pg.rotation == 270 for pg in pdf())
@@ -241,6 +246,7 @@ p.locator("[role=alert]").wait_for()
 hit("Create PDF")
 p.locator(".mt-proof").wait_for()
 p.wait_for_timeout(800)
+p.locator(".mt-proof canvas:visible").wait_for()
 snap("ready")
 assert len(pdf()) == 3
 go("images-to-pdf")
