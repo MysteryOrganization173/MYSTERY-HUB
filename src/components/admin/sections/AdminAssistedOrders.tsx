@@ -11,9 +11,9 @@ const localPhone=(phone:string)=>validateAndNormalizeGhanaPhone(phone).formatted
 const assistanceFilters={q:'',network:'',state:'',from:'',to:''};
 type Summary={created:number;unresolved:number;converted:number;delivered:number;externalMinor:number;contributionMinor:number|null};
 export function AdminAssistedOrders({token,onCreated,onOpenOrder}:{token:string;onCreated:(o:AdminOrderDetails)=>void;onOpenOrder:(reference:string)=>void}){
- const [open,setOpen]=useState(false),[products,setProducts]=useState<AssistedProduct[]>([]),[productId,setProductId]=useState(''),[source,setSource]=useState<AssistedSource>('complimentary');
+ const [open,setOpen]=useState(false),[products,setProducts]=useState<AssistedProduct[]>([]),[productId,setProductId]=useState(''),[source,setSource]=useState<AssistedSource>('admin_external');
  const [customerSearch,setCustomerSearch]=useState(''),[customers,setCustomers]=useState<AdminCustomerProfile[]>([]),[customer,setCustomer]=useState<AdminCustomerProfile|null>(null),[name,setName]=useState(''),[phone,setPhone]=useState(''),[recipient,setRecipient]=useState(''),[reason,setReason]=useState(''),[externalReference,setExternalReference]=useState('');
- const [quote,setQuote]=useState<AssistedQuote|null>(null),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [quote,setQuote]=useState<AssistedQuote|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [assistance,setAssistance]=useState<AssistanceRequest|null>(null),[assistanceOpen,setAssistanceOpen]=useState(false);
  const [rows,setRows]=useState<AssistanceRequest[]>([]);
  const [settings,setSettings]=useState<{available:boolean;revision:string}|null>(null),[assistanceError,setAssistanceError]=useState('');
@@ -78,25 +78,31 @@ export function AdminAssistedOrders({token,onCreated,onOpenOrder}:{token:string;
    catch(e){setAssistanceError(e instanceof Error?e.message:'Could not update assistance.');setAssistanceBusy(false);}
  }
  const guard=useRef(false),request=useRef<string|null>(null);
- async function start(selected?:AssistanceRequest) {
-   setOpen(true);setAssistance(selected??null);setError('');setBusy(true);setQuote(null);setConfirmed(false);request.current=null;
-   setCustomer(null);setName('');setPhone('');setExternalReference('');setReceived('');setTransactionalSms(false);setSmsAvailable(false);setChecked(null);
-   setCopyStatus('');setManualCopy('');setSource(selected?'admin_external':'complimentary');setRecipient(selected?.recipient??'');
-   setReason(selected?'Checkout assistance '+selected.reference:'');
+ async function loadCatalogue(selected?:AssistanceRequest,keepProduct='') {
+   setBusy(true);setError('');setChecked(null);setManualCopy('');setCopyStatus('');
    try{
-     const r=await operationsRequest(token,'assisted/catalogue');setProducts(r.products);setSmsAvailable(r.transactionalSmsAllowed===true);
-     setProductId(selected?.productId??r.products[0]?.id??'');
+     const r=await operationsRequest(token,'assisted/catalogue');
+     setProducts(r.products);setSmsAvailable(r.transactionalSmsAllowed===true);
+     setProductId(selected?.productId||keepProduct||r.products[0]?.id||'');
      if(selected?.customerId){
        const {user}=await getAdminUserDetailsOnServer(token,selected.customerId);
        setCustomer(user);setName(user.name);setPhone(user.phone??'');
      }
-   }catch(e:any){setError(e.message);}finally{setBusy(false);}
+   }catch(e){setError(failure(e));}finally{setBusy(false);}
  }
- async function search(){setBusy(true);setError('');try{const r=await getAdminUsersOnServer(token,{q:customerSearch,limit:10,page:1});setCustomers(r.users.filter(u=>u.role==='customer'&&u.status==='active'));}catch(e:any){setError(e.message);}finally{setBusy(false);}}
+ async function start(selected?:AssistanceRequest) {
+   setOpen(true);setAssistance(selected??null);setQuote(null);request.current=null;
+   setProducts([]);setProductId('');setCustomers([]);setCustomerSearch('');
+   setCustomer(null);setName('');setPhone('');setExternalReference('');setReceived('');
+   setTransactionalSms(false);setSmsAvailable(false);setSource('admin_external');
+   setRecipient(selected?.recipient??'');setReason('');
+   await loadCatalogue(selected);
+ }
+ async function search(){setBusy(true);setError('');try{const r=await getAdminUsersOnServer(token,{q:customerSearch,limit:10,page:1});setCustomers(r.users.filter(u=>u.role==='customer'&&u.status==='active'));}catch(e:any){setError(failure(e));}finally{setBusy(false);}}
  const precheckKey=JSON.stringify([source,productId,recipient,customer?.id??null,assistance?.reference??null]);
  const currentPrecheck=useRef(precheckKey);
  currentPrecheck.current=precheckKey;
- const precheckInput={productId,recipient,customerId:customer?.id??null,...(assistance?{assistanceReference:assistance.reference}:{})};
+ const precheckInput={productId,recipient,customerId:assistance?.customerId??customer?.id??null,...(assistance?{assistanceReference:assistance.reference}:{})};
  useEffect(()=>{setManualCopy('');setCopyStatus('');setTransactionalSms(false);},[precheckKey,phone]);
  async function precheck(copyInstructions=false){
    setBusy(true);setError('');setManualCopy('');setCopyStatus('');
@@ -111,10 +117,49 @@ export function AdminAssistedOrders({token,onCreated,onOpenOrder}:{token:string;
        }else if(result.paymentInstructions)await copyText(result.paymentInstructions);
        else setError('An authorized collection account is required.');
      }
-   }catch(e:any){setChecked(null);setError(e.message);}finally{setBusy(false);}
+   }catch(e:any){setChecked(null);setError(failure(e));}finally{setBusy(false);}
  }
- async function review(){if(guard.current)return;guard.current=true;setBusy(true);setError('');setManualCopy('');try{const r=await operationsRequest(token,'assisted/quotes',{productId,source,customerId:customer?.id||null,customerName:name,customerPhone:phone,recipient,reason,...(source==='admin_external'?{externalReference,transactionalSms,externalReceivedMinor:receivedMinor}:{ }),...(assistance?{assistanceReference:assistance.reference}:{})});setQuote(r.quote);setConfirmed(false);request.current=crypto.randomUUID();}catch(e:any){setError(e.message);}finally{guard.current=false;setBusy(false);}}
- async function submit(){if(guard.current||!confirmed||!quote)return;guard.current=true;setBusy(true);setError('');try{const r=await operationsRequest(token,'assisted/orders',{quoteId:quote.id,requestId:request.current,confirmed:true});onCreated(r.order);setOpen(false);setQuote(null);setConfirmed(false);if(assistance){setAssistanceOpen(false);void loadAssistance(assistancePage);}}catch(e:any){setError(e.message);}finally{guard.current=false;setBusy(false);}}
+ const product=products.find(item=>item.id===productId);
+ const missingAccount=!!assistance?.customerId&&!customer;
+ const external=source==='admin_external';
+ const current=checked?.key===precheckKey?checked:null;
+ const problem=!product?'Choose an available package.':!localPhone(recipient)?'Enter a valid Ghana recipient number.':
+   phone.trim()&&!localPhone(phone)?'Check the contact number or leave it blank to use the recipient.':
+   external&&(!receivedMinor||receivedMinor<=0)?'Enter the amount received in cedis, with up to two decimal places.':
+   external&&!externalReference.trim()?'Enter the transaction reference on the payment receipt.':'';
+ const errorBox=useRef<HTMLDivElement>(null);
+ const reviewHeading=useRef<HTMLHeadingElement>(null);
+ useEffect(()=>{if(open&&error)errorBox.current?.focus();},[open,error,busy]);
+ useEffect(()=>{if(quote)reviewHeading.current?.focus();},[quote]);
+ function failure(error:unknown) {
+   return error instanceof Error&&!(error instanceof TypeError)?error.message:'Connection interrupted. Check your connection and try again.';
+ }
+ async function review(){
+   if(guard.current)return;
+   if(problem){setError(problem);errorBox.current?.focus();return;}
+   guard.current=true;setBusy(true);setError('');setManualCopy('');
+   try{
+     const id=crypto.randomUUID();
+     const r=await operationsRequest(token,'assisted/quotes',{
+       ...precheckInput,source,customerName:name,customerPhone:phone,reason,
+       ...(external?{externalReference,transactionalSms,externalReceivedMinor:receivedMinor}:{}),
+     });
+     setQuote(r.quote);request.current=id;
+   }catch(e){setError(failure(e));setChecked(null);}
+   finally{guard.current=false;setBusy(false);}
+ }
+ async function submit(){
+   if(guard.current||!quote||!request.current)return;
+   guard.current=true;setBusy(true);setError('');
+   try{
+     const r=await operationsRequest(token,'assisted/orders',{
+       quoteId:quote.id,requestId:request.current,confirmed:true,refreshIfUnchanged:true,
+     });
+     onCreated(r.order);setOpen(false);setQuote(null);
+     if(assistance){setAssistanceOpen(false);void loadAssistance(assistancePage);}
+   }catch(e){setError(failure(e));}
+   finally{guard.current=false;setBusy(false);}
+ }
  const label='block space-y-1 text-sm text-slate-300';
  const copyResult=<><p role="status" className="text-xs text-slate-300">{copyStatus}</p>
    {manualCopy&&<textarea aria-label="Text to copy" readOnly className={adminField} value={manualCopy}
@@ -177,18 +222,88 @@ export function AdminAssistedOrders({token,onCreated,onOpenOrder}:{token:string;
    </div>
   </div>
  </AdminSheet>}
- <AdminButton onClick={()=>void start()}>Place assisted Data order</AdminButton>{open&&<AdminSheet title="Admin-assisted Data order" subtitle="A real supplier charge requires your explicit confirmation." onClose={()=>{if(!busy)setOpen(false);}}><div className="space-y-4">{error&&<AdminError message={error}/>}<p className="text-sm text-slate-400">Uses the existing supplier catalogue. No Paystack payment, Wallet debit or referral reward is created. Eligible accounts can use their Welcome Offer. Airtime/AFA assistance remains in its service-specific workflow.</p>{quote?<><h3 className="font-semibold">Review this exact authorization</h3><dl className="grid grid-cols-[auto_1fr] gap-2 text-sm"><dt>Bundle</dt><dd>{quote.product.name}</dd><dt>Recipient</dt><dd>{localPhone(quote.recipient)}</dd><dt>Customer</dt><dd>{quote.customerName||'Guest'} · {localPhone(quote.customerPhone)}</dd><dt>Source</dt><dd>{quote.source==='complimentary'?'Complimentary giveaway':'Externally collected · operator attested'}</dd><dt>Bundle price</dt><dd>{ghs(quote.product.retailMinor)}</dd>{!!quote.discountMinor&&<><dt>Welcome Offer</dt><dd>−{ghs(quote.discountMinor)}</dd></>}{quote.source==='admin_external'&&<><dt>Received</dt><dd>{ghs(quote.externalReceivedMinor??quote.product.retailMinor)}</dd></>}<dt>Supplier cost</dt><dd>{ghs(quote.product.supplierCostMinor)}</dd><dt>Contribution</dt><dd>{ghs((quote.source==='complimentary'?0:(quote.externalReceivedMinor??quote.product.retailMinor))-quote.product.supplierCostMinor)} before fees</dd><dt>Evidence</dt><dd className="break-words">{quote.externalReference||quote.reason}</dd></dl><p className="text-sm text-amber-200">Quote expires {new Date(quote.expiresAt).toLocaleTimeString()}. After a timeout, retry this same confirmation to inspect the original order; never create another order before checking it.</p><label className="flex gap-3 text-sm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>I checked the customer, recipient, source and cost. I authorize one supplier wallet charge. {quote.source==='admin_external'&&'The external payment evidence is genuine; it is not Paystack verification.'}</label><div className="flex flex-wrap gap-2"><AdminButton busy={busy} disabled={!confirmed} onClick={()=>void submit()}>Authorize one supplier order</AdminButton><AdminButton disabled={busy} onClick={()=>{setQuote(null);setConfirmed(false);request.current=null;}}>Edit details</AdminButton></div></>:<><label className={label}>Available Data bundle<select className={adminField} value={productId} disabled={busy||!!assistance} onChange={e=>setProductId(e.target.value)}>{products.map(p=><option key={p.id} value={p.id}>{p.name} · retail {ghs(p.retailMinor)} · supplier {ghs(p.supplierCostMinor)}</option>)}</select></label><label className={label}>Order source<select className={adminField} value={source} disabled={busy||!!assistance} onChange={e=>setSource(e.target.value as AssistedSource)}><option value="complimentary">Complimentary / giveaway</option><option value="admin_external">Payment collected externally</option></select></label>{!assistance&&<details><summary className="min-h-11 cursor-pointer text-sm">Find a registered customer (optional)</summary><div className="flex gap-2"><input aria-label="Find customer" className={adminField} value={customerSearch} onChange={e=>setCustomerSearch(e.target.value)} placeholder="Name, phone or email"/><AdminButton busy={busy} disabled={customerSearch.trim().length<2} onClick={()=>void search()}>Search</AdminButton></div>{customers.map(u=><button key={u.id} className="block min-h-11 w-full border-b border-slate-800 text-left text-sm" disabled={busy} onClick={()=>{setCustomer(u);setName(u.name);setPhone(u.phone||'');}}>{u.name} · {u.phone||u.email}</button>)}{customer&&<p className="py-2 text-sm">Linked: {customer.name} <button className="underline" disabled={busy} onClick={()=>setCustomer(null)}>Use separate contact instead</button></p>}</details>}<label className={label}>Customer name (optional for guests)<input className={adminField} value={name} disabled={busy||!!customer} maxLength={100} onChange={e=>setName(e.target.value)}/></label><label className={label}>Customer contact number<input className={adminField} value={phone} disabled={busy||Boolean(customer?.phone)} inputMode="tel" onChange={e=>setPhone(e.target.value)}/></label><label className={label}>Bundle recipient<input className={adminField} value={recipient} disabled={busy||!!assistance} inputMode="tel" onChange={e=>setRecipient(e.target.value)}/></label>{source==='admin_external'&&<div className="space-y-2 text-sm text-slate-300">
-  <p>Confirm recipient eligibility and the actual total with the customer before requesting an external payment. Independently verify receipt before authorizing an order.</p>
-  <AdminButton disabled={busy||!productId||!recipient} onClick={()=>void precheck()}>Check eligibility and price</AdminButton>
-  {checked?.key===precheckKey&&<>
-    <p role="status">Current assisted total {ghs(checked.totalMinor)}{checked.discountMinor>0?' including '+ghs(checked.discountMinor)+' off with the Welcome Offer':''}. Eligibility and price are checked again before authorization.</p>
-    {checked.paymentInstructions?<AdminButton disabled={busy} onClick={()=>void precheck(true)}>Copy payment instructions</AdminButton>:<p>Set up the authorized MTN MoMo account in Checkout assistance to copy payment instructions.</p>}
-    {copyResult}
-  </>}
- </div>}
- {source==='admin_external'&&<label className={label}>Verified amount received (GH₵)<input className={adminField} inputMode="decimal" value={received} disabled={busy} onChange={e=>setReceived(e.target.value)}/></label>}
- {source==='admin_external'&&<label className={label}>External payment reference / evidence<input className={adminField} value={externalReference} disabled={busy} maxLength={160} onChange={e=>setExternalReference(e.target.value)}/></label>}{source==='admin_external'&&smsAvailable&&<label className="flex gap-2 text-sm"><input type="checkbox" checked={transactionalSms} disabled={busy} onChange={e=>setTransactionalSms(e.target.checked)}/>The buyer confirmed that the contact number may receive updates for this order.</label>}
- <label className={label}>Reason and source evidence<textarea className={adminField} value={reason} disabled={busy} maxLength={1000} onChange={e=>setReason(e.target.value)}/></label><AdminButton busy={busy} disabled={!productId||!phone||!recipient||reason.trim().length<10||source==='admin_external'&&(checked?.key!==precheckKey||receivedMinor!==checked?.totalMinor||!externalReference.trim())} onClick={()=>void review()}>Check availability and review quote</AdminButton></>}</div></AdminSheet>}</>;
+ <AdminButton onClick={()=>void start()}>Place assisted Data order</AdminButton>
+ {open&&<AdminSheet title="Admin-assisted Data order" busy={busy}
+   subtitle={assistance?'Assistance request '+assistance.reference:'Review live availability and cost before ordering.'}
+   onClose={()=>setOpen(false)}
+   footer={quote?<div className="flex flex-wrap gap-2">
+     <AdminButton variant="primary" busy={busy} onClick={()=>void submit()}>Authorize one supplier order</AdminButton>
+     <AdminButton disabled={busy} onClick={()=>{setQuote(null);setError('');request.current=null;void loadCatalogue(assistance??undefined,productId);}}>Edit details</AdminButton>
+   </div>:<AdminButton className="w-full" variant="primary" busy={busy} disabled={!products.length||missingAccount} onClick={()=>void review()}>Check availability and review quote</AdminButton>}>
+  <div className="space-y-4 text-sm text-slate-300">
+   {error&&<div ref={errorBox} tabIndex={-1}><AdminError message={error}/></div>}
+   {quote?<div className="space-y-4">
+    <h3 tabIndex={-1} ref={reviewHeading} className="font-semibold text-white">Review this order</h3>
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-xl bg-slate-900 p-4 [overflow-wrap:anywhere]">
+     <dt>Bundle</dt><dd>{quote.product.name}</dd>
+     <dt>Recipient</dt><dd>{localPhone(quote.recipient)}</dd>
+     <dt>Customer</dt><dd>{quote.customerName||'Guest'} · {localPhone(quote.customerPhone)}</dd>
+     <dt>Source</dt><dd>{quote.source==='complimentary'?'Complimentary · no payment':'External payment'}</dd>
+     <dt>Retail price</dt><dd>{ghs(quote.product.retailMinor)}</dd>
+     {!!quote.discountMinor&&<><dt>Welcome Offer</dt><dd>−{ghs(quote.discountMinor)}</dd></>}
+     {quote.source==='admin_external'&&<>
+       <dt>Received</dt><dd>{ghs(quote.externalReceivedMinor!)}</dd>
+       <dt>Reference</dt><dd>{quote.externalReference}</dd>
+       <dt>Buyer SMS</dt><dd>{quote.transactionalSms?'Requested':'Off'}</dd>
+     </>}
+     <dt>Supplier cost</dt><dd>{ghs(quote.product.supplierCostMinor)}</dd>
+     <dt>Contribution</dt><dd>{ghs((quote.externalReceivedMinor??0)-quote.product.supplierCostMinor)} before fees</dd>
+    </dl>
+    {reason.trim()&&<p className="break-words">{reason}</p>}
+    <p>We recheck availability, price and cost when you authorize. Changed terms require a new review.</p>
+    <p className="text-amber-200">Authorization charges the supplier wallet once. {quote.source==='admin_external'&&'By authorizing, you confirm that you independently verified this receipt.'}</p>
+    {error&&<p>If the result is uncertain, check Orders or retry this same authorization. A saved order will reopen without a second submission. Only edit details after ruling out an existing order.</p>}
+   </div>:<>
+    {busy&&!products.length?<p role="status">Checking catalogue…</p>:<>
+     {(!product||missingAccount)&&<p role="alert" className="text-amber-200">{missingAccount?'Linked customer unavailable. Reload before continuing.':'Package unavailable. Refresh or choose an available package.'}</p>}
+     <div className="flex items-center justify-between gap-2">
+      <label htmlFor="assisted-package" className="text-white font-medium">Network and package</label>
+      <button type="button" className="min-h-10 text-emerald-300" disabled={busy} onClick={()=>void loadCatalogue(assistance??undefined,productId)}>Refresh catalogue</button>
+     </div>
+     <select id="assisted-package" className={adminField} value={productId} disabled={busy||!!assistance} onChange={e=>setProductId(e.target.value)}>
+      {!product&&<option value={productId}>Choose an available package</option>}
+      {products.map(p=><option key={p.id} value={p.id}>{p.name} · {ghs(p.retailMinor)}</option>)}
+     </select>
+     {product&&<p className="text-xs">Retail {ghs(product.retailMinor)} · Supplier {ghs(product.supplierCostMinor)}</p>}
+    </>}
+    <label className={label}>Bundle recipient<input className={adminField} value={recipient} disabled={busy||!!assistance} inputMode="tel" placeholder="Ghana mobile number" onChange={e=>setRecipient(e.target.value)}/></label>
+    {customer&&<p>Linked customer · {customer.name} {customer.phone&&localPhone(customer.phone)}
+      {!assistance&&<button className="ml-2 underline" disabled={busy} onClick={()=>{setCustomer(null);setName('');setPhone('');}}>Unlink</button>}
+    </p>}
+    {(!customer||!customer.phone)&&<details className="space-y-2">
+     <summary className="cursor-pointer py-2">{name||phone?'Customer details':'Customer details (optional)'}</summary>
+     {!assistance&&!customer&&<>
+      <div className="flex gap-2"><input aria-label="Find customer" className={adminField} disabled={busy} value={customerSearch} onChange={e=>setCustomerSearch(e.target.value)} placeholder="Name, phone or email"/>
+       <AdminButton disabled={busy} onClick={()=>{if(customerSearch.trim().length<2)setError('Enter at least two characters to search for an account.');else void search();}}>Search</AdminButton></div>
+      {customers.map(u=><button key={u.id} className="block min-h-11 w-full border-b border-slate-800 text-left text-sm" disabled={busy} onClick={()=>{setCustomer(u);setName(u.name);setPhone(u.phone||'');}}>{u.name} · {u.phone||u.email}</button>)}
+     </>}
+     {!customer&&<label className={label}>Customer name<input className={adminField} value={name} disabled={busy} maxLength={100} onChange={e=>setName(e.target.value)}/></label>}
+     <label className={label}>Contact number<input className={adminField} value={phone} placeholder="Defaults to recipient" disabled={busy} inputMode="tel" onChange={e=>setPhone(e.target.value)}/></label>
+    </details>}
+    <label className={label}>Payment source<select className={adminField} value={source} disabled={busy||!!assistance} onChange={e=>setSource(e.target.value as AssistedSource)}>
+     <option value="admin_external">Payment collected externally</option>
+     <option value="complimentary">Complimentary · no customer payment</option>
+    </select></label>
+    {external?<div className="space-y-3 rounded-xl border border-slate-700 p-3">
+     <p>Before collecting money, check eligibility and the current total. Verify the actual receipt in your collection account.</p>
+     <AdminButton disabled={busy} onClick={()=>void precheck()}>Check eligibility and price</AdminButton>
+     {current&&<>
+      <p role="status">Current total {ghs(current.totalMinor)}{current.discountMinor>0?' including '+ghs(current.discountMinor)+' off with the Welcome Offer':''}.</p>
+      {current.paymentInstructions?<AdminButton disabled={busy} onClick={()=>void precheck(true)}>Copy payment instructions</AdminButton>:<p>Set up the authorized MTN MoMo account in Checkout assistance to copy payment instructions.</p>}
+      {copyResult}
+     </>}
+     <div className="grid gap-3 sm:grid-cols-2">
+      <label className={label}>Amount received (GH₵)<input className={adminField} inputMode="decimal" value={received} disabled={busy} onChange={e=>setReceived(e.target.value)}/></label>
+      <label className={label}>Transaction reference<input className={adminField} value={externalReference} disabled={busy} maxLength={160} onChange={e=>setExternalReference(e.target.value)}/></label>
+     </div>
+     <p className="text-xs">Paste the transaction ID from the original receipt. Keep PINs and one-time codes private.</p>
+     {current&&receivedMinor!==null&&current.totalMinor!==receivedMinor&&<p role="alert" className="text-amber-200">Received {ghs(receivedMinor)} · expected {ghs(current.totalMinor)}. Recheck the receipt before continuing.</p>}
+     {smsAvailable&&<label className="flex gap-2"><input type="checkbox" checked={transactionalSms} disabled={busy} onChange={e=>setTransactionalSms(e.target.checked)}/>The buyer agreed to receive order updates at {localPhone(phone||recipient)||'the contact number'}.</label>}
+    </div>:<p>The business covers the supplier cost. No customer payment, wallet debit or referral reward will be recorded.</p>}
+    <label className={label}>Note (optional)<input className={adminField} value={reason} disabled={busy} maxLength={1000} onChange={e=>setReason(e.target.value)}/></label>
+   </>}
+  </div>
+ </AdminSheet>}</>;
 }
 export function assistedReply(order:AdminOrderDetails,tracking=false) {
  const accepted=Boolean(order.supplier_order_id&&order.submitted_at);
@@ -214,8 +329,9 @@ export function AdminAssistedEvidence({order,token}:{order:AdminOrderDetails;tok
  }
  const reply=assistedReply(order);
  return <AdminPanel title="Assisted authorization">{error?<AdminError message={error}/>:!quote?<p role="status">Loading authorization…</p>:<div className="space-y-2 text-sm">
+  {order.failure_reason==='supplier_submission_uncertain'&&<AdminError message="Supplier acceptance is uncertain. Check this order and reconcile with the supplier before taking further action. Do not submit a replacement."/>}
   <p>{quote.source==='complimentary'?'Complimentary · no customer payment':'External payment · operator recorded'}</p>
-  <p>Authorized by {quote.actorId} · {new Date(quote.createdAt).toLocaleString()}</p>
+  <p>Authorized by {quote.actorId} · {new Date(order.created_at).toLocaleString()}</p>
   <p>Customer: {quote.customerName||'Guest'} · {localPhone(quote.customerPhone)}</p>
   <p>Reason: {quote.reason}</p>
   {quote.externalReference&&<p className="break-words">External evidence/reference: {quote.externalReference}</p>}

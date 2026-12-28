@@ -189,7 +189,12 @@ test('PostgreSQL Admin Notification Center: audiences, guests, own-device tests,
       assert.ok((await q(`SELECT opened_at FROM ${n}.events WHERE id=$1`, [result.eventId]))[0].opened_at);
       // One rule for every operator: admin's phone check lets admin2 resume in an emergency.
       assert.deepEqual(await service.setSettings('admin2', {paused: false, confirmed: true, reason: 'Phone verified by an operator test'}), {paused: false});
-      assert.deepEqual(await service.setSettings('admin', {paused: true, confirmed: true, reason: 'Back to paused for the remaining checks'}), {paused: true});
+      assert.deepEqual(await service.setSettings('admin', {paused: true, confirmed: true}), {paused: true});
+      const pauseAudit = await q(`SELECT metadata_safe_json FROM admin_audit_log WHERE action='notification_pause_changed' AND admin_user_id='admin' ORDER BY created_at DESC LIMIT 1`);
+      const metadata = JSON.parse(pauseAudit[0].metadata_safe_json);
+      assert.equal(metadata.reason, 'Paused customer notifications');
+      assert.equal(metadata.before.paused, false);
+      assert.equal(metadata.paused, true);
       const health = await service.health('admin');
       assert.equal(health.lastTest.id, result.eventId); assert.ok(health.lastTest.openedAt); assert.deepEqual(health.lastTest.states, {provider_accepted: 1});
       assert.equal((await service.health('admin2')).lastTest, null, 'each operator sees their own last test');
@@ -244,9 +249,9 @@ test('PostgreSQL Admin Notification Center: audiences, guests, own-device tests,
       // Cancel: everything still queued is cancelled, including a delivery a sender holds right now (counted as
       // possibly on its way); nothing revives a cancelled delivery afterwards.
       await pool!.query(`UPDATE ${n}.deliveries SET lease=gen_random_uuid(),lease_until=NOW()+interval '1 minute' WHERE id=(SELECT d.id FROM ${n}.deliveries d JOIN ${n}.events e ON e.id=d.event_id WHERE e.campaign_id=$1 AND d.state='queued' ORDER BY d.id LIMIT 1)`, [result.campaignId]);
-      await assert.rejects(() => service.cancelQueued('admin', {campaignId: result.campaignId, confirmed: true, reason: 'x'}), /safe reason/);
+      await assert.rejects(() => service.cancelQueued('admin', {campaignId: result.campaignId, confirmed: true, reason: '<x>'}), /safe reason/);
       await assert.rejects(() => service.cancelQueued('admin', {campaignId: result.campaignId, reason: 'Wrong page in the announcement'}), /safe reason/, 'needs explicit confirmation');
-      assert.deepEqual(await service.cancelQueued('admin', {campaignId: result.campaignId, confirmed: true, reason: 'Wrong page in the announcement'}), {success: true, cancelled: 2, inFlight: 1});
+      assert.deepEqual(await service.cancelQueued('admin', {campaignId: result.campaignId, confirmed: true, reason: 'Typo'}), {success: true, cancelled: 2, inFlight: 1});
       const audit = await q(`SELECT metadata_safe_json FROM admin_audit_log WHERE action='notification_announcements_cancelled' AND entity_id=$1`, [result.campaignId]);
       assert.equal(JSON.parse(audit[0].metadata_safe_json).cancelled, 2);
       const detail = await service.historyDetail('announcement', result.campaignId);

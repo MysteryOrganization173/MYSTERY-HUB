@@ -2,7 +2,7 @@ import {assistedBuyer,assistedSmsStart} from './assistedEvidence.js';
 import {buyingPatterns} from './buyingPatterns.js';
 import {SMS_BUYING_GROUPS} from '../../shared/smsStudio.js';
 import {studioTemplates} from './studio.js';
-import {SMS_STUDIO_TEMPLATES,smsChannelMention} from '../../shared/smsStudio.js';
+import {requiresPerformanceEvidence,smsChannelMention} from '../../shared/smsStudio.js';
 import type {PoolClient} from 'pg';
 import {createHash} from 'node:crypto';
 import {FinanceError} from '../db/financeStore.js';
@@ -16,7 +16,7 @@ import {permissionEvidence} from './permissions.js';
 import {arkeselConfig,canonicalCallback} from './arkesel.js';
 export const digest=(v:unknown)=>createHash('sha256').update(canonicalCallback(v)).digest('hex');
 export const strict=(v:any,keys:string[])=>{if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k)))throw new FinanceError('Unexpected SMS field.');};
-export function safeMessage(v:unknown){if(typeof v!=='string'||!v.trim()||v.length>1600||/[\x00-\x08\x0b\x0c\x0e-\x1f]|sk_(live|test)_|api.key\s*[:=]|Bearer\s|password\s*[:=]/i.test(v))throw new FinanceError('Enter a safe SMS message of up to1600 characters.');return v.trim();}
+export function safeMessage(v:unknown){if(typeof v!=='string'||!v.trim()||v.length>1600||/[\x00-\x08\x0b\x0c\x0e-\x1f]|sk_(live|test)_|api.key\s*[:=]|Bearer\s|password\s*[:=]/i.test(v))throw new FinanceError('Enter a safe SMS message of up to 1,600 characters.');return v.trim();}
 export function renderSms(body:string,values:Record<string,string>){const result=body.replace(/\{\{(\w+)\}\}/g,(_,key)=>{if(!values[key])throw new FinanceError('A required message fact is unavailable.');return values[key];});if(/\{\{|\}\}/.test(result))throw new FinanceError('Unrecognized message placeholder.');return safeMessage(result);}
 export type Recipient={phone:string;userId:string|null;orderId?:string;role:'buyer'|'recipient'|'test';templateId?:string};
 export async function suppressed(c:PoolClient,phone:string,userId?:string|null,purpose:SmsPurpose='operational'){return (await suppressedNumbers(c,[{phone,userId}],purpose)).has(phone);}
@@ -35,7 +35,7 @@ export async function suppressedNumbers(c:PoolClient,targets:{phone:string;userI
 
  return blocked;
 }
-export async function orderRecipients(c:PoolClient,orderId:string,templateId:string,allowRecipient=false,automatic=false):Promise<{body:string;recipients:Recipient[]}>{
+export async function orderRecipients(c:PoolClient,orderId:string,templateId:string,allowRecipient=false,automatic=false):Promise<{body:string;recipients:Recipient[];matched:number}>{
  const o=(await c.query(`SELECT o.* FROM orders o WHERE (o.id=$1 OR o.public_reference=$1) AND ${DIRECT_CONTACT_SQL} AND NOT EXISTS(SELECT 1 FROM order_test_fixtures f WHERE f.order_id=o.id)`,[orderId])).rows[0];
  const evidence=o?.payment_provider==='admin_external'&&assistedSmsStart()
    ? (await c.query('SELECT source,snapshot,created_at FROM public.admin_assisted_orders WHERE order_id=$1',[o.id])).rows[0] : null;
@@ -57,7 +57,7 @@ export async function orderRecipients(c:PoolClient,orderId:string,templateId:str
  // Routine registered notifications are buyer-only. Guest status copy is neutral.
  const allowed=[];for(const r of recipients){if((!arkeselConfig().enabled||!arkeselConfig().testOnly||arkeselConfig().testNumbers.includes(r.phone))&&!await suppressed(c,r.phone,r.userId,'transactional'))allowed.push(r);}
  const body=['order_processing','order_delivered','delivery_attention'].includes(id)?await transactionalMessage(c,o,id as any,!o.user_id&&!assisted):renderSms(t.body,{reference:o.public_reference,network:o.network,bundle:o.bundle_size_snapshot,site:'https://mysterybundlehub.com'});
- return {body,recipients:allowed};
+ return {body,recipients:allowed,matched:recipients.length};
 }
 export async function resolveAudience(c:PoolClient,input:any){
  strict(input,['filters','selected','numbers','purpose','body','templateId','templateVersion','orderId','channelUrl','channelConfirmed','claimConfirmed','claimEvidence','buyingGroup']);
@@ -65,21 +65,28 @@ export async function resolveAudience(c:PoolClient,input:any){
  const savedTemplate=input.templateId?(await c.query('SELECT * FROM mysteryhub_sms.templates WHERE id=$1',[input.templateId])).rows[0]:null;
  const template=input.templateId?studioTemplates(savedTemplate?[savedTemplate]:[]).find(t=>t.id===input.templateId&&t.enabled!==false):null;
  if(input.templateId&&(!template||template.version!==input.templateVersion))throw new FinanceError('Template changed. Reload and review.',409);
- if(purpose==='transactional'){if(!template?.locked||typeof input.orderId!=='string'||input.orderId.length>64)throw new FinanceError('Transactional messages require one genuine order and a locked approved template.');const result=await orderRecipients(c,input.orderId,template.id);return {...result,purpose,templateVersion:template.version,summary:{matched:result.recipients.length,unique:result.recipients.length,duplicates:0,invalid:0,excluded:0,resellerOrdersExcluded:0}};}
+ if(purpose==='transactional'){
+  if(!template?.locked||typeof input.orderId!=='string'||!input.orderId.trim()||input.orderId.trim().length>64)
+   throw new FinanceError('Transactional messages require one genuine order and a locked approved template.');
+  const {body,recipients,matched}=await orderRecipients(c,input.orderId.trim(),template.id);
+  return {body,recipients,purpose,templateVersion:template.version,summary:{
+   matched,unique:recipients.length,duplicates:0,invalid:0,excluded:matched-recipients.length,resellerOrdersExcluded:0,
+  }};
+ }
  if(template?.locked||template&&template.purpose!==purpose)throw new FinanceError('This template does not match the selected purpose.');
  const channel=template?.id==='channel_notice',usesChannel=channel||smsChannelMention(String(input.body||template?.body||''));const channelUrl=usesChannel?validateChannelUrl(input.channelUrl,input.channelConfirmed):'';
- if((SMS_STUDIO_TEMPLATES.find(t=>t.id===template?.id&&'requiresPerformanceEvidence' in t)||/instant|express|moving fast|fast delivery/i.test(String(input.body||template?.body||'')))&& (input.claimConfirmed!==true||typeof input.claimEvidence!=='string'||input.claimEvidence.trim().length<12||input.claimEvidence.length>300))throw new FinanceError('Confirm current service performance and record concise evidence for this announcement.');
+ if(requiresPerformanceEvidence(template?.id,String(input.body||template?.body||''))&& (input.claimConfirmed!==true||typeof input.claimEvidence!=='string'||!input.claimEvidence.trim()||/[\x00-\x1f]/.test(input.claimEvidence)||input.claimEvidence.length>300))throw new FinanceError('Confirm current service performance and record concise evidence for this announcement.');
  const body=renderSms(safeMessage(input.body||template?.body),{site:'https://mysterybundlehub.com',channel_url:channelUrl});if(purpose==='operational'&&/discount|promo.?code|special offer|giveaway|\boffers\b|need data|Friday Mystery Drop|payment confirmed|refund completed|guaranteed delivery/i.test(body))throw new FinanceError('Promotional or financial claims cannot be sent as a generic operational notice.');if(usesChannel&&((body.match(/(?:https?:\/\/)?(?:www\.)?whatsapp\.com\/channel\/[^\s]+/gi)||[]).some(url=>url.replace(/[.,;!]$/,'')!==channelUrl)||!body.includes(channelUrl)||(body.match(/https?:\/\/[^\s]+/gi)||[]).some(url=>url.replace(/[.,;!]$/,'')!==channelUrl)))throw new FinanceError('The announcement must contain the confirmed channel URL and no conflicting links.');if(!channel&&purpose==='operational'&&/join.{0,30}channel/i.test(body))throw new FinanceError('Use the dedicated channel relocation template and confirm its URL.');const filters=contactFilters(input.filters||{});if(filters.permission==='service_notice_review')throw new FinanceError('Clear the legacy service-notice filter and use SMS permission review.');const data=await ContactHubStore.query(filters,new Date(),c,true);
- if(data.total>10000)throw new FinanceError('Narrow this audience below10000 records.',413);
+ if(data.total>10000)throw new FinanceError('Narrow this audience below 10,000 records.',413);
  let rows=data.rows;
- if(input.selected!==undefined){if(!Array.isArray(input.selected)||!input.selected.length||input.selected.length>100||input.selected.some((s:any)=>typeof s?.id!=='string'||typeof s?.source!=='string'))throw new FinanceError('Select up to100 existing contacts.');rows=rows.filter(r=>input.selected.some((s:any)=>s.source===r.source&&s.id===r.id));if(rows.length!==input.selected.length)throw new FinanceError('Selected contacts changed. Refresh before review.',409);}
+ if(input.selected!==undefined){if(!Array.isArray(input.selected)||!input.selected.length||input.selected.length>100||input.selected.some((s:any)=>typeof s?.id!=='string'||typeof s?.source!=='string'))throw new FinanceError('Select up to 100 existing contacts.');rows=rows.filter(r=>input.selected.some((s:any)=>s.source===r.source&&s.id===r.id));if(rows.length!==input.selected.length)throw new FinanceError('Selected contacts changed. Refresh before review.',409);}
  if(input.buyingGroup!==undefined){
   if(typeof input.buyingGroup!=='string'||!Object.hasOwn(SMS_BUYING_GROUPS,input.buyingGroup)||filters.source!=='registered')throw new FinanceError('Choose a valid direct-account buying-pattern group.');
   const current=await buyingPatterns(c),eligible=new Set(current.customers.filter(r=>r.group===input.buyingGroup).map(r=>r.id));
   rows=rows.filter(r=>r.source==='registered'&&eligible.has(r.id));
   if(input.selected&&rows.length!==input.selected.length)throw new FinanceError('Buying-pattern audience changed. Refresh the group and review again.',409);
  }
- if(input.numbers!==undefined){if(!Array.isArray(input.numbers)||input.numbers.length>100||input.numbers.some((n:any)=>!canonicalGhanaPhone(n)))throw new FinanceError('Enter up to100 valid Ghana numbers.');const phones=[...new Set(input.numbers.map(canonicalGhanaPhone))];rows=rows.filter(r=>phones.includes(r.phone));for(const phone of phones)if(!rows.some(r=>r.phone===phone)&&arkeselConfig().testNumbers.includes(phone as string))rows.push({phone,id:phone,source:'test'} as any);}
+ if(input.numbers!==undefined){if(!Array.isArray(input.numbers)||input.numbers.length>100||input.numbers.some((n:any)=>!canonicalGhanaPhone(n)))throw new FinanceError('Enter up to 100 valid Ghana numbers.');const phones=[...new Set(input.numbers.map(canonicalGhanaPhone))];rows=rows.filter(r=>phones.includes(r.phone));for(const phone of phones)if(!rows.some(r=>r.phone===phone)&&arkeselConfig().testNumbers.includes(phone as string))rows.push({phone,id:phone,source:'test'} as any);}
  const accountData=await ContactHubStore.query(contactFilters({source:'registered'}),new Date(),c,true);if(accountData.total>10000)throw new FinanceError('Account permission evidence exceeds safe preparation limits.',413);
  const accounts=new Map(accountData.rows.filter(a=>a.phone&&a.status==='active'&&a.purchases>0&&a.smsPermission!=='sms_unsubscribed').map(a=>[a.phone,a]));
  // Suppression identity uses ALL related direct accounts, even when an opt-out makes

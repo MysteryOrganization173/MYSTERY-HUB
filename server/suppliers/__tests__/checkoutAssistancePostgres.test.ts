@@ -175,8 +175,8 @@ test('native checkout assistance migration and durable payment-safe cases',{skip
     client.release();
    }
   });
-  await t.test('two historical MTN cancellations are verified and audited for one standalone external authorization',async()=>{
-   const recipient='+233241113129',old='2026-10-29T10:00:00Z';
+  await t.test('two recent MTN cancellations are verified and audited for one standalone external authorization',async()=>{
+   const recipient='+233241113129',old=new Date().toISOString();
    const originals=['customer_closed_checkout','paystack_abandoned_reconciled'].map((reason,i)=>paymentOrder({
     recipient_phone:i? '0241113129':recipient,status:'cancelled',payment_status:'cancelled',
     failure_reason:reason,created_at:old,updated_at:old,manual_review:false,
@@ -225,6 +225,8 @@ test('native checkout assistance migration and durable payment-safe cases',{skip
      const successful=outcomes.filter(r=>r.status==='fulfilled');
      assert.equal(successful.length,1);assert.equal(dispatches,1);
      const authorized=successful[0].value;
+     await assert.rejects(AdminAssistedOrders.quote('assist-admin',{...input,externalReference:input.externalReference.toUpperCase()}),
+       new RegExp(authorized.order.public_reference));
      assert.equal(authorized.authorization.snapshot.assistanceReference,undefined);
      assert.deepEqual(authorized.authorization.snapshot.reconciledPaymentAttempts?.map(e=>e.orderId).sort(),originals.map(o=>o.id).sort());
      for(const original of originals)assert.equal((await OrdersStore.findOrder(original.id))?.payment_status,'cancelled');

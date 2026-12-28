@@ -161,8 +161,8 @@ export function AdminNotificationReadiness({ token, client, overview, onChanged 
           ? <>{queued ?? 'Queued announcement deliveries'} will not be sent. Anything already handed to the push service cannot be recalled. Order updates are not affected.</>
           : <>Customers and visitors stop receiving order updates and announcements until someone resumes. Anything still queued is held, not lost{queued ? `, including ${queued}; you can cancel those from Status` : ''}. Your own tests keep working.</>}
         warning={confirm === 'resume' ? <span className="flex gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />This turns on live delivery for real customers.</span> : undefined}
-        fields={[{ key: 'reason', label: 'Reason, for the audit log', minLength: 5, maxLength: 200, placeholder: confirm === 'resume' ? 'Phone checked; approved for live sending' : confirm === 'cancel' ? 'Wrong page in the announcement' : 'Maintenance' }]}
-        acknowledgement={confirm === 'resume' ? 'I checked notifications on a real phone and I approve live sending to customers.' : confirm === 'cancel' ? 'I understand these announcements will not be sent.' : 'I understand customers will not receive notifications while paused.'}
+        fields={[{ key: 'reason', label: 'Audit note', required: false, maxLength: 200, placeholder: confirm === 'resume' ? 'Phone checked; approved for live sending' : confirm === 'cancel' ? 'Wrong page in the announcement' : 'Maintenance' }]}
+        acknowledgement={confirm === 'resume' ? 'I checked notifications on a real phone and I approve live sending to customers.' : undefined}
         confirmLabel={confirm === 'resume' ? 'Resume sending' : confirm === 'cancel' ? 'Cancel queued announcements' : 'Pause sending'} tone={confirm === 'resume' ? 'primary' : 'danger'}
         busy={busy} error={error} onConfirm={values => void changePause(values)} onClose={() => { if (!busy) setConfirm(null); }} />}
     </AdminPanel>

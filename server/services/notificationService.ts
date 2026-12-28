@@ -48,7 +48,12 @@ async function withoutRecentRecipients(c:PoolClient,ids:{members:string[];guests
  return {members,guests};
 }
 /** A reason for the audit log: 5–200 characters, no markup, control characters or credential-like words. */
-function safeReason(input:any){if(input.confirmed!==true||typeof input.reason!=='string'||input.reason.trim().length<5||input.reason.length>200||/[<>\x00-\x1f]|Bearer|secret|password/i.test(input.reason))throw new FinanceError('Confirm with a safe reason (5–200 characters).');return input.reason.trim();}
+function safeReason(input:any, fallback:string) {
+ const note=input.reason===undefined?'':input.reason;
+ if(input.confirmed!==true||typeof note!=='string'||note.length>200||/[<>\x00-\x1f]|Bearer|secret|password/i.test(note))
+  throw new FinanceError('Confirm the action and use a safe reason of up to 200 characters if adding a note.');
+ return note.trim()||fallback;
+}
 /** The approved page an announcement opens; anything else falls back to the home page. */
 export const announcementPage=(value:unknown):AnnouncementDestination=>ANNOUNCEMENT_DESTINATIONS.includes(value as AnnouncementDestination)?value as AnnouncementDestination:'/';
 const requestKey=(value:unknown)=>typeof value==='string'&&/^[a-zA-Z0-9_-]{8,64}$/.test(value);
@@ -387,7 +392,7 @@ export class NotificationService {
   * before resuming. Anything a sender is handing to the push service at this moment cannot be recalled; it is counted
   * separately. Audited with the reason.
   */
- static async cancelQueued(actor:string,input:any){exact(input,['campaignId','confirmed','reason']);if(input.campaignId!==undefined)requireUuid(input.campaignId);const reason=safeReason(input);
+ static async cancelQueued(actor:string,input:any){exact(input,['campaignId','confirmed','reason']);if(input.campaignId!==undefined)requireUuid(input.campaignId);const reason=safeReason(input,'Cancelled queued announcements');
   return notificationTransaction(async c=>{const n=NOTIFICATIONS,campaign=input.campaignId??null;
    // Everything still queued is cancelled, including deliveries a sender holds right now: the worker never revives a
    // cancelled delivery, and records it as accepted only if the push service had already taken it.
@@ -395,14 +400,16 @@ export class NotificationService {
     WHERE e.id=q.event_id AND e.campaign_id IS NOT NULL AND ($1::uuid IS NULL OR e.campaign_id=$1) AND q.state IN ('queued','retry')
     RETURNING (q.lease_until IS NOT NULL AND q.lease_until>NOW()) AS busy`,[campaign])).rows;
    const cancelled=rows.length,inFlight=rows.filter(r=>r.busy).length;
-   await AdminAuditStore.record({adminUserId:actor,action:'notification_announcements_cancelled',entityType:'notification',entityId:campaign??'all_queued',metadata:{cancelled,in_flight:inFlight,reason}},c);
+   await AdminAuditStore.record({adminUserId:actor,action:'notification_announcements_cancelled',entityType:'notification',entityId:campaign??'all_queued',metadata:{cancelled,in_flight:inFlight,reason,source:'admin',outcome:'cancelled_queued'}},c);
    return {success:true,cancelled,inFlight};
   });
  }
  static async settings(){return (await db().query(`SELECT paused FROM ${NOTIFICATIONS}.settings WHERE id=TRUE`)).rows[0];}
- static async setSettings(actor:string,input:any){exact(input,['paused','confirmed','reason']);if(typeof input.paused!=='boolean')throw new FinanceError('Confirm pause/resume with a safe reason.');safeReason(input);return notificationTransaction(async c=>{
+ static async setSettings(actor:string,input:any){exact(input,['paused','confirmed','reason']);if(typeof input.paused!=='boolean')throw new FinanceError('Choose pause or resume.');const reason=safeReason(input,input.paused?'Paused customer notifications':'Resumed customer notifications');return notificationTransaction(async c=>{
   // Resuming is the activation step: it needs a phone that really showed and opened an operator test (last 30 days).
   if(input.paused===false&&!(await c.query(`SELECT 1 FROM ${NOTIFICATIONS}.events WHERE operator_test AND opened_at>NOW()-interval '30 days' LIMIT 1`)).rowCount)
    throw new FinanceError('Before resuming, verify a phone: send a test to your devices and open it from the notification.',409);
-  await c.query(`UPDATE ${NOTIFICATIONS}.settings SET paused=$1 WHERE id=TRUE`,[input.paused]);await AdminAuditStore.record({adminUserId:actor,action:'notification_pause_changed',entityType:'notification',entityId:'settings',metadata:{paused:input.paused,reason:input.reason}},c);return {paused:input.paused};});}
+  const previous=(await c.query(`SELECT paused FROM ${NOTIFICATIONS}.settings WHERE id=TRUE FOR UPDATE`)).rows[0];
+  if(!previous)throw new FinanceError('Notification settings are missing.',409);
+  await c.query(`UPDATE ${NOTIFICATIONS}.settings SET paused=$1 WHERE id=TRUE`,[input.paused]);await AdminAuditStore.record({adminUserId:actor,action:'notification_pause_changed',entityType:'notification',entityId:'settings',metadata:{before:{paused:previous.paused},paused:input.paused,reason,source:'admin',outcome:'saved'}},c);return {paused:input.paused};});}
 }

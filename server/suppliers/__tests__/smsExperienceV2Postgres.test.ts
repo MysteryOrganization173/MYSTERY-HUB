@@ -101,6 +101,9 @@ test('SMS experience V2 native lifecycle, recipients and release policy',{skip:!
     });
     await t.test('queued opt-out wins at dispatch and account-level withdrawal survives changed phone',async()=>{
       await clear();const o=await fresh();await expandSmsEvents();await db.query("INSERT INTO mysteryhub_sms.consents(user_id,phone,purpose,granted,source) VALUES('v2-buyer','+233591234567','transactional',false,'account_sms_settings')");
+      const version=(await SmsService.readiness()).templates.find(t=>t.id==='order_processing')!.version;
+      const preview=await SmsService.preview('v2-admin',{orderId:' '+o.id+' ',purpose:'transactional',templateId:'order_processing',templateVersion:version});
+      assert.equal(preview.matched,1);assert.equal(preview.excluded,1);assert.deepEqual(preview.recipients,[]);
       const before=sends;await smsTick(api);assert.equal(sends,before);assert.equal((await count(o.id))[0].state,'cancelled');
       await db.query("UPDATE users SET phone='0551234567' WHERE id='v2-buyer'");const c=await db.connect();try{assert.equal((await orderRecipients(c,o.id,'order_processing',false,true)).recipients.length,0);}finally{c.release();}
       await db.query("UPDATE users SET phone='0591234567' WHERE id='v2-buyer'");await db.query("INSERT INTO mysteryhub_sms.consents(user_id,phone,purpose,granted,source) VALUES('v2-buyer','+233591234567','transactional',true,'account_sms_settings')");

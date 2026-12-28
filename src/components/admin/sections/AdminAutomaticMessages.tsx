@@ -1,10 +1,12 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {AdminPanel,AdminButton,adminField} from '../ui/AdminUi';
+import {smsAllowances} from '../../../utils/smsReadiness';
 import {smsRequest} from '../../../services/smsCommunications';
 import {SMS_ACCOUNT_EVENTS,SMS_AUTO_EVENTS,SMS_DEFAULT_AUTO_EVENTS,SMS_EVENT_LABELS,SMS_SELECTABLE_EVENTS} from '../../../../shared/smsTransactional';
 
 export function AdminAutomaticMessages({token,ready,onRefresh}:{token:string;ready:any;onRefresh:()=>void}) {
   const [types,setTypes]=useState<string[]>([]),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+  const [error,setError]=useState('');
   const [versions,setVersions]=useState<Record<string,string>>({});
   const controller=useRef<AbortController|null>(null);
   useEffect(()=>()=>controller.current?.abort(),[]);
@@ -15,18 +17,25 @@ export function AdminAutomaticMessages({token,ready,onRefresh}:{token:string;rea
   },[ready?.settingsRevision,ready?.automaticTemplates?.map((t:any)=>t.version).join(',')]);
   if(!ready)return <AdminPanel title="Automatic messages"><p role="status">Loading automatic message settings...</p></AdminPanel>;
   const act=async(path:string,input:any,method='PUT')=>{
-    if(busy)return;const c=new AbortController();controller.current=c;setBusy(true);setNotice('');
+    if(busy)return;const c=new AbortController();controller.current=c;setBusy(true);setNotice('');setError('');
     try{await smsRequest(token,path,input,method,c.signal);if(!c.signal.aborted){setNotice('Saved. The displayed policy will refresh.');onRefresh();}}
-    catch(e){if(!c.signal.aborted)setNotice((e as Error).message);}finally{if(!c.signal.aborted)setBusy(false);}
+    catch(e){if(!c.signal.aborted)setError((e as Error).message);}finally{if(!c.signal.aborted)setBusy(false);}
   };
   const save=(enabled:boolean,paused=ready.paused)=>void act('settings',{paused,autoEnabled:enabled,recipientUpdates:false,
     autoTypes:types,expectedRevision:ready.settingsRevision,confirmed:true});
-  const canActivate=ready.automaticActivationReady??(ready.sendReady&&ready.autoConfigured);
+  const canActivate=ready.automaticActivationReady;
+  const allowance=smsAllowances(ready);
+  const active=ready.autoEnabled&&!ready.paused;
+  const enable=()=>{
+    const action=ready.paused?'Resume SMS for the whole account, including queued manual messages, and enable selected automatic updates?':
+      'Enable these automatic SMS updates for new eligible activity?';
+    if(window.confirm(action))save(true,false);
+  };
   const renderChoice=(kind:string)=><label key={kind} className="flex min-h-12 items-center gap-3 rounded-xl border border-slate-700 px-3 py-2"><input type="checkbox" checked={types.includes(kind)} onChange={e=>setTypes(e.target.checked?[...types,kind]:types.filter(t=>t!==kind))}/><span>{SMS_EVENT_LABELS[kind]}</span></label>;
   return <div className="space-y-4">
     <AdminPanel title="Automatic SMS">
       <div className="space-y-4 text-sm">
-        <p className={ready.autoEnabled?'text-emerald-200':'text-amber-200'}>{ready.autoEnabled&&!ready.paused?(canActivate?'Automatic order messages are on.':'Automatic order messages are enabled but unavailable.'):'Automatic order messages are off.'} {ready.paused?'SMS is paused.':''}</p>
+        <p className={ready.autoEnabled?'text-emerald-200':'text-amber-200'}>{ready.autoEnabled&&!ready.paused?(canActivate?'Automatic messages are on.':'Automatic messages are enabled but unavailable.'):'Automatic messages are off.'} {ready.paused?'SMS is paused.':''}</p>
         {ready.automaticSenderId&&<p>Automatic sender: {ready.automaticSenderId}</p>}
         <p className="text-slate-300">Account customers receive updates on their account number. Guests receive neutral updates on the bundle recipient number. Explicit SMS opt-outs apply. Web Push permission is separate.</p>
         <fieldset className="space-y-2"><legend className="mb-2 font-semibold">Order updates</legend>
@@ -38,19 +47,24 @@ export function AdminAutomaticMessages({token,ready,onRefresh}:{token:string;rea
         <p className="text-xs text-slate-400">Wallet confirmations use verified credits. New-browser sign-in alerts send at most once per account in 24 hours.</p>
         <p className="text-xs text-slate-400">One received/processing update, then delivery. Fast deliveries skip stale processing messages. Refunds are optional and off in the rollout default. Registered recipient updates, automatic marketing and reminders are off.</p>
         <div className="flex flex-wrap gap-2">
-          <AdminButton disabled={busy||!ready.installed} onClick={()=>save(ready.autoEnabled)}>Save selected policy</AdminButton>
-          <AdminButton variant="primary" disabled={busy||!canActivate||!types.length} onClick={()=>{if(window.confirm('Enable the selected SMS updates for new eligible activity?'))save(true,false);}}>Enable selected automatic updates</AdminButton>
-          <AdminButton disabled={busy||!ready.autoEnabled} onClick={()=>save(false)}>Turn automatic updates off</AdminButton>
+          <AdminButton disabled={busy||!ready.installed||(active&&!types.length)} onClick={()=>save(active)}>Save selected policy</AdminButton>
+          {!active&&<AdminButton variant="primary" disabled={busy||!canActivate||!types.length} onClick={enable}>Enable selected automatic updates</AdminButton>}
+          {ready.autoEnabled&&<AdminButton disabled={busy} onClick={()=>save(false)}>Turn automatic updates off</AdminButton>}
         </div>
+        {!types.length&&<p className="text-amber-200">Select an event to enable updates. To stop automatic messages, use the turn-off control.</p>}
+        <p className="text-xs text-slate-400">{active?'Saving applies the selected events immediately.':'Saving a policy keeps automatic updates off.'} {ready.paused?'Enabling updates also resumes manual SMS.':''} Remaining automatic allowance today · {allowance.automatic??'Unknown'} credits within the shared daily limit.</p>
+        {allowance.automatic===0&&<p className="text-amber-200">No automatic allowance remains. Check daily limits before expecting deliveries.</p>}
+        {error&&<p role="alert" className="break-words text-rose-300">{error}</p>}
         <p className="text-xs text-slate-400">Order rollout began {ready.cutoff?new Date(ready.cutoff).toLocaleString():'when automatic updates were enabled'}. Adding an order event starts a new order cutoff. Daily automatic limit is {ready.limits?.autoDailyCredits} credits, with a {ready.limits?.lowCreditThreshold}-credit reserve.</p>
         {!ready.autoConfigured&&<p className="text-amber-200">The server automatic-message gate is off. Saving a policy does not change the server gate.</p>}
-        {ready.autoConfigured&&!canActivate&&<p className="text-amber-200">Check the automatic sender approval, signing, and worker in Settings / Readiness.</p>}
+        {ready.autoConfigured&&!canActivate&&<p className="text-amber-200">Check the automatic allowance, sender approval, signing and worker in Settings / Readiness.</p>}
         {notice&&<p role="status" className="break-words text-emerald-200">{notice}</p>}
       </div>
     </AdminPanel>
     <AdminPanel title="Approved automatic wording">
       <p className="mb-4 text-sm text-slate-300">Compare and publish reviewed wording. Every network, bundle and number comes from the order. Sent messages stay unchanged; pending messages are rechecked. These are examples.</p>
       <div className="grid gap-4 lg:grid-cols-2">{(ready.automaticTemplates||[]).map((t:any)=>{
+        if(!t.variants?.length)return <p key={t.id}>{t.title||t.id} wording is unavailable.</p>;
         const selected=t.variants.find((v:any)=>v.id===(versions[t.id]||t.wordingId))||t.variants[0];
         return <article key={t.id} className="min-w-0 rounded-2xl border border-slate-700 p-4 space-y-3">
           <h3 className="font-semibold">{SMS_EVENT_LABELS[t.id]}</h3>

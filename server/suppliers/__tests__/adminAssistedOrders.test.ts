@@ -28,8 +28,10 @@ test('external qualification is read-only and rejects wrong receipt amounts and 
  assert.equal(OrdersStore.adminDevOrders().length,0);
  await assert.rejects(Service.quote('admin',input({...external,externalReceivedMinor:498})),/amount received/);
  const quote=await Service.quote('admin',input(external));
- await Service.confirm('admin',confirm(quote.id));
- const replay=await Service.quote('admin',input({...external,externalReference:'SYNTHETIC-RECEIPT-373',recipient:'0262222222'}));
+ const reuse=input({...external,externalReference:'SYNTHETIC-RECEIPT-373',recipient:'0262222222'});
+ const replay=await Service.quote('admin',reuse);
+ const authorized=await Service.confirm('admin',confirm(quote.id));
+ await assert.rejects(Service.quote('admin',reuse),new RegExp(authorized.order.public_reference));
  await assert.rejects(Service.confirm('admin',confirm(replay.id)),/already authorized/);
  assert.equal(posts,1);
 });
@@ -93,4 +95,81 @@ test('a different active bundle on the same network blocks payment instructions 
  await assert.rejects(Service.checkExternalOrder({productId:'at-1gb',recipient:'0261111111'}),/matches this recipient/);
  await assert.rejects(Service.quote('admin',input({source:'admin_external',externalReference:'another-receipt',externalReceivedMinor:499})),/matches this recipient/);
  assert.equal(posts,1);
+});
+
+test('minimal guest order derives a reason, defaults contact to recipient and never invents a payment',async()=>{
+ const q=await Service.quote('admin',{productId:'at-1gb',recipient:'026 111 1111',source:'complimentary'});
+ assert.equal(q.customerPhone,q.recipient);
+ assert.match(q.reason,/complimentary/i);
+ const {order}=await Service.confirm('admin',confirm(q.id));
+ assert.equal(order.payment_status,'not_required');
+ assert.equal(order.amount,0);
+ assert.equal(posts,1);
+});
+
+test('one real reference and matching amount suffice for an external order, notes can be short',async()=>{
+ const external={source:'admin_external',externalReceivedMinor:499,externalReference:' X '};
+ const q=await Service.quote('admin',input({...external,reason:undefined}));
+ assert.match(q.reason,/external/i);
+ assert.equal(q.externalReference,'X');
+ assert.equal((await Service.quote('admin',input({...external,reason:'Y'}))).reason.includes('Y'),true);
+ await assert.rejects(Service.quote('admin',input({...external,externalReference:'   '})),/evidence/);
+ await assert.rejects(Service.quote('admin',input({...external,externalReceivedMinor:498})),/4.98.*4.99/);
+ assert.equal((await Service.confirm('admin',confirm(q.id))).order.payment_status,'recorded');
+ assert.equal(posts,1);
+});
+
+test('automatic renewal still pins costs and order identity across retries',async()=>{
+ const q=await Service.quote('admin',input());
+ const stored=AdminAssistedStore.quote;
+ AdminAssistedStore.quote=async()=>({...q,expiresAt:'2000-01-01T00:00:00Z'});
+ const body={...confirm(q.id),refreshIfUnchanged:true};
+ try{
+   cost=410;
+   await assert.rejects(Service.confirm('admin',body),/3.90.*4.10/);
+   assert.equal(posts,0);
+   cost=390;
+   const order=(await Service.confirm('admin',body)).order;
+   assert.equal((await Service.confirm('admin',body)).order.id,order.id);
+   assert.equal(posts,1);
+ }finally{AdminAssistedStore.quote=stored;}
+});
+
+test('disabled SMS does not block HTTP review and idempotent authorization of a guest receipt',async()=>{
+ const original=process.env.ARKESEL_ASSISTED_TRANSACTIONAL_ENABLED;
+ process.env.ARKESEL_ASSISTED_TRANSACTIONAL_ENABLED='false';
+ const post=async(path:string,body:unknown)=>{
+   const response=await fetch(base+'/api/admin/operations/assisted/'+path,{
+     method:'POST',headers:{Authorization:'Bearer admin-token','Content-Type':'application/json'},body:JSON.stringify(body),
+   });
+   assert.equal(response.status,200);
+   return response.json();
+ };
+ try{
+   const {quote}=await post('quotes',{productId:'at-1gb',recipient:'233261111111',source:'admin_external',
+     externalReference:'ABC/42-9',externalReceivedMinor:499,transactionalSms:true});
+   assert.equal(quote.customerPhone,quote.recipient);
+   assert.equal(quote.transactionalSms,undefined);
+   const body={...confirm(quote.id),refreshIfUnchanged:true};
+   const first=await post('orders',body),second=await post('orders',body);
+   assert.equal(first.order.id,second.order.id);
+   assert.equal(first.order.payment_status,'recorded');
+   assert.equal(posts,1);
+ }finally{
+   if(original===undefined)delete process.env.ARKESEL_ASSISTED_TRANSACTIONAL_ENABLED;
+   else process.env.ARKESEL_ASSISTED_TRANSACTIONAL_ENABLED=original;
+ }
+});
+
+test('supplier outage, eligibility failure and offer mismatch are actionable without leaking provider errors',async()=>{
+ const preflight=FulfilmentService.preflightCheck;
+ try{
+   FulfilmentService.preflightCheck=async()=>{throw Error('private supplier diagnostic');};
+   await assert.rejects(Service.quote('admin',input()),/supplier is unavailable/);
+   FulfilmentService.preflightCheck=async()=>({allowed:false,code:'BENEFICIARY_NOT_ELIGIBLE'});
+   await assert.rejects(Service.quote('admin',input()),/ineligible/);
+   FulfilmentService.preflightCheck=async()=>({allowed:true,supplierCostMinor:390,supplierOfferRef:'revised'});
+   await assert.rejects(Service.quote('admin',input()),/offer or cost changed/);
+   assert.equal(posts,0);
+ }finally{FulfilmentService.preflightCheck=preflight;}
 });
