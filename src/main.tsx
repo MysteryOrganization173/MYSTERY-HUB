@@ -1,3 +1,4 @@
+import {enabled,toolsPath} from './tools/routes';
 import { developerPath } from './developers/routes';
 import { EARLY_OPERATING_KEY } from './utils/startupHints';
 import { OperatingModeContext } from './context/OperatingMode';
@@ -47,8 +48,10 @@ async function renderStorefront(status: StorefrontStatus) {
   const operations = status.operating.revision !== 'unavailable';
   const fullOperations = operations && status.operating.mode === 'FULL_PLATFORM';
   const developers = developerPath(fullOperations ? status.presentation : 'DATA_ONLY_WEBSITE', window.location.pathname, params);
-  const information = developers || websiteInformationPath(status.presentation, window.location.pathname, new URLSearchParams(window.location.search));
-  if (!information && (window.location.pathname.startsWith('/developers/') || !fullOperations || status.presentation === 'DATA_ONLY_WEBSITE')) {
+  const requested = toolsPath.test(location.pathname);
+  const tools = requested && enabled && status.presentation === 'FULL_WEBSITE' && fullOperations && !status.provisionalRecovery && !isolatedTemplateId;
+  const information = tools || developers || websiteInformationPath(status.presentation, window.location.pathname, new URLSearchParams(window.location.search));
+  if (!information && (requested || window.location.pathname.startsWith('/developers/') || !fullOperations || status.presentation === 'DATA_ONLY_WEBSITE')) {
     document.title = 'Service temporarily unavailable | Mystery Hub';
     let robots = document.querySelector<HTMLMetaElement>('meta[data-storefront-unavailable]');
     if (!robots) {
@@ -73,7 +76,8 @@ async function renderStorefront(status: StorefrontStatus) {
   const creatorPath = /^\/greetings\/?$/i.test(window.location.pathname);
   // Mystery Countdown (3.7.1): its own small surface, with the same path rule as the server's head for /countdown.
   const countdownPath = /^\/countdown\/?$/i.test(window.location.pathname);
-  const surface: Promise<ReactElement> = developers ? import('./developers/Portal').then(({Portal}) => <Portal />)
+  const surface: Promise<ReactElement> = tools ? import('./tools/ToolsApp').then(({ToolsApp}) => <ToolsApp />)
+    : developers ? import('./developers/Portal').then(({Portal}) => <Portal />)
     : shortCode ? import('./components/common/CampaignRedirect').then(({CampaignRedirect})=><CampaignRedirect code={shortCode}/>)
     : greetingPath ? Promise.all([import('./greetings/RecipientPage'), import('./greetings/greetings.css')]).then(([{RecipientPage}]) => <RecipientPage path={window.location.pathname} />)
     : creatorPath ? Promise.all([import('./greetings/CreatorPage'), import('./greetings/greetings.css')]).then(([{CreatorPage}]) => <CreatorPage search={window.location.search} />)

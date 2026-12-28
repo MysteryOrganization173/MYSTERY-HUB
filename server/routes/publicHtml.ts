@@ -1,3 +1,8 @@
+import { discovery,toolsHtml } from '../../src/tools/discovery.js';
+import { directory,resolveTool } from '../../src/tools/registry.js';
+import { websitePresentation } from '../services/websitePresentation.js';
+import { operatingStatus } from '../services/operatingMode.js';
+import { existsSync } from 'node:fs';
 import { websiteInformationPath } from '../../shared/websitePresentation.js';
 import { developerPath, pageNames } from '../../src/developers/routes.js';
 import {dataOnlySocialHead, pageIndexingHead} from '../../src/utils/socialMetadata.js';
@@ -16,11 +21,37 @@ export function createPublicHtmlRouter(distDirectory: string, readers: PublicMet
   const router = express.Router();
   const index = readFileSync(path.join(distDirectory, 'index.html'), 'utf8');
   router.use('/api', (_req, res) => { res.status(404).set('Cache-Control', 'no-store').json({ error: 'API route not found.' }); });
+  // Only advertise files from an opted-in build. Recheck runtime policy before serving
+  // generated pages, including explicit /index.html requests during recovery.
+  const builtTools = existsSync(path.join(distDirectory, 'tools/index.html')) &&
+    readFileSync(path.join(distDirectory, 'tools/index.html'), 'utf8').includes('id="mt-schema"');
+  const minimalMap = discovery({}).sitemap;
+  router.get(/^\/(?:tools(?:\/.*)?|sitemap\.xml)$/, async (req, res) => {
+    res.set('Cache-Control','no-store');
+    const map = req.path === '/sitemap.xml';
+    const t = /^\/tools(?:\/index\.html|\/)?$/.test(req.path) ? directory : resolveTool(req.path);
+    try {
+      const status = res.locals.operatingStatus ?? (map && builtTools && !res.locals.recoveryPresentation ? await operatingStatus() : undefined);
+      const full = builtTools && !res.locals.recoveryPresentation && status?.mode === 'FULL_PLATFORM' &&
+        status.revision !== 'unavailable' && await websitePresentation() === 'FULL_WEBSITE';
+      if (map) {
+        res.type('application/xml').send(full ? discovery({VITE_WEBSITE_PRESENTATION:'FULL_WEBSITE',VITE_TOOLS_ENABLED:'true'}).sitemap : minimalMap);
+        return;
+      }
+      if (full && t) {
+        res.type('html').send(toolsHtml(index,t,true));
+        return;
+      }
+    } catch { /* Do not fall through to generated files if readiness cannot be established. */ }
+    if (map) { res.type('application/xml').send(minimalMap); return; }
+    res.status(t ? 503 : 404).set('X-Robots-Tag','noindex, nofollow').type('html').send(
+      '<!doctype html><html lang="en"><title>Unavailable | Mystery Hub</title><h1>Tool unavailable</h1><a href="/">Mystery Hub</a></html>');
+  });
   const staticFiles = express.static(distDirectory, { index: false, redirect: false, dotfiles: 'deny', setHeaders(res, file) {
     res.setHeader('Cache-Control', file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'public, max-age=3600');
   } });
   // Generated entry HTML still needs query-aware preview/noindex policy on the web service.
-  router.use((req, res, next) => ['/index.html', '/app/index.html'].includes(req.path) ? next() : staticFiles(req, res, next));
+  router.use((req, res, next) => req.path.endsWith('/index.html') ? next() : staticFiles(req, res, next));
   router.get('*', async (req, res) => {
     res.set('Cache-Control', 'no-store').set('X-Content-Type-Options', 'nosniff');
     if ((/\.[^/]+$/.test(req.path) && !req.path.endsWith('/index.html')) || req.path.startsWith('/assets/')) {
