@@ -245,6 +245,11 @@ snap("ready")
 assert len(pdf()) == 3
 go("images-to-pdf")
 load("a.jpg")
+# A restored page and transient API outage must not remount an open project.
+p.unroute("**/api/operating-mode")
+p.route("**/api/operating-mode", lambda route: route.fulfill(status=503, body=""))
+with p.expect_response("**/api/operating-mode"):
+    p.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))")
 hit("Rotate a.jpg")
 hit("Create PDF")
 out = pdf()

@@ -1,4 +1,4 @@
-import {enabled,toolsPath} from './tools/routes';
+import {allowTools, enabled, toolsPath, ToolsVisibility} from './tools/routes';
 import { developerPath } from './developers/routes';
 import { EARLY_OPERATING_KEY } from './utils/startupHints';
 import { OperatingModeContext } from './context/OperatingMode';
@@ -42,6 +42,7 @@ async function readOperatingStatus(initial = false): Promise<StorefrontStatus> {
 
 const root = createRoot(document.getElementById('root')!);
 let currentSurface = 0;
+let toolsOpen = false;
 
 async function renderStorefront(status: StorefrontStatus) {
   const renderId = ++currentSurface;
@@ -49,7 +50,9 @@ async function renderStorefront(status: StorefrontStatus) {
   const fullOperations = operations && status.operating.mode === 'FULL_PLATFORM';
   const developers = developerPath(fullOperations ? status.presentation : 'DATA_ONLY_WEBSITE', window.location.pathname, params);
   const requested = toolsPath.test(location.pathname);
-  const tools = requested && enabled && status.presentation === 'FULL_WEBSITE' && fullOperations && !status.provisionalRecovery && !isolatedTemplateId;
+  const visible = enabled && allowTools(status, deployedPresentation, toolsOpen);
+  const tools = requested && visible && !isolatedTemplateId;
+  toolsOpen = tools;
   const information = tools || developers || websiteInformationPath(status.presentation, window.location.pathname, new URLSearchParams(window.location.search));
   if (!information && (requested || window.location.pathname.startsWith('/developers/') || !fullOperations || status.presentation === 'DATA_ONLY_WEBSITE')) {
     document.title = 'Service temporarily unavailable | Mystery Hub';
@@ -69,7 +72,7 @@ async function renderStorefront(status: StorefrontStatus) {
     return;
   }
   document.querySelector('meta[data-storefront-unavailable]')?.remove();
-  if (fullOperations && status.presentation === 'FULL_WEBSITE') captureCampaignToken();
+  if (!tools && fullOperations && status.presentation === 'FULL_WEBSITE') captureCampaignToken();
   const shortCode=!isolatedTemplateId && window.location.pathname.match(/^\/c\/([^/]+)\/?$/)?.[1];
   // Mystery Greetings: the recipient page (/g/…, the same paths the server answers with greeting metadata) and the creator.
   const greetingPath = /^\/g(?:\/|$)/i.test(window.location.pathname);
@@ -90,8 +93,10 @@ async function renderStorefront(status: StorefrontStatus) {
 
   const content = await surface;
   if (renderId !== currentSurface) return;
-  root.render(<OperatingModeContext.Provider key={developers ? 'developers' : [operations, status.operating.mode, status.operating.provisionalAccounts, status.operating.newPaystackPayments, status.presentation].join(':')} value={status.operating}>
-    <WebsitePresentationContext.Provider value={status.presentation}>{content}</WebsitePresentationContext.Provider>
+  root.render(<OperatingModeContext.Provider key={tools ? 'tools' : developers ? 'developers' : [operations, status.operating.mode, status.operating.provisionalAccounts, status.operating.newPaystackPayments, status.presentation].join(':')} value={status.operating}>
+    <WebsitePresentationContext.Provider value={status.presentation}>
+      <ToolsVisibility.Provider value={visible}>{content}</ToolsVisibility.Provider>
+    </WebsitePresentationContext.Provider>
   </OperatingModeContext.Provider>);
 }
 
@@ -108,9 +113,9 @@ async function boot() {
     checkedAt = Date.now();
     checking = true;
     try {
-      if (restored) await renderStorefront(fallback);
+      if (restored && !toolsOpen) await renderStorefront(fallback);
       const next = await readOperatingStatus();
-      if (restored || next.presentation !== status.presentation || next.provisionalRecovery !== status.provisionalRecovery ||
+      if (restored || next.remotePresentation !== status.remotePresentation || next.presentation !== status.presentation || next.provisionalRecovery !== status.provisionalRecovery ||
         next.operating.mode !== status.operating.mode || next.operating.provisionalAccounts !== status.operating.provisionalAccounts || next.operating.newPaystackPayments !== status.operating.newPaystackPayments ||
           (next.operating.revision === 'unavailable') !== (status.operating.revision === 'unavailable')) await renderStorefront(next);
       status = next;

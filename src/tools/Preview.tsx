@@ -5,6 +5,7 @@ import type { Options, Page } from './model';
 let queue = Promise.resolve();
 export function Preview({ source, page, options }: { source: Source; page: Page; options: Options }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const [ready, markReady] = useState(false);
   const [failed, error] = useState(false);
   useEffect(() => {
     const canvas = ref.current!;
@@ -12,6 +13,7 @@ export function Preview({ source, page, options }: { source: Source; page: Page;
     const observer = new IntersectionObserver(
       ([entry]) => {
         active?.abort();
+        markReady(false);
         if (!entry.isIntersecting) {
           canvas.width = canvas.height = 0;
           return;
@@ -22,6 +24,7 @@ export function Preview({ source, page, options }: { source: Source; page: Page;
           error(false);
           try {
             await render(canvas, source, page, options, controller.signal);
+            if (!controller.signal.aborted) markReady(true);
           } catch {
             if (!controller.signal.aborted) error(true);
           }
@@ -38,7 +41,8 @@ export function Preview({ source, page, options }: { source: Source; page: Page;
   }, [source, page, options]);
   return (
     <>
-      <canvas ref={ref} />
+      <canvas ref={ref} hidden={!ready} />
+      {!ready && !failed && <small>Loading preview…</small>}
       {failed && <span>Preview unavailable</span>}
     </>
   );

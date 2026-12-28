@@ -52,6 +52,8 @@ try {
   assert.equal(titles.size, tools.length);
   assert.equal((await get('/tools/nonexistent')).status, 404);
   mode = 'DATA_ONLY';
+  assert.equal((await get('/tools')).status, 200);
+  process.env.VITE_WEBSITE_PRESENTATION = 'DATA_ONLY_WEBSITE';
   assert.equal((await get('/tools')).status, 503);
   assert.equal((await get('/tools/merge-pdf/index.html')).status, 503);
   assert.doesNotMatch(await (await get('/sitemap.xml')).text(), /tools/);

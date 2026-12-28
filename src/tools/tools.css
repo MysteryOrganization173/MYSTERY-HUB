@@ -446,6 +446,9 @@
     font-size: 13px;
     overflow-wrap: anywhere;
   }
+  & .mt-swipe {
+    display: none;
+  }
   & .mt-pages {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
@@ -484,7 +487,8 @@
   }
   & .mt-tile .mt-controls button {
     padding: 0;
-    min-width: 41px;
+    min-width: 44px;
+    min-height: 44px;
   }
   & .mt-error {
     padding: 14px;
@@ -652,14 +656,20 @@
     & article .mt-art {
       margin-bottom: 12px;
     }
+    & .mt-swipe {
+      display: block;
+      font-size: 13px;
+      margin-top: 14px;
+    }
     & .mt-pages {
+      margin-top: 6px;
       display: flex;
       overflow: auto;
       scroll-snap-type: x proximity;
       padding: 5px;
     }
     & .mt-tile {
-      min-width: 183px;
+      min-width: 191px;
       scroll-snap-align: start;
     }
   }
@@ -694,7 +704,7 @@
       font-size: 27px;
     }
     & nav a {
-      font-size: 11px;
+      font-size: 12px;
     }
     & footer span {
       gap: 4px;

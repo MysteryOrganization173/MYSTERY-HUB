@@ -416,6 +416,11 @@ export default function Workspace({
                 </>
               )}
             </div>
+            {pages.length > 1 && (
+              <p className="mt-swipe">
+                Swipe to see all {pages.length} {merge ? 'files' : image ? 'images' : 'pages'}
+              </p>
+            )}
             <div className="mt-pages">
               {pages.map((p, i) => {
                 const s = inputs.current.get(p.source)!;
@@ -450,7 +455,10 @@ export default function Workspace({
                       }}
                     >
                       <Preview source={s} page={p} options={opts} />
-                      <span>{label}</span>
+                      <span>
+                        {checked && <span aria-hidden="true">✓ </span>}
+                        {label}
+                      </span>
                       {multiple && (
                         <small>
                           {merge ? s.count + ' pages · ' : ''}

@@ -109,3 +109,27 @@ test('Visible HTML, social metadata and JSON-LD use the registry', () => {
     assert.equal(graph['@graph'][0].itemListElement.at(-1).item, head(t).url);
   }
 });
+
+import { allowTools } from '../../../src/tools/routes';
+import { resolveStorefrontStatus } from '../../../src/utils/storefrontStatus';
+
+test('Presentation gates new Tools access independently of payments, without dropping active projects on transient outages', () => {
+  const full = {
+    mode: 'DATA_ONLY',
+    databaseAvailable: true,
+    revision: 'fixture',
+    newPaystackPayments: false,
+    presentation: 'FULL_WEBSITE',
+  };
+  const status = resolveStorefrontStatus(full, undefined);
+  assert.equal(allowTools(status, undefined), true);
+  const outage = resolveStorefrontStatus(undefined, undefined);
+  assert.equal(allowTools(outage, undefined), false);
+  assert.equal(allowTools(outage, undefined, true), true);
+  assert.equal(allowTools(outage, 'FULL_WEBSITE'), true);
+  for (const deployed of [undefined, 'FULL_WEBSITE']) {
+    const restricted = resolveStorefrontStatus({ ...full, presentation: 'DATA_ONLY_WEBSITE' }, deployed);
+    assert.equal(allowTools(restricted, deployed, true), false);
+    assert.equal(allowTools(resolveStorefrontStatus(full, deployed, true), deployed, true), false);
+  }
+});

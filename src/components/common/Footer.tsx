@@ -1,4 +1,4 @@
-import {enabled as toolsEnabled} from '../../tools/routes';
+import {useToolsVisibility} from '../../tools/routes';
 import { useFullOperations } from '../../context/OperatingMode';
 import React, { useState } from 'react';
 import { BrandLogo } from './BrandLogo';
@@ -22,6 +22,7 @@ type FooterLink = { label: string; page: ActivePage; note?: string; open?: () =>
 export const Footer: React.FC = () => {
   const { setActivePage, openDataPage } = useApp();
   const fullOperations = useFullOperations();
+  const toolsEnabled = useToolsVisibility();
   const [installed] = useState(isInstalledApp);
   const year = new Date().getFullYear();
   const { contact } = BUSINESS_CONFIG;
@@ -99,7 +100,7 @@ export const Footer: React.FC = () => {
               <div key={column.title} className={column.title === 'Help' ? 'col-span-2 sm:col-span-1' : undefined}>
                 <h2 className="mh-footer-heading">{column.title}</h2>
                 <ul className={column.title === 'Help' ? 'flex flex-wrap gap-x-6 sm:block' : undefined}>
-                  {column.title === 'Help' && toolsEnabled && fullOperations && <li><a href="/tools" className={linkClass}>Tools</a></li>}
+                  {column.title === 'Help' && toolsEnabled && <li><a href="/tools" className={linkClass}>Tools</a></li>}
                   {column.title === 'Help' && <li><a href="/developers" className={linkClass}>Developers</a></li>}
                   {column.links.map(link => (
                     <li key={link.label}>

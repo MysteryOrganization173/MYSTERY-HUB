@@ -1,4 +1,5 @@
-import { CodeXml, ArrowUpRight } from 'lucide-react';
+import { useToolsVisibility } from '../../tools/routes';
+import { FileStack, CodeXml, ArrowUpRight } from 'lucide-react';
 import React from 'react';
 import './homepage.css';
 import '../offers/welcomeAdvert.css';
@@ -22,6 +23,7 @@ import { DataOnlyHome } from './DataOnlyHome';
 export const HomePage: React.FC<{dataOnly?:boolean}> = ({dataOnly}) => (
   <>
     <StorefrontHome dataOnly={dataOnly} />
+    {!dataOnly && <ToolsEntry />}
     <DevelopersEntry />
   </>
 );
@@ -85,6 +87,20 @@ export function NormalGuestHome() {
         <WhyMysteryHub />
         <HomeFaqPreview />
       </div>
+    </div>
+  );
+}
+
+function ToolsEntry() {
+  if (!useToolsVisibility()) return null;
+  return (
+    <div className="mx-auto my-10 w-[90%] max-w-6xl text-white">
+      <a href="/tools" className="flex items-center gap-4 rounded-2xl border border-emerald-400/20 bg-emerald-400/5 p-5 sm:p-7 hover:border-emerald-400/60">
+        <FileStack aria-hidden="true" className="shrink-0 text-emerald-400" size={30}/>
+        <div><h2 className="text-xl font-semibold">Mystery Tools</h2>
+          <p className="mt-1 text-sm text-slate-300">Turn photos into a PDF, merge files or rearrange pages for free on your device.</p></div>
+        <ArrowUpRight aria-hidden="true" className="ml-auto shrink-0 text-emerald-300"/>
+      </a>
     </div>
   );
 }

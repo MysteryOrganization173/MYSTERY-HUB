@@ -40,6 +40,14 @@ export const enforceOperatingMode: RequestHandler = async (req,res,next) => {
   if (req.method==='POST' && /^\/api\/webhooks\/(?:paystack|success-biz-hub)\/?$/i.test(req.path) ||
       req.method==='GET' && /^\/api\/sms\/arkesel\/callback\/?$/i.test(req.path) ||
       /^\/api\/admin(?:\/|$)/i.test(req.path)) {next();return;}
+  // The public HTML router checks presentation separately for these local-only tools.
+  // No API or commercial route is included.
+  if ((req.method === 'GET' || req.method === 'HEAD') &&
+      (/^\/tools(?:\/|$)/.test(req.path) || req.path === '/tools-mark.png' ||
+       /^\/assets\/pdf\.worker[\w.-]+\.mjs$/.test(req.path) ||
+       /^\/pdf-assets\/(?:cmaps|standard_fonts|wasm|iccs)\/[\w.-]+$/.test(req.path))) {
+    next(); return;
+  }
   // Public assets are inert, including cached JS needed for order recovery and the Admin shell.
   if (/^\/(?:assets|og)\/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:js|css|json|webmanifest|png|jpe?g|svg|webp|avif|ico|woff2?|mp4|webm|gif)$/i.test(req.path) || /^\/(?:manifest\.json|push-sw\.js|robots\.txt|sitemap\.xml)$/i.test(req.path) ||
       /^\/(?:@vite|@react-refresh|src|node_modules)\b/.test(req.path) && process.env.NODE_ENV !== 'production') {next();return;}
