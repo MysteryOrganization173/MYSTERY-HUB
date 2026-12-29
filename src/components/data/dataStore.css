@@ -239,10 +239,10 @@
 .mh-ds .mh-ds-tile-unit { font-size: .5em; font-weight: 700; letter-spacing: 0; color: var(--ds-soft); }
 .mh-ds .mh-ds-tile-meta { margin-top: 4px; font-size: .75rem; color: var(--ds-muted); overflow-wrap: anywhere; }
 .mh-ds .mh-ds-tile-foot { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px; margin-top: auto; padding-top: 12px; }
-/* A price is never clipped: when a long price and Buy do not fit side by side, Buy moves under it. */
+/* Keep Buy below the price on compact cards. */
 .mh-ds .mh-ds-tile-price { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.1; }
 .mh-ds .mh-ds-tile-price del { font-size: .6875rem; color: var(--ds-muted); font-variant-numeric: tabular-nums; }
-.mh-ds .mh-ds-tile-price strong { font-size: 1.05rem; font-weight: 800; letter-spacing: -.02em; color: var(--ds-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mh-ds .mh-ds-tile-price strong { font-size: 1.05rem; font-weight: 800; letter-spacing: -.02em; color: var(--ds-ink); font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; }
 .mh-ds .mh-ds-tile-price strong.is-offer { color: var(--ds-offer); }
 .mh-ds .mh-ds-tile-price small { margin-top: 2px; font-size: .6875rem; line-height: 1.25; }
 .mh-ds .mh-ds-tile-price small.is-offer { color: #a7f3d0; }
@@ -342,3 +342,18 @@
   overflow-wrap: anywhere;
 }
 .mh-ds .mh-ds-status svg { color: color-mix(in srgb, var(--net) 62%, white); }
+
+@media (max-width: 639px) {
+  .mh-ds .mh-ds-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(8.75rem, 45%)), 1fr)); }
+}
+.mh-ds .mh-ds-tile { container-type: inline-size; overflow-wrap: anywhere; }
+@container (min-width: 13rem) {
+  .mh-ds .mh-ds-tile-price { flex-basis: max-content; }
+  .mh-ds .mh-ds-tile-buy { width: auto; padding-inline: .875rem; margin-left: auto; }
+}
+.mh-ds .mh-ds-tile[role="button"] .mh-ds-tile-buy {
+  background: #073329; color: #71f3b4; border: 1px solid #13784d;
+}
+.mh-ds .mh-ds-tile[role="button"]:is(:hover, :focus-visible) .mh-ds-tile-buy {
+  background: var(--ds-accent); color: var(--ds-accent-ink);
+}
