@@ -1,7 +1,8 @@
+import { CatalogueNotices } from './CatalogueNotices';
 import { useWebsitePresentation } from '../../context/WebsitePresentation';
 import {RecipientWatchPanel} from '../checkout/RecipientWatchPanel';
 import { useOperatingMode } from '../../context/OperatingMode';
-import { DataNetworkSelector, DATA_NETWORK_CHOICES } from './DataNetworkSelector';
+import { DataNetworkSelector, DATA_NETWORK_CHOICES, shortNetworkName } from './DataNetworkSelector';
 import { BUSINESS_CONFIG } from '../../config/business';
 import { Money } from '../purchase/Money';
 import { useTapFeedback } from '../../hooks/useTapFeedback';
@@ -51,7 +52,6 @@ const revealSection = (element: HTMLElement | null) => {
   if (top < 80 || top > window.innerHeight * 0.6) smoothScrollToElement(element, { block: 'start' });
 };
 
-const shortNetworkName = (id: NetworkId) => DATA_NETWORK_CHOICES.find(choice => choice.id === id)?.name || id;
 
 const NETWORK_ORDER: NetworkId[] = ['mtn', 'airteltigo', 'telecel'];
 const MODE_INDEX = { data: 0, instant: 1, airtime: 2 } as const;
@@ -390,7 +390,6 @@ export const DataPage: React.FC = () => {
   const delayedDataNetworks = Object.fromEntries(dataControls.filter(c => !c.blocksPurchases).map(c => [c.network, true])) as Partial<Record<NetworkId, boolean>>;
   const activeControl = activeNetwork === 'all' ? null : serviceControl('data', activeNetwork, serviceStatus);
   const activeIncident = activeControl?.blocksPurchases ? activeControl : null;
-  const listNotices = activeNetwork === 'all' ? dataControls : activeControl && !activeControl.blocksPurchases ? [activeControl] : [];
   const atNotice = serviceNotices.airteltigo;
   const modeButton = 'mh-ds-mode';
 
@@ -679,8 +678,7 @@ export const DataPage: React.FC = () => {
               </p>
             )}
 
-            {/* A paused network (all networks view): one line above the other networks' bundles. */}
-            {listNotices.map(control => <ServiceInlineNotice key={control.scope} control={control}>{control.blocksPurchases ? ' Other networks are available below.' : ''}</ServiceInlineNotice>)}
+            <CatalogueNotices service="data" selected={activeNetwork} status={serviceStatus} />
 
             {/* Bundles: tiles grouped by network; the whole tile opens checkout */}
             {activeIncident ? (

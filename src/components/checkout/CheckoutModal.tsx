@@ -1,3 +1,4 @@
+import { shortNetworkName } from '../data/DataNetworkSelector';
 import {useWebsitePresentation} from '../../context/WebsitePresentation';
 import {PaidDelayedOrder} from './PaidDelayedOrder';
 import {RecipientWatchPanel} from './RecipientWatchPanel';
@@ -120,7 +121,7 @@ export const CheckoutModal: React.FC = () => {
   const paymentsPaused = !newPaystackPayments && (dataOnly || paymentMethod === 'paystack');
   const [walletBusy,setWalletBusy]=useState(false);
   const walletRequest=useRef<{fingerprint:string;id:string}|null>(null);
-  const [detectedNet, setDetectedNet] = useState<string | null>(null);
+  const [detectedNet, setDetectedNet] = useState<NetworkId | null>(null);
   const [phoneError, setPhoneError] = useState('');
   // Where the prefilled recipient came from (presentation only): the account's own number, or a number the customer
   // chose before opening checkout. Cleared the moment the number is changed; never assumed when nothing was prefilled.
@@ -573,7 +574,8 @@ export const CheckoutModal: React.FC = () => {
     }, 120);
   };
 
-  const detectedName = detectedNet ? GHANA_NETWORKS[detectedNet as keyof typeof GHANA_NETWORKS]?.name || detectedNet.toUpperCase() : '';
+  const selectedName = shortNetworkName(checkoutBundle.network);
+  const detectedName = detectedNet ? shortNetworkName(detectedNet) : '';
 
   return (
     <div
@@ -609,21 +611,21 @@ export const CheckoutModal: React.FC = () => {
         <form id="checkout-form" onSubmit={handleSubmit} noValidate className="overflow-y-auto px-4 sm:px-5 pb-4 space-y-4 flex-1 overscroll-contain">
           {walletBusy&&<p role="status" className="text-sm text-[#00c365]">Placing your order…</p>}
           {/* 1. Bundle / Airtime Summary Card */}
-          <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-3">
+          <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <NetworkBrandBadge network={checkoutBundle.network} size="lg" />
               <div className="min-w-0">
-                <h4 className="font-bold text-white text-base leading-tight">
-                  {isRegularData ? <>{checkoutBundle.dataAmount} Data Bundle</> : productLabel}
+                <h4 className="font-bold text-white text-lg leading-tight wrap-anywhere">
+                  {selectedName} {isRegularData ? checkoutBundle.dataAmount : productLabel}
                   {isInstantBundle && <Zap aria-hidden="true" className="inline w-3.5 h-3.5 ml-1 text-amber-400 fill-amber-400 align-[-2px]" />}
                 </h4>
-                <p className="text-xs text-slate-400 mt-0.5 truncate">
-                  {currentNetwork.name}
-                  {validity ? ` · ${validity}` : isInstantBundle && instantInfo?.restrictionNote ? ` · ${instantInfo.restrictionNote}` : isAirtime ? ' · Airtime credit' : ''}
+                <p className="text-sm text-slate-300 mt-0.5">
+                  {isRegularData ? 'Data Bundle' : isInstantBundle ? 'Instant Bundle' : 'Airtime credit'}
+                  {validity ? ` · ${validity}` : isInstantBundle && instantInfo?.restrictionNote ? ` · ${instantInfo.restrictionNote}` : ''}
                 </p>
               </div>
             </div>
-            <div className="text-right shrink-0">
+            <div className="ml-auto text-right shrink-0">
               {isRegularData ? (quoteView ? <div aria-label={`Total ${formatGhs(quoteView.totalMinor)}${quoteView.savingMinor>0?`, was ${formatGhs(quoteView.standardMinor)}`:''}`}>
                 {quoteView.savingMinor>0&&<del className="block text-xs text-slate-400 tabular-nums">{formatGhs(quoteView.standardMinor)}</del>}
                 <div className="text-lg font-bold text-white tabular-nums">{formatGhs(quoteView.totalMinor)}</div>
@@ -886,7 +888,7 @@ export const CheckoutModal: React.FC = () => {
                   className="shrink-0 min-h-9 px-2 -mr-2 rounded-lg text-xs font-semibold text-[#44df95] hover:text-white cursor-pointer">Change number</button>
               )}
             </div>
-            <div className="relative">
+            <div className="relative @container">
               <PhoneIcon aria-hidden="true" className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 ref={phoneInputRef}
@@ -902,12 +904,12 @@ export const CheckoutModal: React.FC = () => {
                 onChange={handlePhoneChange}
                 placeholder="024 123 4567"
                 required
-                className={`w-full bg-[#0a0e12] border rounded-2xl pl-10 pr-24 min-h-14 text-white text-lg font-semibold tracking-wide tabular-nums placeholder:font-normal placeholder:text-slate-600 focus:outline-none focus:ring-2 transition-colors ${phoneError ? 'border-rose-500/70 focus:ring-rose-500/40' : networkMismatch ? 'border-amber-500/60 focus:ring-amber-500/30' : 'border-slate-700 focus:border-[#00c365] focus:ring-[#00c365]/30'}`}
+                className={`w-full bg-[#0a0e12] border rounded-2xl pl-10 pr-10 @[19rem]:pr-24 min-h-14 text-white text-lg font-semibold tracking-wide tabular-nums placeholder:font-normal placeholder:text-slate-600 focus:outline-none focus:ring-2 transition-colors ${phoneError ? 'border-rose-500/70 focus:ring-rose-500/40' : networkMismatch ? 'border-amber-500/60 focus:ring-amber-500/30' : 'border-slate-700 focus:border-[#00c365] focus:ring-[#00c365]/30'}`}
               />
               {phoneComplete && detectedNet && (
                 <span className={`absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-xs font-semibold ${networkMismatch ? 'text-amber-300' : 'text-emerald-400'}`}>
                   {networkMismatch ? <AlertTriangle className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
-                  {detectedNet === 'airteltigo' ? 'AT' : detectedName.replace(' Ghana', '')}
+                  <span className="sr-only @[19rem]:not-sr-only">{detectedNet === 'airteltigo' ? 'AT' : detectedName}</span>
                 </span>
               )}
             </div>
@@ -918,9 +920,14 @@ export const CheckoutModal: React.FC = () => {
                 <span>{phoneError}</span>
               </p>
             ) : networkMismatch ? (
-              <p id="checkout-phone-help" className="text-xs text-amber-200/90 leading-relaxed">
-                This number usually belongs to <strong>{detectedName}</strong>, but this is a <strong>{currentNetwork.name}</strong> {isAirtime ? 'top-up' : 'bundle'}. Continue only if the number was moved to {currentNetwork.name}.
-              </p>
+              <div id="checkout-phone-help" role="status" className="flex items-start gap-2.5 rounded-xl border border-amber-400/60 bg-amber-400/10 p-3 text-sm leading-relaxed text-amber-100">
+                <AlertTriangle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-amber-300" />
+                <div>
+                  <strong className="block text-base text-amber-300">Check your network</strong>
+                  <p>This looks like {detectedNet === 'telecel' ? 'a' : 'an'} <strong>{detectedName}</strong> number.</p>
+                  <p>Continue only if it’s {checkoutBundle.network === 'telecel' ? 'a' : 'an'} <strong>{selectedName}</strong> number.</p>
+                </div>
+              </div>
             ) : recipientOrigin === 'account' && phoneComplete ? (
               <p id="checkout-phone-help" className="text-xs text-slate-400">
                 This is the number on your account. To send to someone else, change it before paying.
@@ -1029,7 +1036,7 @@ export const CheckoutModal: React.FC = () => {
               </span>
             ) : (
               <span className="flex items-center gap-2">
-                {paymentsPaused ? 'Payments temporarily unavailable' : flexiPending ? (flexiError ? 'Price not confirmed' : 'Confirming price…') : quotePending ? (quoteError ? 'Price not confirmed' : 'Checking price…') : `Pay GH₵${totalAmount.toFixed(2)}`}
+                {paymentsPaused ? 'Payments temporarily unavailable' : flexiPending ? (flexiError ? 'Price not confirmed' : 'Confirming price…') : quotePending ? (quoteError ? 'Price not confirmed' : 'Checking price…') : `Pay GH₵${totalAmount.toFixed(2)} · ${selectedName}`}
                 <ArrowRight className="w-4 h-4" />
               </span>
             )}

@@ -203,7 +203,8 @@
 .mh-ds .mh-ds-tile {
   position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; min-width: 0;
   padding: 14px 12px 12px; border-radius: var(--ds-radius); border: 1px solid var(--ds-line);
-  background: linear-gradient(170deg, var(--ds-tile-a), var(--ds-tile-b));
+  border-color: color-mix(in srgb, var(--net) 48%, var(--ds-line));
+  background: linear-gradient(170deg, color-mix(in srgb, var(--net, var(--ds-tile-a)) 15%, var(--ds-tile-a)), var(--ds-tile-b));
   box-shadow: inset 0 1px 0 #ffffff0a, 0 14px 30px -26px #000;
   cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
   transition: transform .26s var(--ds-ease), border-color .2s ease, box-shadow .26s ease;
@@ -216,17 +217,16 @@
   .mh-ds .mh-ds-tile:hover { transform: translateY(-3px); border-color: var(--ds-tile-hover-line); box-shadow: inset 0 1px 0 #ffffff10, 0 22px 40px -26px #000, 0 0 0 1px color-mix(in srgb, var(--net) 18%, transparent); }
   .mh-ds .mh-ds-tile:hover:active { transform: translateY(-1px) scale(.98); }
 }
-/* The network's colour along the top edge, brighter at its start. */
-.mh-ds .mh-ds-tile-band { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: linear-gradient(90deg, var(--net), color-mix(in srgb, var(--net) 30%, transparent) 70%, transparent); opacity: .9; }
+/* The network's colour along the top edge. */
+.mh-ds .mh-ds-tile-band { position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--net); opacity: .9; }
 /* A soft light that follows the pointer on devices that hover. */
 .mh-ds .mh-ds-tile-light {
   position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0; transition: opacity .3s ease;
   background: radial-gradient(180px circle at var(--mx, 50%) var(--my, 0%), color-mix(in srgb, var(--net) 16%, transparent), transparent 70%);
 }
 @media (hover: hover) { .mh-ds .mh-ds-tile:hover .mh-ds-tile-light { opacity: 1; } }
-.mh-ds .mh-ds-tile-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 20px; }
-.mh-ds .mh-ds-tile-net { display: inline-flex; align-items: center; gap: 5px; font-size: .6875rem; font-weight: 800; letter-spacing: .04em; color: var(--ds-soft); }
-.mh-ds .mh-ds-tile-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--net); box-shadow: 0 0 8px -1px var(--net); }
+.mh-ds .mh-ds-tile-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; }
+.mh-ds .mh-ds-tile-net { font-size: .9375rem; font-weight: 800; color: color-mix(in srgb, var(--net) 52%, white); }
 .mh-ds .mh-ds-tile-flag {
   max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 7px; border-radius: 999px;
   font-size: .625rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
@@ -237,11 +237,10 @@
 .mh-ds .mh-ds-tile-meta.is-campaign { color: var(--ds-campaign); font-weight: 700; }
 .mh-ds .mh-ds-tile-size { display: flex; align-items: baseline; gap: 2px; margin-top: 10px; font-family: var(--ds-heading); font-size: clamp(1.9rem, 9vw, 2.35rem); font-weight: 800; line-height: .95; letter-spacing: -.035em; color: var(--ds-ink); font-variant-numeric: tabular-nums; }
 .mh-ds .mh-ds-tile-unit { font-size: .5em; font-weight: 700; letter-spacing: 0; color: var(--ds-soft); }
-.mh-ds .mh-ds-tile-meta { margin-top: 4px; font-size: .75rem; color: var(--ds-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mh-ds .mh-ds-tile-meta { margin-top: 4px; font-size: .75rem; color: var(--ds-muted); overflow-wrap: anywhere; }
 .mh-ds .mh-ds-tile-foot { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px; margin-top: auto; padding-top: 12px; }
 /* A price is never clipped: when a long price and Buy do not fit side by side, Buy moves under it. */
-.mh-ds .mh-ds-tile-price { display: flex; flex-direction: column; flex: 1 1 auto; min-width: max-content; line-height: 1.1; }
-.mh-ds .mh-ds-tile-buy { margin-left: auto; }
+.mh-ds .mh-ds-tile-price { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.1; }
 .mh-ds .mh-ds-tile-price del { font-size: .6875rem; color: var(--ds-muted); font-variant-numeric: tabular-nums; }
 .mh-ds .mh-ds-tile-price strong { font-size: 1.05rem; font-weight: 800; letter-spacing: -.02em; color: var(--ds-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mh-ds .mh-ds-tile-price strong.is-offer { color: var(--ds-offer); }
@@ -249,13 +248,13 @@
 .mh-ds .mh-ds-tile-price small.is-offer { color: #a7f3d0; }
 .mh-ds .mh-ds-tile-price small.is-campaign { color: #fde7b0; }
 .mh-ds .mh-ds-tile-buy {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; width: 36px; height: 36px; border-radius: 12px;
-  border: 1px solid #00c36580; background: #00c36524; color: var(--ds-accent-text); font-size: .8125rem; font-weight: 800;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 44px; border-radius: 12px;
+  background: var(--ds-accent); color: var(--ds-accent-ink); font-size: .9375rem; font-weight: 800;
 }
-.mh-ds .mh-ds-tile-buy-word { display: none; }
+.mh-ds .mh-ds-tile:not([role="button"]) .mh-ds-tile-buy { background: #26313d; color: #cbd5e1; }
 .mh-ds .mh-ds-tile-buy svg { transition: transform .3s var(--ds-spring); }
-@media (min-width: 360px) { .mh-ds .mh-ds-tile-buy { width: 40px; height: 40px; border-radius: 13px; } .mh-ds .mh-ds-tile-price strong { font-size: 1.2rem; } }
-@media (min-width: 1024px) { .mh-ds .mh-ds-tile-buy { width: auto; padding: 0 11px; } .mh-ds .mh-ds-tile-buy-word { display: inline; } }
+@media (min-width: 360px) { .mh-ds .mh-ds-tile-price strong { font-size: 1.2rem; } }
+
 @media (hover: hover) {
   .mh-ds .mh-ds-tile:hover .mh-ds-tile-buy { background: var(--ds-accent); border-color: var(--ds-accent); color: var(--ds-accent-ink); box-shadow: 0 8px 18px -10px var(--ds-thumb-shadow); }
   .mh-ds .mh-ds-tile:hover .mh-ds-tile-buy svg { transform: translateX(2px); }
@@ -284,7 +283,8 @@
 .mh-ds .mh-ds-faq details[open] > div { animation: mh-ds-swap .3s var(--ds-ease) both; }
 
 /* Instant cards share the tile's surface and light. */
-.mh-ds .mh-ds-instant { border-radius: var(--ds-radius); border-color: var(--ds-line); background: linear-gradient(170deg, var(--ds-tile-a), var(--ds-tile-b)); box-shadow: inset 0 1px 0 #ffffff0a; animation: mh-ds-rise .45s var(--ds-ease) backwards; animation-delay: calc(var(--i, 0) * 34ms); transition: transform .26s var(--ds-ease), border-color .2s ease; }
+.mh-ds .mh-ds-instant { border-radius: var(--ds-radius); border-color: color-mix(in srgb, var(--net, var(--ds-line)) 48%, var(--ds-line));
+  background: linear-gradient(170deg, color-mix(in srgb, var(--net, var(--ds-tile-a)) 15%, var(--ds-tile-a)), var(--ds-tile-b)); box-shadow: inset 0 1px 0 #ffffff0a; animation: mh-ds-rise .45s var(--ds-ease) backwards; animation-delay: calc(var(--i, 0) * 34ms); transition: transform .26s var(--ds-ease), border-color .2s ease; }
 @media (hover: hover) { .mh-ds button.mh-ds-instant:not(:disabled):hover { transform: translateY(-2px); border-color: #00c36573; } }
 .mh-ds .mh-ds-instant[data-open] { border-color: #00c36580; }
 .mh-ds .mh-ds-instant.animate-pulse { animation: mh-ds-skeleton 1.8s ease-in-out infinite; }
@@ -331,6 +331,14 @@
 .mh-ds .mh-ds-offer-default { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: .8125rem; line-height: 1.3; color: var(--ds-soft); white-space: nowrap; }
 .mh-ds .mh-ds-offer-default svg { width: 15px; height: 15px; flex: none; color: var(--ds-accent-text); }
 
-/* 3.6.3 · a network under maintenance: a small amber marker on its chip (the chip stays selectable and explains itself). */
-.mh-ds .mh-ds-net-paused { display: inline-block; flex-shrink: 0; width: 7px; height: 7px; margin-left: 4px; border-radius: 99px; background: #f2c46d; box-shadow: 0 0 0 2px #f2c46d33; }
-.mh-ds .mh-ds-net-paused.is-delayed { background: #7cc8ff; box-shadow: 0 0 0 2px #7cc8ff33; }
+/* Paused networks stay selectable so customers can see the details. */
+.mh-ds .mh-ds-net { flex-wrap: wrap; row-gap: 0; padding: .25rem; overflow-wrap: anywhere; }
+.mh-ds .mh-ds-net-status { flex-basis: 100%; font-size: .75rem; line-height: 1.3; }
+.mh-ds .mh-ds-net[aria-pressed="false"] .mh-ds-net-status { color: #ffda89; }
+.mh-ds .mh-ds-status {
+  border: 1px solid color-mix(in srgb, var(--net) 50%, #223040);
+  border-left: 5px solid var(--net);
+  background: color-mix(in srgb, var(--net) 10%, #0b111a);
+  overflow-wrap: anywhere;
+}
+.mh-ds .mh-ds-status svg { color: color-mix(in srgb, var(--net) 62%, white); }
