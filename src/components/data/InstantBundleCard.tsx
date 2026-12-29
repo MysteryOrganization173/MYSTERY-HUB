@@ -1,3 +1,4 @@
+import { TILE_NETWORK_COLOR } from './DataBundleTile';
 import { usePurchasesOpen } from '../../hooks/usePurchaseAvailability';
 import React, { useId, useState } from 'react';
 import { PublicInstantBundle } from '../../services/apiClient';
@@ -76,12 +77,12 @@ export const InstantBundleCard: React.FC<InstantBundleCardProps> = ({ product, o
   if (product.isFlexi) {
     const presets = [5, 10, 20, 50].filter(value => value >= min && value <= max);
     return (
-      <div data-tapped={tapped} data-open={flexiOpen ? '' : undefined} className={`mh-ds-instant rounded-2xl border bg-[#0e141a] p-3.5 sm:p-4 ${flexiOpen ? 'border-[#00c365]/50' : 'border-slate-800/90'} ${isOutOfStock ? 'opacity-60' : ''}`}>
+      <div data-tapped={tapped} style={{ '--net': TILE_NETWORK_COLOR[product.network] } as React.CSSProperties} data-open={flexiOpen ? '' : undefined} className={`mh-ds-instant rounded-2xl border bg-[#0e141a] p-3.5 sm:p-4 ${flexiOpen ? 'border-[#00c365]/50' : 'border-slate-800/90'} ${isOutOfStock ? 'opacity-60' : ''}`}>
         <div className="flex items-start gap-3">
-          <NetworkBrandBadge network={product.network} size="sm" />
+          <NetworkBrandBadge network={product.network} size="md" />
           <div className="min-w-0 flex-1">
             <p className="font-extrabold text-lg text-white leading-tight">You choose the amount</p>
-            <p className="text-xs text-slate-300 mt-0.5">{network.name}{product.validity ? ` · ${product.validity}` : ''}</p>
+            <p className="text-sm text-slate-200 mt-0.5">{network.name}{product.validity ? ` · ${product.validity}` : ''}</p>
             {conditions}
           </div>
         </div>
@@ -130,14 +131,15 @@ export const InstantBundleCard: React.FC<InstantBundleCardProps> = ({ product, o
   }
 
   return (
-    <button type="button" onClick={buyFixed} disabled={isOutOfStock} data-tapped={tapped}
+    <button type="button" onClick={buyFixed} disabled={isOutOfStock} data-tapped={tapped} style={{ '--net': TILE_NETWORK_COLOR[product.network] } as React.CSSProperties}
       aria-label={isOutOfStock
         ? `${info.formattedAmount} ${network.name} ${info.categoryLabel} unavailable`
         : `${verb} ${info.formattedAmount} ${network.name} ${info.categoryLabel} for ${ghs(product.retailPriceGhc)}${fee ? ` plus ${ghs(fee)} checkout fee` : ''}`}
       className={`mh-press mh-ds-instant group w-full text-left rounded-2xl border bg-[#0e141a] p-3.5 sm:p-4 flex items-center gap-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00c365] disabled:cursor-not-allowed ${
         isOutOfStock ? 'border-slate-800/70 opacity-60' : 'border-slate-800/90 hover:border-[#00c365]/50 hover:bg-[#111922]'}`}>
-      <span className="shrink-0"><NetworkBrandBadge network={product.network} size="sm" /></span>
+      <span className="shrink-0"><NetworkBrandBadge network={product.network} size="md" /></span>
       <span className="min-w-0 flex-1">
+        {product.network === 'airteltigo' && <span className="block text-sm font-bold text-white">AirtelTigo</span>}
         <span className="flex flex-wrap items-baseline gap-x-2">
           <span className="font-extrabold text-lg text-white tracking-tight leading-tight">{info.formattedAmount}</span>
           {product.validity && <span className="text-xs text-slate-400">{product.validity}</span>}

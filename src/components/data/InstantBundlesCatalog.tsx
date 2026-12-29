@@ -1,4 +1,5 @@
-import { DataNetworkSelector } from './DataNetworkSelector';
+import { CatalogueNotices } from './CatalogueNotices';
+import { DataNetworkSelector, DATA_NETWORK_CHOICES } from './DataNetworkSelector';
 import { serviceControl, useServiceStatus } from '../../hooks/useServiceStatus';
 import { ServiceMaintenanceState } from '../service/ServiceUpdate';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -146,6 +147,7 @@ export const InstantBundlesCatalog: React.FC<InstantBundlesCatalogProps> = ({
   };
 
   const sorted = useMemo(() => [...filteredProducts].sort((a, b) =>
+    DATA_NETWORK_CHOICES.findIndex(n => n.id === a.network) - DATA_NETWORK_CHOICES.findIndex(n => n.id === b.network) ||
     Number(a.availability === 'out_of_stock') - Number(b.availability === 'out_of_stock')), [filteredProducts]);
   const clearFilters = () => { setSelectedNetwork('all'); setSelectedCategory('all'); setSearchQuery(''); setSearchOpen(false); };
   const stateCard = 'mh-ds-panel mh-ds-swap text-center py-10 px-5 rounded-2xl bg-[#0e141a] border border-slate-800 space-y-3 max-w-md mx-auto';
@@ -161,6 +163,8 @@ export const InstantBundlesCatalog: React.FC<InstantBundlesCatalogProps> = ({
         </div>
         <DataNetworkSelector value={selectedNetwork} onChange={setSelectedNetwork} paused={instantPaused} delayed={instantDelayed} />
       </div>
+
+      <CatalogueNotices service="instant_bundle" selected={selectedNetwork} status={serviceStatus} />
 
       {/* Category chips, with search one tap away (the same pattern as Data). */}
       {isAvailable && products.length > 0 && (

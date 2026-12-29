@@ -1,3 +1,4 @@
+import { shortNetworkName } from './DataNetworkSelector';
 import { usePurchasesOpen } from '../../hooks/usePurchaseAvailability';
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
@@ -11,7 +12,6 @@ import { useTapFeedback } from '../../hooks/useTapFeedback';
 
 /** The network's own colour, carried by the tile's edge so a mixed list stays easy to scan. */
 export const TILE_NETWORK_COLOR: Record<DataBundle['network'], string> = { mtn: '#ffcc00', airteltigo: '#2f7fd8', telecel: '#e60000' };
-const SHORT_NAME: Record<DataBundle['network'], string> = { mtn: 'MTN', airteltigo: 'AT', telecel: 'Telecel' };
 
 /** "10GB" → ["10", "GB"], so the size can be set large with a quieter unit. Anything else is shown as written. */
 export function splitDataAmount(amount: string): [string, string] {
@@ -73,7 +73,7 @@ export const DataBundleTile: React.FC<DataBundleTileProps> = ({ bundle, onBuy, d
       <span className="mh-ds-tile-band" aria-hidden="true" />
       <span className="mh-ds-tile-light" aria-hidden="true" />
       <span className="mh-ds-tile-top">
-        <span className="mh-ds-tile-net"><span className="mh-ds-tile-dot" aria-hidden="true" />{SHORT_NAME[bundle.network]}</span>
+        <span className="mh-ds-tile-net">{shortNetworkName(bundle.network)}</span>
         {flag === 'Best value' ? <span className="mh-ds-tile-flag"><span className="mh-ds-flag-long">Best </span>value</span>
           : flag ? <span className="mh-ds-tile-flag">{flag}</span> : null}
       </span>
