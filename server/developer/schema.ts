@@ -1,5 +1,20 @@
+import { supplierSchema } from './supplierSchema.js';
+import { experienceSchema } from './experienceSchema.js';
+import { financeSchema } from './financeSchema.js';
 // Included in the existing atomic, owner-only developer migration.
-export const commerceTables = ['accounts', 'entries', 'purchases', 'deposits', 'deliveries', 'controls'];
+export const commerceTables = [
+  'accounts',
+  'entries',
+  'purchases',
+  'deposits',
+  'deliveries',
+  'controls',
+  'access_history',
+  'financial_cases',
+  'incoming_claims',
+  'daily_requests',
+  'supplier_cases',
+];
 export const commerceSchema = `
 ALTER TABLE mysteryhub_developers.credentials ADD COLUMN IF NOT EXISTS environment text NOT NULL DEFAULT 'test';
 ALTER TABLE mysteryhub_developers.activity ADD COLUMN IF NOT EXISTS environment text NOT NULL DEFAULT 'test';
@@ -57,4 +72,34 @@ CREATE TABLE IF NOT EXISTS mysteryhub_developers.deliveries(
  FOREIGN KEY(owner,environment) REFERENCES mysteryhub_developers.accounts);
 CREATE INDEX IF NOT EXISTS dev_feed ON mysteryhub_developers.deliveries(owner,environment,epoch,created_at DESC);
 CREATE INDEX IF NOT EXISTS dev_hook_due ON mysteryhub_developers.deliveries(next_try) WHERE next_try IS NOT NULL;
+
+ALTER TABLE mysteryhub_developers.accounts
+ ADD COLUMN IF NOT EXISTS membership text NOT NULL DEFAULT 'standard' CHECK(membership IN ('standard','approved','suspended','revoked')),
+ ADD COLUMN IF NOT EXISTS limits jsonb NOT NULL DEFAULT '{}',
+ ADD COLUMN IF NOT EXISTS purchases_paused boolean NOT NULL DEFAULT false,
+ ADD COLUMN IF NOT EXISTS funding_paused boolean NOT NULL DEFAULT false,
+ ADD COLUMN IF NOT EXISTS blocked_products text[] NOT NULL DEFAULT '{}',
+ ADD COLUMN IF NOT EXISTS access_revision integer NOT NULL DEFAULT 1;
+CREATE TABLE IF NOT EXISTS mysteryhub_developers.access_history(
+ id uuid PRIMARY KEY,owner text NOT NULL,environment text NOT NULL,actor text NOT NULL,
+ before_state jsonb NOT NULL,after_state jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ FOREIGN KEY(owner,environment) REFERENCES mysteryhub_developers.accounts);
+CREATE INDEX IF NOT EXISTS dev_access_recent ON mysteryhub_developers.access_history(owner,environment,created_at DESC);
+IF NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='mysteryhub_developers.access_history'::regclass AND tgname='access_immutable') THEN
+ CREATE TRIGGER access_immutable BEFORE UPDATE OR DELETE ON mysteryhub_developers.access_history FOR EACH ROW EXECUTE FUNCTION mysteryhub_developers.immutable_entry();
+END IF;
+ALTER TABLE mysteryhub_developers.purchases
+ ADD COLUMN IF NOT EXISTS product_snapshot jsonb,
+ ADD COLUMN IF NOT EXISTS eligibility_state text,
+ ADD COLUMN IF NOT EXISTS eligibility_at timestamptz,
+ ADD COLUMN IF NOT EXISTS terms_version text,
+ ADD COLUMN IF NOT EXISTS access_revision int;
+ALTER TABLE mysteryhub_developers.deliveries
+ ADD COLUMN IF NOT EXISTS attempt_history jsonb NOT NULL DEFAULT '[]';
+CREATE INDEX IF NOT EXISTS dev_open_orders ON mysteryhub_developers.purchases(owner,environment,epoch,delayed) WHERE financial='reserved';
+CREATE INDEX IF NOT EXISTS dev_rolling_spend ON mysteryhub_developers.entries(owner,environment,created_at) WHERE kind='reserve';
+CREATE INDEX IF NOT EXISTS dev_api_quota ON mysteryhub_developers.activity(user_id,environment,created_at DESC) WHERE prefix<>'Playground';
+${financeSchema}
+${experienceSchema}
+${supplierSchema}
 `;

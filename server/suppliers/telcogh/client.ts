@@ -61,8 +61,18 @@ export interface TelcoghMapping extends Omit<TelcoghProduct, 'costMinor'> {
   supplierStatedValidityDays?: 90;
 }
 export const qualifiedTelcoghMappings: readonly TelcoghMapping[] = Object.freeze([]);
+// Developer qualification is independent. Adding a reviewed retail offer must
+// never route API orders, or vice versa. No recipient API is currently attested.
+export type VerificationState = 'verified'|'unverified'|'pending'|'unavailable'|'suspended'|'ineligible'|'invalid'|'unknown';
+export type DeveloperMapping = Omit<TelcoghMapping,'sbhEligibilityOffer'> & {
+  version:string;
+  allowDelayed:boolean;
+  verify:(phone:string)=>Promise<VerificationState>;
+  retired?:boolean;
+};
+export const developerMappings:readonly DeveloperMapping[]=Object.freeze([]);
 
-export function matchTelcoghProduct(products: readonly TelcoghProduct[], mapping: TelcoghMapping) {
+export function matchTelcoghProduct(products: readonly TelcoghProduct[], mapping: TelcoghMapping|DeveloperMapping) {
   const matches = products.filter(p => p.productId === mapping.productId);
   const p = matches[0];
   if (matches.length !== 1 || !(mapping.validity?.trim() || mapping.validity === null && mapping.supplierStatedValidityDays === 90) || (mapping.submissionSelector === 'network_size' &&
@@ -247,7 +257,7 @@ export class TelcoghClient {
     return {entries,rejected,unsupported};
   }
 
-  async products(allowBlankValidityIds:readonly number[]=[]): Promise<TelcoghProduct[]> {
+  async products(allowBlankValidityIds:readonly number[]=[],requireAvailability=false): Promise<TelcoghProduct[]> {
     const catalogue = await this.catalogue();
     // A bad row in an executable network may conflict with a route using network+size.
     const unresolved = catalogue.rejected.find(p=>p.network!=='airteltigo');
@@ -257,13 +267,13 @@ export class TelcoghClient {
       const key=item.network+':'+item.size;
       sizes.set(key,(sizes.get(key)??0)+1);
     }
-    return catalogue.entries.flatMap(p=>p.network==='airteltigo'||p.availability==='unavailable'||!p.validity&&!allowBlankValidityIds.includes(p.productId)
+    return catalogue.entries.flatMap(p=>p.network==='airteltigo'||p.availability==='unavailable'||requireAvailability&&p.availability!=='available'||!p.validity&&!allowBlankValidityIds.includes(p.productId)
       ? [] : [{productId:p.productId,network:p.network,size:p.size,name:p.name,validity:p.validity,costMinor:p.costMinor,
         ...(p.supplierSize!==p.size?{supplierSize:p.supplierSize}:{}),
         ...((sizes.get(p.network+':'+p.size)??0)>1?{networkSizeAmbiguous:true as const}:{})}]);
   }
 
-  async status(order: TelcoghOrderEvidence, parameter: 'order_reference' | 'reference' = 'order_reference', contract = noTerminals, verifyTerminalInHistory = false) {
+  async status(order: TelcoghOrderEvidence, parameter: 'order_reference' | 'reference' = 'order_reference', contract = noTerminals, verifyTerminalInHistory = false, requireExact=false) {
     if (!referenceOk(order.reference) || !phoneOf(order.recipient)) return invalid();
     const data = row((await this.call('status?' + parameter + '=' + encodeURIComponent(order.reference))).data);
     if (data.order_reference !== order.reference || phoneOf(data.customer_phone) !== phoneOf(order.recipient) ||
@@ -274,7 +284,7 @@ export class TelcoghClient {
     // A status response without the network cannot verify a terminal outcome.
     if(status==='delivered'||status==='failed'){
       if(order.notBefore&&!happenedSince(data.completed_at,order.notBefore))return 'unknown';
-      if(!('network' in data))return verifyTerminalInHistory?this.history(order,contract):'unknown';
+      if(!('network' in data)||requireExact&&(!('total_amount' in data)||order.notBefore&&!happenedSince(data.created_at,order.notBefore)))return verifyTerminalInHistory?this.history(order,contract):'unknown';
     }
     return status;
   }
@@ -317,16 +327,16 @@ export class TelcoghClient {
     return this.submitQualified(product,mapping,phone);
   }
 
-  async submitDeveloper(product:TelcoghProduct,mapping:TelcoghMapping,recipient:string){
+  async submitDeveloper(product:TelcoghProduct,mapping:DeveloperMapping,recipient:string){
     const phone=phoneOf(recipient);
-    if(!phone || !qualifiedTelcoghMappings.includes(mapping) || mapping.auth!==this.auth ||
-      mapping.hubProductId!=='mtn-standard-1gb' || !supplierFundingEnabled() ||
+    if(!phone || !developerMappings.includes(mapping) || mapping.retired || mapping.auth!==this.auth ||
+      process.env.DEVELOPER_DISPATCH_PAUSED==='true' || !supplierFundingEnabled() ||
       process.env.DEVELOPER_RESALE_APPROVED!=='true' || process.env.DEVELOPER_LIVE_ORDERS!=='true')
       throw new TelcoghError('unqualified_product');
     return this.submitQualified(matchTelcoghProduct([product],mapping),mapping,phone);
   }
 
-  private async submitQualified(product:TelcoghProduct,mapping:TelcoghMapping,phone:string){
+  private async submitQualified(product:TelcoghProduct,mapping:TelcoghMapping|DeveloperMapping,phone:string){
     // Use exactly the account-qualified request form. Never retry with the other selector.
     const payload = mapping.submissionSelector === 'product_id' ? {product_id:product.productId,phone}
       : {network:product.network.toUpperCase(),recipient:phone,package_size:product.size};

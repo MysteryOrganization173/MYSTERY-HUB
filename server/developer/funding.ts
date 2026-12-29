@@ -1,3 +1,5 @@
+import { financeAction } from './finance.js';
+import { checkFunding, access } from './access.js';
 import { depositFee } from '../../shared/developerMoney.js';
 import { newPaystackPaymentsAllowed } from '../services/operatingMode.js';
 import { randomUUID } from 'node:crypto';
@@ -9,15 +11,17 @@ export function funding(ctx: Context) {
   const { env, config } = ctx;
   const flags = gates();
   const test = env === 'test';
+  const allowed = access(ctx).funding;
   return {
-    manual: config.manual && (test || (flags.manual && !!config.receiver)),
+    manual: allowed && config.manual && (test || (flags.manual && !!config.receiver)),
     paystack:
+      allowed &&
       config.paystack &&
       (test || (flags.paystack && newPaystackPaymentsAllowed() && process.env.NODE_ENV === 'production')),
     fee: config.fee && (test || flags.fee),
     receiver: test
       ? { number: 'DEMO ONLY', name: 'Simulated transfer' }
-      : config.manual && flags.manual
+      : allowed && config.manual && flags.manual
         ? config.receiver
         : null,
   };
@@ -35,6 +39,7 @@ export async function deposit(ctx: Context, b: any) {
   );
   const fee = depositFee(amount, method, options.fee);
   ensure(b.fee === fee, 409, 'fee_changed', 'Review the funding quote.');
+  await checkFunding(ctx, amount);
   const id = 'MH-DEP-' + randomUUID();
   const result = (
     await c.query(
@@ -57,9 +62,9 @@ export async function deposit(ctx: Context, b: any) {
   return result;
 }
 async function credit(ctx: Context, d: any, actor: string, receipt: string) {
-  if (d.status === 'approved') return;
+  if (['approved', 'disputed', 'reversed'].includes(d.status)) return;
   const r = await ctx.c.query(
-    "UPDATE mysteryhub_developers.deposits SET status='approved',reason=NULL,receipt=$2,reviewer=$3,updated_at=clock_timestamp() WHERE id=$1 AND status IN ('submitted','under_review','pending') RETURNING *",
+    "UPDATE mysteryhub_developers.deposits SET status='approved',reason=NULL,receipt=$2,reviewer=$3,updated_at=clock_timestamp() WHERE id=$1 AND status IN ('submitted','under_review','pending','failed','abandoned') RETURNING *",
     [d.id, receipt, actor],
   );
   ensure(r.rowCount, 409, 'deposit_closed', 'Review the deposit status.');
@@ -103,31 +108,49 @@ export async function review(ctx: Context, b: any, actor: string) {
       funding(ctx).manual &&
         b.matched === true &&
         b.amount === d.amount &&
-        d.evidence && transferId(b.transaction) === d.evidence &&
-        d.payer && typeof b.payer === 'string' && canonicalGhanaPhone(b.payer) === d.payer,
+        d.evidence &&
+        transferId(b.transaction) === d.evidence &&
+        d.payer &&
+        typeof b.payer === 'string' &&
+        canonicalGhanaPhone(b.payer) === d.payer,
       409,
       'mismatch',
       'Independently match sender, time, receiver, amount and transfer ID.',
     );
+    await checkFunding(ctx, d.amount, true);
     const receipt = ctx.env + ':momo:' + d.evidence;
-    await ctx.c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [receipt]);
-    const used = await ctx.c.query('SELECT 1 FROM mysteryhub_developers.deposits WHERE receipt=$1', [
-      receipt,
-    ]);
-    ensure(!used.rowCount, 409, 'duplicate_transfer', 'Already credited. Hold this request for review.');
-    await credit(ctx, d, actor, receipt);
+    try {
+      // Both source workflows insert the provider claim via DB triggers in this transaction.
+      await credit(ctx, d, actor, receipt);
+    } catch (error) {
+      const dbError = error as { code?: string; constraint?: string };
+      ensure(
+        !(
+          dbError.code === '23505' &&
+          ['incoming_claims_pkey', 'deposits_receipt_key'].includes(dbError.constraint || '')
+        ),
+        409,
+        'duplicate_transfer',
+        'Already claimed. Hold this request for review.',
+      );
+      throw error;
+    }
   } else {
     ensure(
       ['rejected', 'under_review'].includes(b.decision) &&
-        (b.reason == null || (typeof b.reason === 'string' && b.reason.length <= 160 &&
-          !/[\x00-\x08\x0b\x0c\x0e-\x1f]|sk_(?:live|test)_|Bearer\s/i.test(b.reason))),
+        (b.reason == null ||
+          (typeof b.reason === 'string' &&
+            b.reason.length <= 160 &&
+            !/[\x00-\x08\x0b\x0c\x0e-\x1f]|sk_(?:live|test)_|Bearer\s/i.test(b.reason))),
       422,
       'reason',
       'Choose a review outcome. Optional notes can contain up to 160 characters and must exclude secrets.',
     );
-    const reason = b.reason?.trim() || (b.decision === 'rejected'
-      ? 'Deposit declined. Contact support with the deposit reference before sending another transfer.'
-      : 'Deposit under review. Keep your receipt and wait for an update before sending another transfer.');
+    const reason =
+      b.reason?.trim() ||
+      (b.decision === 'rejected'
+        ? 'Deposit declined. Contact support with the deposit reference before sending another transfer.'
+        : 'Deposit under review. Keep your receipt and wait for an update before sending another transfer.');
     await ctx.c.query(
       'UPDATE mysteryhub_developers.deposits SET status=$1,reason=$2,reviewer=$3,updated_at=now() WHERE id=$4',
       [b.decision, reason, actor, d.id],
@@ -147,7 +170,7 @@ async function gateway(path: string, body?: object) {
   });
   const json = await response.json();
   ensure(
-    response.ok && json.status === true,
+    response.ok && json?.status === true && json.data && typeof json.data === 'object',
     503,
     'payment_unavailable',
     'Check your deposit before retrying.',
@@ -177,7 +200,9 @@ export async function initialize(d: any, email: string | null) {
   ensure(
     data.reference === d.id &&
       typeof data.authorization_url === 'string' &&
-      new URL(data.authorization_url).origin === 'https://checkout.paystack.com',
+      new URL(data.authorization_url).origin === 'https://checkout.paystack.com' &&
+      !new URL(data.authorization_url).username &&
+      !new URL(data.authorization_url).password,
     503,
     'payment_unavailable',
     'Review the pending payment.',
@@ -206,21 +231,74 @@ export async function verifyDeposit(id: string, owner?: string) {
     )
   ).rows[0];
   ensure(d && (!owner || d.owner === owner), 404, 'missing', 'Deposit not found.');
-  if (d.status === 'approved') return { approved: true };
+  if (['approved', 'disputed', 'reversed'].includes(d.status))
+    return { approved: d.status === 'approved', status: d.status };
+  // Verification of a previously issued deposit must survive a pause on *new* collection.
   ensure(
-    gates().paystack && d.status === 'pending',
-    403,
-    'payment_disabled',
-    'Payment verification unavailable.',
+    process.env.PAYSTACK_SECRET_KEY?.startsWith('sk_live_') &&
+      ['pending', 'failed', 'abandoned'].includes(d.status),
+    503,
+    'payment_unavailable',
+    'Verification is temporarily unavailable. Keep the reference and try again.',
   );
   const p = await gateway('verify/' + encodeURIComponent(id));
-  ensure(paymentMatches(d, p), 409, 'payment_pending', 'Payment pending or details require review.');
+  const unsuccessful =
+    ['failed', 'abandoned'].includes(p.status) &&
+    p.domain === 'live' &&
+    p.reference === d.id &&
+    p.currency === 'GHS' &&
+    p.amount === d.amount + d.fee &&
+    p.metadata?.owner === d.owner &&
+    p.metadata?.purpose === 'developer_funding';
+  ensure(
+    unsuccessful || paymentMatches(d, p),
+    409,
+    'payment_pending',
+    'Payment pending or details require review.',
+  );
   return transaction(async (c) => {
     const ctx = await account(c, d.owner, 'live');
     const latest = (
-      await c.query('SELECT * FROM mysteryhub_developers.deposits WHERE id=$1 FOR UPDATE', [id])
+      await c.query(
+        "SELECT * FROM mysteryhub_developers.deposits WHERE id=$1 AND owner=$2 AND environment='live' AND epoch=$3 FOR UPDATE",
+        [id, d.owner, ctx.row.epoch],
+      )
     ).rows[0];
-    await credit(ctx, latest, 'paystack', 'paystack:' + p.id);
-    return { approved: true };
+    ensure(latest, 409, 'deposit_closed', 'Deposit no longer available.');
+    if (['pending', 'failed', 'abandoned'].includes(latest.status)) {
+      if (unsuccessful) {
+        await c.query('UPDATE mysteryhub_developers.deposits SET status=$2,updated_at=now() WHERE id=$1', [
+          id,
+          p.status,
+        ]);
+        return { approved: false, status: p.status };
+      }
+      ensure(paymentMatches(latest, p), 409, 'mismatch', 'Review payment details.');
+      const alert = latest.pending_dispute;
+      ensure(
+        !alert || alert.payment === p.id,
+        409,
+        'mismatch',
+        'Resolve the disputed provider reference before credit.',
+      );
+      await credit(ctx, latest, 'paystack', 'paystack:' + p.id);
+      if (alert) {
+        // Verify and restrict atomically, including on a late successful charge.
+        await financeAction(
+          ctx,
+          {
+            mode: 'dispute',
+            id,
+            evidence: 'paystack:' + alert.dispute,
+            confirmed: true,
+            amount: latest.amount,
+          },
+          'paystack',
+        );
+        await c.query('UPDATE mysteryhub_developers.deposits SET pending_dispute=NULL WHERE id=$1', [id]);
+        return { approved: false, status: 'disputed' };
+      }
+    }
+    return { approved: latest.status === 'approved', status: latest.status };
   });
 }

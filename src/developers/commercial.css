@@ -1,0 +1,97 @@
+.dev .console .commerce .commercial {
+  min-width: 0;
+  & .rollout {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    background: linear-gradient(110deg, #103b31, #101a1e 75%);
+    padding: clamp(1rem, 2vw, 2rem);
+    border: 1px solid #2f574e;
+    border-radius: 18px;
+    margin-block: 1.1rem;
+  }
+  & .rollout svg {
+    color: var(--green);
+    flex: none;
+    width: 28px;
+    height: 28px;
+  }
+  & .rollout p {
+    margin: 0;
+  }
+  & .rail input {
+    flex: 1;
+    min-width: min(200px, 100%);
+  }
+  & .rail .try {
+    margin: 0;
+  }
+  & .person,
+  & .attention {
+    display: grid;
+    align-items: center;
+    text-align: left;
+    gap: 1rem;
+    width: 100%;
+    grid-template-columns: minmax(0, 1.4fr) 1fr 0.8fr auto;
+    padding: 1rem 0.5rem;
+    border-top: var(--rim);
+    min-height: 54px;
+    font-size: 0.95rem;
+  }
+  & .person svg,
+  & .attention svg {
+    color: var(--green);
+    display: inline;
+  }
+  & .person small {
+    font-weight: 400;
+  }
+  & .person:hover,
+  & .attention:hover {
+    background: #142b24;
+  }
+  & .attention {
+    grid-template-columns: 1.4fr 1fr;
+  }
+  & input[aria-invalid='true'] {
+    border-color: #ffab66;
+  }
+  & .rail button {
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  & .numbers strong {
+    font-size: 1.05rem;
+  }
+  & .labGrid > section {
+    min-width: 0;
+    background: var(--slab);
+    border: var(--rim);
+    border-radius: 14px;
+    padding: var(--pad);
+  }
+  & .labGrid h3 {
+    margin-top: 0.4rem;
+  }
+  & summary {
+    cursor: pointer;
+    min-height: 44px;
+    padding-block: 0.8rem;
+    color: var(--green);
+  }
+  @media (max-width: 680px) {
+    & .person {
+      grid-template-columns: 1fr 1fr;
+    }
+    & .person svg {
+      justify-self: end;
+    }
+    & .labGrid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .attention {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { eligibleRow } from '../developer/access.js';
 import { directory } from '../developer/directory.js';
 import { apiV1, logRequest } from '../developer/api.js';
 import { account, ApiProblem, environment, gates, requireLive } from '../developer/core.js';
@@ -134,12 +135,13 @@ async function profile(c: PoolClient, user: UserRecord, brief = false): Promise<
   };
   if (!row || brief) return result;
   if (gates().keys && result.active) {
-    result.liveIssuance = !!(
+    const commercial = (
       await c.query(
-        "SELECT 1 FROM mysteryhub_developers.accounts WHERE owner=$1 AND environment='live' AND terms=$2",
+        "SELECT membership FROM mysteryhub_developers.accounts WHERE owner=$1 AND environment='live' AND terms=$2",
         [user.id, gates().terms],
       )
-    ).rowCount;
+    ).rows[0];
+    result.liveIssuance = !!commercial && eligibleRow(commercial);
   }
   if (user.password_changed_at)
     await c.query(
@@ -656,7 +658,10 @@ developerAdmin.post(
     locked(req, req.user!.id, async (c, u) => {
       const b = req.body || {};
       if (b.action === 'directory') return directory(c, u, b);
-      if (b.env === 'live' && b.action !== 'summary') await stepUp(b, u);
+      const readOnly =
+        ['summary', 'commercialList', 'commercialDetail', 'investigations'].includes(b.action) ||
+        (b.action === 'finance' && b.mode === 'inspect');
+      if (b.env === 'live' && !readOnly) await stepUp(b, u);
       return adminAction(c, u.id, b);
     }),
   ),

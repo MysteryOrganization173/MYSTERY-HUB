@@ -6,7 +6,9 @@ import { previewVersion } from '../../shared/developerPreview.js';
 import { createRateLimiter } from '../middleware/rateLimiter.js';
 import { ApiProblem, account, ensure, gates, sha, transaction, type Env } from './core.js';
 import { execute } from './operations.js';
-import { eligibility } from './supplier.js';
+import { purchaseAllowed } from './access.js';
+import { requireLive } from './core.js';
+import { eligibility, supplierReady } from './supplier.js';
 
 async function authenticate(c: PoolClient, env: Env, token: string) {
   const key = (
@@ -67,11 +69,14 @@ export function apiV1(env: Env) {
         : route.replace(/\/[a-f0-9-]{36}/, '/id').slice(0, 24);
       const admission = await transaction(async (c) => {
         const key = await authenticate(c, env, token[1]);
+        const ctx = await account(c, key.user_id, env);
+        if (env === 'live') requireLive(ctx);
+        const limit = ctx.row.limits?.rate ?? 30;
         const recent = await c.query(
-          "SELECT 1 FROM mysteryhub_developers.activity WHERE user_id=$1 AND environment=$2 AND prefix<>'Playground' AND created_at>now()-interval '1 minute' LIMIT 30",
-          [key.user_id, env],
+          "SELECT 1 FROM mysteryhub_developers.activity WHERE user_id=$1 AND environment=$2 AND prefix<>'Playground' AND created_at>now()-interval '1 minute' LIMIT $3",
+          [key.user_id, env, limit],
         );
-        ensure(recent.rowCount !== 30, 429, 'rate_limited', 'Wait one minute.');
+        ensure(recent.rowCount !== limit, 429, 'rate_limited', 'Wait one minute.');
         await c.query('UPDATE mysteryhub_developers.credentials SET last_used_at=now() WHERE id=$1', [
           key.id,
         ]);
@@ -80,64 +85,108 @@ export function apiV1(env: Env) {
       });
       let result;
       try {
-        let offer: Awaited<ReturnType<typeof eligibility>> | undefined;
-        if (env === 'live' && ['submit', 'recipients/check'].includes(route)) {
-          const number = typeof b.recipient === 'string' && canonicalGhanaPhone(b.recipient);
+        let offer: any;
+        const confirmation = /^orders\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/confirm$/.exec(route);
+        if (confirmation)
           ensure(
-            number && b.package_id === 'mtn-standard-1gb',
-            422,
-            'invalid_request',
-            'Check the recipient and package.',
-          );
-          ensure(
-            !Object.keys(b).some((k) => !['recipient', 'package_id', 'version', 'policy'].includes(k)) &&
-              (!b.policy || ['verified_only', 'confirm_unverified', 'accept_delayed'].includes(b.policy)),
+            Object.keys(b).length === 0,
             422,
             'invalid_field',
-            'Check the request fields.',
+            'Confirmation accepts only the original order ID.',
           );
-          if (route === 'submit')
-            ensure(
-              /^[a-zA-Z0-9._-]{8,96}$/.test(intent) && Number.isInteger(b.version),
-              422,
-              'invalid_request',
-              'Provide a version and Idempotency-Key.',
-            );
-          const prior = await transaction(async (c) => {
+        if (env === 'live' && (confirmation || ['submit', 'recipients/check'].includes(route))) {
+          const target = await transaction(async (c) => {
             const ctx = await account(c, admission.user_id, env);
-            ensure(
-              gates().live && ctx.row.terms === gates().terms,
-              403,
-              'live_unavailable',
-              'Live access unavailable.',
-            );
-            const existing =
-              route === 'submit' &&
-              (
+            requireLive(ctx);
+            let recipient: string, packageId: string;
+            if (confirmation) {
+              const order = (
                 await c.query(
-                  "SELECT 1 FROM mysteryhub_developers.purchases WHERE owner=$1 AND environment='live' AND intent=$2",
-                  [admission.user_id, sha(intent)],
+                  "SELECT recipient,package,status,created_at>clock_timestamp()-interval '5 minutes' fresh,version,access_revision,terms_version FROM mysteryhub_developers.purchases WHERE owner=$1 AND environment='live' AND epoch=$2 AND id=$3",
+                  [ctx.owner, ctx.row.epoch, confirmation[1]],
                 )
-              ).rowCount;
-            if (!existing && route === 'submit')
-              ensure(ctx.config.revision === b.version, 409, 'quote_changed', 'Refresh pricing.');
-            if (!existing)
-              ensure(ctx.config.purchases && ctx.config.verified, 503, 'maintenance', 'Purchases paused.');
-            return existing;
+              ).rows[0];
+              ensure(order, 404, 'missing', 'Order not found.');
+              if (order.status !== 'confirmation_required') return;
+              ensure(
+                order.fresh &&
+                  order.version === ctx.config.revision &&
+                  order.access_revision === ctx.row.access_revision &&
+                  order.terms_version === ctx.row.terms,
+                409,
+                'confirmation_closed',
+                'The quote expired or changed. Request a fresh quote.',
+              );
+              recipient = order.recipient;
+              packageId = order.package;
+            } else {
+              const number = typeof b.recipient === 'string' && canonicalGhanaPhone(b.recipient);
+              ensure(
+                number && typeof b.package_id === 'string',
+                422,
+                'invalid_request',
+                'Check the recipient and package.',
+              );
+              ensure(
+                Object.keys(b).every((k) => ['recipient', 'package_id', 'version', 'policy'].includes(k)) &&
+                  (b.policy === undefined ||
+                    ['verified_only', 'confirm_unverified', 'accept_delayed'].includes(b.policy)),
+                422,
+                'invalid_field',
+                'Check the request fields.',
+              );
+              if (route === 'submit') {
+                ensure(
+                  /^[a-zA-Z0-9._-]{8,96}$/.test(intent) && Number.isInteger(b.version),
+                  422,
+                  'invalid_request',
+                  'Provide a version and Idempotency-Key.',
+                );
+                if (
+                  (
+                    await c.query(
+                      "SELECT 1 FROM mysteryhub_developers.purchases WHERE owner=$1 AND environment='live' AND intent=$2",
+                      [ctx.owner, sha(intent)],
+                    )
+                  ).rowCount
+                )
+                  return;
+                ensure(ctx.config.revision === b.version, 409, 'quote_changed', 'Refresh pricing.');
+              }
+              recipient = number;
+              packageId = b.package_id;
+            }
+            ensure(
+              purchaseAllowed(ctx, packageId) && supplierReady().ready,
+              503,
+              'maintenance',
+              'Purchases are unavailable for this product.',
+            );
+            return {
+              recipient,
+              packageId,
+              revision: ctx.config.revision,
+              accessRevision: ctx.row.access_revision,
+            };
           });
-          if (!prior) offer = await eligibility(number);
+          if (target) offer = { ...(await eligibility(target.recipient, target.packageId)), ...target };
         }
         result = await transaction(async (c) => {
           const key = await authenticate(c, env, token[1]);
           const ctx = await account(c, key.user_id, env);
           if (offer) {
-            ctx.row.qualifiedPhone = offer.candidate.recipient;
-            ctx.row.qualifiedCost = offer.product.costMinor;
+            ensure(
+              ctx.config.revision === offer.revision && ctx.row.access_revision === offer.accessRevision,
+              409,
+              'quote_changed',
+              'Eligibility or pricing changed. Refresh the quote.',
+            );
+            ctx.row.offer = offer;
           }
           const data = await execute(ctx, route, b, intent);
           await c.query(
             'UPDATE mysteryhub_developers.activity SET status=200,duration_ms=$2,order_id=$3 WHERE id=$1',
-            [requestId, Date.now() - start, 'financial' in data ? data.id : null],
+            [requestId, Date.now() - start, 'financial' in data && 'id' in data ? data.id : null],
           );
           return data;
         });

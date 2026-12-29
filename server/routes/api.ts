@@ -1170,6 +1170,15 @@ export async function handlePaystackWebhook(req: Request, res: Response): Promis
     const eventData = req.body || {};
     const event = eventData.event;
 
+    if (event === 'charge.dispute.create' && typeof eventData.data?.transaction?.reference === 'string' &&
+        eventData.data.transaction.reference.startsWith('MH-DEP-')) {
+      if (!isValidSignature) { res.sendStatus(401); return; }
+      const { flagGatewayDispute } = await import('../developer/finance.js');
+      await flagGatewayDispute(eventData.data);
+      res.sendStatus(200);
+      return;
+    }
+
     if (event === 'charge.success') {
       const data = eventData.data || {};
       const paymentRef = data.reference;
@@ -1211,6 +1220,12 @@ export async function handlePaystackWebhook(req: Request, res: Response): Promis
     // Webhooks must return 200 OK promptly
     res.status(200).json({ status: 'success' });
   } catch (err) {
+    if ((req.body?.event==='charge.success' && String(req.body?.data?.reference||'').startsWith('MH-DEP-')) ||
+        (req.body?.event==='charge.dispute.create' && String(req.body?.data?.transaction?.reference||'').startsWith('MH-DEP-'))) {
+      // Do not acknowledge a developer callback until its verification or risk signal is durable.
+      res.status(503).json({error:'Developer payment reconciliation pending.'});
+      return;
+    }
     console.error('Paystack Webhook Handler Exception:', err);
     res.status(200).json({ status: 'error_logged' });
   }

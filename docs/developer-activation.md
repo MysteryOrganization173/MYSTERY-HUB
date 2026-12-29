@@ -1,5 +1,7 @@
 # Mystery Hub Developers commercial activation guide
 
+> Historical Phase 3.1 notes. For current gates, qualification and rollback use the [Phase 3.2 commercial runbook](developer-commercial-32.md).
+
 **Release decision — Test only.** Keep the developer commercial gates closed. Working retail checkout does not establish permission to accept prefunding or resell bundles. Phase 3.1 grants no production access and changes no retail price, service restrictions, provider secrets or approvals. Treat the GH₵4.09 MTN standard 1 GB rate as a preview. Wallet-free checkout remains a proposal.
 
 ## Readiness register

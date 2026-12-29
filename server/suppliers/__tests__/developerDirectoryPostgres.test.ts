@@ -1,3 +1,7 @@
+import { account } from '../../developer/core.js';
+import { logRequest } from '../../developer/api.js';
+import { consoleAction } from '../../developer/operations.js';
+import { dashboard } from '../../developer/metrics.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -99,6 +103,73 @@ test('private recipient directory on isolated PostgreSQL', { skip: !url }, async
     if (r.ok) assert.match(r.headers.get('cache-control') || '', /no-store/);
     return data;
   }
+
+  await t.test(
+    'dashboard counts admitted traffic beyond retained diagnostics and persists checklist progress',
+    async () => {
+      const c = await db.connect();
+      try {
+        const id = first.user.id;
+        const load = () => account(c, id, 'test');
+        const read = async () => dashboard(await load(), 7);
+        const original = await read();
+        assert.equal(+original.usage.requests, 0);
+        assert.equal(!!original.health.requested, false);
+        await logRequest(c, id, 'Playground', randomUUID(), 'ping', 200, 'test');
+        assert.equal(!!(await read()).health.requested, false);
+        await logRequest(c, id, 'Playground', randomUUID(), 'submit', 429, 'test');
+        await logRequest(c, id, 'Playground', randomUUID(), 'submit', 503, 'test');
+        await logRequest(c, id, 'Live fixture', randomUUID(), 'ping', 200, 'live');
+        for (let i = 0; i < 121; i++) {
+          const trace = randomUUID();
+          await logRequest(c, id, 'Test fixture', trace, 'ping', 503, 'test');
+          if (i !== 120)
+            await c.query('UPDATE mysteryhub_developers.activity SET status=$1,duration_ms=1 WHERE id=$2', [
+              i === 0 ? 503 : 200,
+              trace,
+            ]);
+        }
+        const current = await read();
+        assert.equal(+current.usage.requests, 124);
+        assert.equal(+current.usage.external, 121);
+        assert.equal(+current.usage.playground, 3);
+        assert.equal(+current.usage.successful, 120);
+        assert.equal(+current.usage.failures, 2);
+        assert.equal(+current.usage.limited, 1);
+        assert.equal(+current.usage.unresolved, 1);
+        assert.equal(current.requests.length, 10);
+        assert.equal(current.health.requested, true);
+        assert.equal(
+          (
+            await c.query(
+              "SELECT id FROM mysteryhub_developers.activity WHERE user_id=$1 AND environment='test' AND prefix<>'Playground'",
+              [id],
+            )
+          ).rowCount,
+          100,
+        );
+        await c.query('DELETE FROM mysteryhub_developers.activity WHERE user_id=$1', [id]);
+        await consoleAction(await load(), { action: 'summary', view: 'ledger' });
+        await consoleAction(await load(), { action: 'summary', view: 'webhooks' });
+        await consoleAction(await load(), { action: 'checklist', hidden: true });
+        const later = await read();
+        assert.equal(later.health.hidden, true);
+        assert.equal(later.health.requested, true);
+        assert.equal(later.health.webhooks, true);
+        assert.equal(later.health.ledger, true);
+        assert.equal(+later.usage.requests, 124);
+        assert.equal(later.requests.length, 0);
+        await consoleAction(await load(), { action: 'checklist', hidden: false });
+        assert.equal((await read()).health.hidden, false);
+        const other = await dashboard(await account(c, id, 'live'), 7);
+        assert.equal(+other.usage.requests, 1);
+        assert.equal(other.health.hidden, false);
+        assert.equal(other.health.ledger, false);
+      } finally {
+        c.release();
+      }
+    },
+  );
   const add = async (
     who: any,
     phone: string,
@@ -125,6 +196,19 @@ test('private recipient directory on isolated PostgreSQL', { skip: !url }, async
         financial,
       ],
     );
+    if (env === 'test')
+      await db.query(
+        `UPDATE mysteryhub_developers.purchases SET product_snapshot=$1,eligibility_state=$2,eligibility_at=created_at WHERE id=$3`,
+        [
+          {
+            network: who === first ? 'demo-north' : 'demo-south',
+            allowance: who === first ? 1 : 2,
+            unit: 'GB',
+          },
+          delayed ? 'unverified' : 'verified',
+          id,
+        ],
+      );
     return id;
   };
   const linked = await add(first, '0241234567', 'delivered', 'debited');
@@ -195,7 +279,12 @@ test('private recipient directory on isolated PostgreSQL', { skip: !url }, async
       });
       assert.equal(cohort.rows[0].developers, 2);
       assert.equal(cohort.rows[0].orders, 3);
-      assert.equal(cohort.rows[0].latest_observation, 'delayed');
+      assert.equal(cohort.rows[0].latest_observation, 'unverified');
+      assert.ok(cohort.rows[0].observed_at);
+      const historical = await call(owner, { env: 'live', verification: 'unknown' });
+      assert.equal(historical.totals.unknown_volume, 1);
+      assert.equal(historical.rows[0].networks, 'unknown');
+      assert.equal(historical.rows[0].observed_at, null);
       assert.equal(
         (await call(owner, { source: 'north', network: 'demo-north', status: 'delivered' })).totals.orders,
         1,
@@ -221,14 +310,36 @@ test('private recipient directory on isolated PostgreSQL', { skip: !url }, async
       await call(owner, { mode: 'detail', reference: '0241234567' }, 422);
     },
   );
+
+  await t.test(
+    'historical allowance and evidence are independent of catalogue and delivery state',
+    async () => {
+      const historical = await add(first, '0241134711', 'delivered', 'debited', 'live');
+      await db.query(
+        "UPDATE mysteryhub_developers.purchases SET package='retired_package', product_snapshot=$1,eligibility_state='pending',eligibility_at=created_at WHERE id=$2",
+        [{ network: 'archived-network', allowance: 1.25, unit: 'GB' }, historical],
+      );
+      const record = await call(owner, { env: 'live', search: '4711' });
+      assert.equal(record.rows[0].latest_observation, 'pending');
+      assert.equal(record.rows[0].networks, 'archived-network');
+      assert.equal(+record.rows[0].delivered_gb, 1.25);
+      assert.equal(record.totals.unknown_volume, 0);
+      assert.equal((await call(owner, { env: 'test', search: '4711' })).rows.length, 0);
+    },
+  );
   await t.test('a filtered export spans pages without logging search terms or phone numbers', async () => {
     await db.query(
       `INSERT INTO mysteryhub_developers.purchases(id,owner,environment,epoch,intent,fingerprint,recipient,package,amount,version,scenario,delayed,policy,status,financial)
  SELECT gen_random_uuid(),$1,'test',1,'fixture'||n,'fixture','02490000'||lpad(n::text,2,'0'),'test_001',409,1,'fixture',false,'verified_only','delivered','debited' FROM generate_series(1,31) AS n`,
       [first.user.id],
     );
+    await db.query(
+      `UPDATE mysteryhub_developers.purchases SET product_snapshot='{"network":"demo-north","allowance":1.5,"unit":"GB"}' WHERE intent LIKE 'fixture%'`,
+    );
     const q = { network: 'demo-north', status: 'delivered', source: first.user.id };
-    assert.equal((await call(owner, q)).rows.length, 25);
+    const snapshot = await call(owner, q);
+    assert.equal(snapshot.rows.length, 25);
+    assert.equal(snapshot.totals.delivered_gb, 47.5);
     assert.equal((await call(owner, { ...q, page: 2 })).rows.length, 7);
     const report = await call(owner, { ...q, mode: 'export', page: 2 });
     assert.equal(report.csv.split('\r\n').length, 33);

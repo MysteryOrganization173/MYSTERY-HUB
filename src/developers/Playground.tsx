@@ -3,7 +3,7 @@ import { Play, ArrowRight, Copy, Download, RefreshCw, Braces, Terminal } from 'l
 import { ops, endpoint, scenarios } from './contracts';
 import { samples, download } from './snippets';
 import { Code } from './Example';
-import { money } from '../../shared/developerMoney';
+import { useAmounts, ReviewAmounts } from './AmountPrivacy';
 import type { Panel, Row } from './Workspace';
 const paths = [
   'packages',
@@ -38,6 +38,7 @@ const outcomes = [
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const languages = ['cURL', 'Node.js', 'Python', 'PHP', 'JSON'] as const;
 export function Playground({ data, act }: Panel) {
+  const { money, hidden } = useAmounts();
   const [idx, choose] = useState(3),
     [pkg, product] = useState('test_001'),
     [phone, setPhone] = useState('0241234567'),
@@ -289,7 +290,9 @@ export function Playground({ data, act }: Panel) {
                     •••• {r.recipient_suffix} · {r.package_id} · {money(r.amount_minor)} · Expires{' '}
                     {new Date(r.confirmation_expires_at).toLocaleTimeString()}
                   </p>
+                  {hidden && <ReviewAmounts />}
                   <button
+                    disabled={hidden}
                     className="action primary"
                     onClick={() => {
                       choose(4);
@@ -331,7 +334,11 @@ export function Playground({ data, act }: Panel) {
                 <button onClick={() => change(7)}>Ledger</button>
                 <button onClick={() => change(8)}>Events</button>
               </div>
-              <Code label="Sandbox · JSON" value={JSON.stringify(r, null, 2)} />
+              {hidden ? (
+                <ReviewAmounts />
+              ) : (
+                <Code label="Sandbox · JSON" value={JSON.stringify(r, null, 2)} />
+              )}
             </div>
           ) : (
             <div className="await">

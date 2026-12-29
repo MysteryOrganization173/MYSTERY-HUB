@@ -62,16 +62,17 @@ export function directoryCsv(records: Record<string, unknown>[]) {
 }
 
 // Only committed attempts in the current environment and account epoch qualify.
-// Network and volume come from known catalogue IDs. Never guess by phone prefix.
+// Snapshots are immutable. Historical rows without evidence remain unknown.
 const sources = `
 SELECT p.id, p.owner, p.package, p.created_at, p.updated_at, p.status,p.financial,p.amount,p.delayed,
  p.policy,p.confirmed_at,p.epoch,
  '+233'||right(regexp_replace(p.recipient,'[[:space:]()-]','','g'),9) AS phone,
- CASE p.package WHEN 'test_001' THEN 'demo-north' WHEN 'test_002' THEN 'demo-south'
- WHEN 'mtn-standard-1gb' THEN 'mtn' ELSE 'unknown' END AS network,
- CASE p.package WHEN 'test_001' THEN 1 WHEN 'test_002' THEN 2 WHEN 'mtn-standard-1gb' THEN 1 END AS gb,
- CASE WHEN p.delayed THEN 'delayed' ELSE 'eligible' END AS observation,
- CASE WHEN p.financial='reserved' THEN 'pending'
+ coalesce(nullif(p.product_snapshot->>'network',''),'unknown') AS network,
+ CASE WHEN p.product_snapshot->>'unit'='GB' AND (p.product_snapshot->>'allowance')~'^[0-9]{1,9}([.][0-9]{1,6})?$'
+   THEN (p.product_snapshot->>'allowance')::numeric END AS gb,
+ coalesce(p.eligibility_state,'unknown') AS observation, p.eligibility_at,
+ CASE WHEN p.status='under_review' THEN 'under_review'
+ WHEN p.financial='reserved' THEN 'pending'
  WHEN p.status='delivered' THEN 'delivered'
  WHEN p.status='cancelled' THEN 'cancelled' ELSE 'failed' END AS outcome,
  CASE WHEN length(regexp_replace(u.name,'[^0-9]','','g')) >= 6 OR position('@' in u.name)>0
@@ -86,10 +87,10 @@ SELECT p.id, p.owner, p.package, p.created_at, p.updated_at, p.status,p.financia
 // One statement for the filtered cohort, totals and page. Keep the real numbers
 // inside PostgreSQL until the actor has explicitly requested and passed reveal.
 const listing = `
-WITH base AS MATERIALIZED (
+WITH base AS NOT MATERIALIZED (
  ${sources}
 ), prior AS (
- SELECT DISTINCT phone FROM base WHERE created_at<now()-interval '30 days'
+ SELECT DISTINCT phone FROM base WHERE created_at<now()-interval '30 days' AND ($2::text IS NULL OR phone=$2 OR (length($2)=4 AND right(phone,4)=$2))
 ), matching AS MATERIALIZED (
  SELECT * FROM base
  WHERE ($2::text IS NULL OR phone=$2 OR (length($2)=4 AND right(phone,4)=$2))
@@ -98,11 +99,12 @@ WITH base AS MATERIALIZED (
  AND ($5::date IS NULL OR created_at < (($5::date+1)::timestamp AT TIME ZONE 'Africa/Accra'))
  AND ($6::text IS NULL OR owner=$6 OR position(lower($6) in lower(developer))>0)
  AND ($7::text IS NULL OR outcome=$7)
- AND ($8::text IS NULL OR observation=$8)
+ AND ($8::text IS NULL OR observation=$8 OR ($8='delayed' AND delayed))
 ), grouped AS MATERIALIZED (
  SELECT phone, min(created_at) first_order, max(created_at) last_order, count(*) orders,
  count(*) FILTER (WHERE outcome='delivered') delivered,
- count(*) FILTER (WHERE outcome='pending') pending,
+ count(*) FILTER (WHERE outcome IN ('pending','under_review')) pending,
+ count(*) FILTER (WHERE outcome='under_review') uncertain,
  count(*) FILTER (WHERE outcome='failed') failed,
  count(*) FILTER (WHERE outcome='cancelled') cancelled,
  count(*) FILTER (WHERE delayed) delayed,
@@ -112,18 +114,18 @@ WITH base AS MATERIALIZED (
  count(DISTINCT owner) developers, string_agg(DISTINCT network,', ' ORDER BY network) networks,
  bool_or(status='under_review') AS under_review
  FROM matching GROUP BY phone
- HAVING count(*) >= $9 AND (NOT $10 OR bool_or(outcome='pending'))
+ HAVING count(*) >= $9 AND (NOT $10 OR bool_or(outcome IN ('pending','under_review')))
  AND (NOT $11 OR max(created_at)>=now()-interval '30 days')
 ), cohort AS (
  SELECT m.* FROM matching m JOIN grouped g USING(phone)
 ), latest AS (
- SELECT DISTINCT ON (phone) phone,id,developer,owner,observation,status FROM matching
- ORDER BY phone,created_at DESC,id DESC
+ SELECT DISTINCT ON (phone) phone,id,developer,owner,observation,status,eligibility_at FROM matching
+ ORDER BY phone,coalesce(eligibility_at,created_at) DESC,id DESC
 ), page AS (
  SELECT CASE WHEN $12 THEN g.phone ELSE '+233 ••••• '||right(g.phone,4) END AS recipient,
  g.networks,g.first_order,g.last_order,g.orders,g.delivered,g.pending,g.failed,g.cancelled,
- g.delayed,g.delivered_gb,g.unknown_volume,g.captured_minor,g.developers,
- l.id AS latest_order, l.status AS latest_status, l.observation AS latest_observation,
+ g.delayed,g.uncertain,g.delivered_gb,g.unknown_volume,g.captured_minor,g.developers,
+ l.eligibility_at AS observed_at, l.id AS latest_order, l.status AS latest_status, l.observation AS latest_observation,
  l.owner AS latest_developer_id,
  l.developer AS latest_developer,
  CASE WHEN g.under_review THEN 'Review' WHEN g.pending>0 THEN 'Pending' ELSE 'None' END AS outstanding
@@ -132,7 +134,7 @@ WITH base AS MATERIALIZED (
 ), stats AS (
  SELECT count(*) recipients, count(*) FILTER (WHERE orders=1) singles, count(*) FILTER (WHERE orders>1) returning_count,
  count(*) FILTER (WHERE prior.phone IS NULL) AS new_count,
- coalesce(sum(orders),0) orders, coalesce(sum(delivered),0) delivered,
+ coalesce(sum(uncertain),0) uncertain, coalesce(sum(orders),0) orders, coalesce(sum(delivered),0) delivered,
  coalesce(sum(pending),0) pending, coalesce(sum(failed),0) failed,
  coalesce(sum(cancelled),0) cancelled, coalesce(sum(delayed),0) delayed,
  count(*) FILTER (WHERE delayed>0) delayed_recipients,
@@ -150,7 +152,7 @@ SELECT (SELECT row_to_json(stats) FROM stats) AS totals,
 const detail = `
 WITH base AS NOT MATERIALIZED (${sources}), history AS (
  SELECT b.id,b.owner,b.package,b.network,b.gb,b.created_at,b.updated_at,b.status,b.financial,b.amount,
- b.delayed,b.policy,b.confirmed_at,b.observation,b.epoch,
+ b.delayed,b.policy,b.confirmed_at,b.observation,b.eligibility_at,b.epoch,
  b.developer,
  CASE WHEN $3 THEN b.phone ELSE '+233 ••••• '||right(b.phone,4) END AS recipient
  FROM base b WHERE b.phone=(SELECT phone FROM base WHERE id=$2)
@@ -163,7 +165,7 @@ WITH base AS NOT MATERIALIZED (${sources}), history AS (
  (SELECT json_agg(json_build_object('kind',e.kind,'amount',e.amount,'created_at',e.created_at) ORDER BY e.created_at,e.id)
  FROM mysteryhub_developers.entries e
  WHERE e.owner=o.owner AND e.environment=$1 AND e.epoch=o.epoch AND e.reference=o.id::text
- AND e.kind IN ('reserve','capture','release','refund')) AS entries
+) AS entries
  FROM (SELECT * FROM history ORDER BY created_at DESC,id DESC LIMIT ${rowLimit} OFFSET $4) o
 )
 SELECT count(*) AS total, count(DISTINCT owner) AS developers,
@@ -172,7 +174,8 @@ SELECT count(*) AS total, count(DISTINCT owner) AS developers,
  count(*) FILTER (WHERE delayed AND financial='reserved') AS delayed_pending,
  count(*) FILTER (WHERE financial='reserved') AS pending,
  min(created_at) AS first_order,max(created_at) AS last_order,
- (SELECT observation FROM history ORDER BY created_at DESC,id DESC LIMIT 1) AS latest_observation,
+ (SELECT observation FROM history ORDER BY coalesce(eligibility_at,created_at) DESC,id DESC LIMIT 1) AS latest_observation,
+ (SELECT eligibility_at FROM history ORDER BY coalesce(eligibility_at,created_at) DESC,id DESC LIMIT 1) AS observed_at,
  (SELECT json_agg(page ORDER BY created_at DESC,id DESC) FROM page) AS rows
  FROM history
 `;
@@ -264,12 +267,20 @@ export async function directory(c: PoolClient, actor: UserRecord, b: Record<stri
     'invalid_frequency',
     'Use a positive minimum order count.',
   );
-  const network = choice(
-    b.network,
-    env === 'test' ? ['demo-north', 'demo-south', 'unknown'] : ['mtn', 'unknown'],
-  );
-  const status = choice(b.status, ['delivered', 'pending', 'failed', 'cancelled']);
-  const observation = choice(b.verification, ['eligible', 'delayed']);
+  const network = text(b.network, 48) || null;
+  ensure(!network || /^[a-zA-Z0-9_ .-]+$/.test(network), 422, 'invalid_filter', 'Choose a network.');
+  const status = choice(b.status, ['delivered', 'pending', 'under_review', 'failed', 'cancelled']);
+  const observation = choice(b.verification, [
+    'verified',
+    'unverified',
+    'pending',
+    'unknown',
+    'unavailable',
+    'delayed',
+    'suspended',
+    'ineligible',
+    'invalid',
+  ]);
   const report = mode === 'summary',
     download = mode === 'export';
   const result = (
