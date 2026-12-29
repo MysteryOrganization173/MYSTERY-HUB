@@ -906,9 +906,9 @@ export const CheckoutModal: React.FC = () => {
                 required
                 className={`w-full bg-[#0a0e12] border rounded-2xl pl-10 pr-10 @[19rem]:pr-24 min-h-14 text-white text-lg font-semibold tracking-wide tabular-nums placeholder:font-normal placeholder:text-slate-600 focus:outline-none focus:ring-2 transition-colors ${phoneError ? 'border-rose-500/70 focus:ring-rose-500/40' : networkMismatch ? 'border-amber-500/60 focus:ring-amber-500/30' : 'border-slate-700 focus:border-[#00c365] focus:ring-[#00c365]/30'}`}
               />
-              {phoneComplete && detectedNet && (
-                <span className={`absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-xs font-semibold ${networkMismatch ? 'text-amber-300' : 'text-emerald-400'}`}>
-                  {networkMismatch ? <AlertTriangle className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
+              {phoneComplete && detectedNet && !networkMismatch && (
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
+                  <Check className="w-3.5 h-3.5" />
                   <span className="sr-only @[19rem]:not-sr-only">{detectedNet === 'airteltigo' ? 'AT' : detectedName}</span>
                 </span>
               )}
@@ -920,13 +920,12 @@ export const CheckoutModal: React.FC = () => {
                 <span>{phoneError}</span>
               </p>
             ) : networkMismatch ? (
-              <div id="checkout-phone-help" role="status" className="flex items-start gap-2.5 rounded-xl border border-amber-400/60 bg-amber-400/10 p-3 text-sm leading-relaxed text-amber-100">
-                <AlertTriangle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-amber-300" />
-                <div>
-                  <strong className="block text-base text-amber-300">Check your network</strong>
-                  <p>This looks like {detectedNet === 'telecel' ? 'a' : 'an'} <strong>{detectedName}</strong> number.</p>
-                  <p>Continue only if it’s {checkoutBundle.network === 'telecel' ? 'a' : 'an'} <strong>{selectedName}</strong> number.</p>
+              <div id="checkout-phone-help" role="status" className="rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2.5 text-sm leading-5 text-amber-50 wrap-anywhere">
+                <div className="flex items-center gap-2 font-bold text-amber-300">
+                  <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
+                  <span>Looks like {detectedName}</span>
                 </div>
+                <p className="mt-1">Continue only if this number uses <strong>{selectedName}</strong>.</p>
               </div>
             ) : recipientOrigin === 'account' && phoneComplete ? (
               <p id="checkout-phone-help" className="text-xs text-slate-400">
