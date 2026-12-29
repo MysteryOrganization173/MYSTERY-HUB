@@ -1,3 +1,4 @@
+import {discoveryPlugin} from './scripts/discovery';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
@@ -85,7 +86,7 @@ export default defineConfig(({mode}) => {
     throw new Error('Invalid provisional recovery frontend configuration.');
   }
   return {
-    plugins: [react(), tailwindcss(), ...(provisional === 'true' ? [] : [startupHints(env)]), appSharePage()],
+    plugins: [react(), tailwindcss(), ...(provisional === 'true' ? [] : [startupHints(env)]), appSharePage(), discoveryPlugin(env)],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

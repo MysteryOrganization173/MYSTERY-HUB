@@ -1,3 +1,4 @@
+import {allowTools, enabled, toolsPath, ToolsVisibility} from './tools/routes';
 import { developerPath } from './developers/routes';
 import { EARLY_OPERATING_KEY } from './utils/startupHints';
 import { OperatingModeContext } from './context/OperatingMode';
@@ -41,14 +42,19 @@ async function readOperatingStatus(initial = false): Promise<StorefrontStatus> {
 
 const root = createRoot(document.getElementById('root')!);
 let currentSurface = 0;
+let toolsOpen = false;
 
 async function renderStorefront(status: StorefrontStatus) {
   const renderId = ++currentSurface;
   const operations = status.operating.revision !== 'unavailable';
   const fullOperations = operations && status.operating.mode === 'FULL_PLATFORM';
   const developers = developerPath(fullOperations ? status.presentation : 'DATA_ONLY_WEBSITE', window.location.pathname, params);
-  const information = developers || websiteInformationPath(status.presentation, window.location.pathname, new URLSearchParams(window.location.search));
-  if (!information && (window.location.pathname.startsWith('/developers/') || !fullOperations || status.presentation === 'DATA_ONLY_WEBSITE')) {
+  const requested = toolsPath.test(location.pathname);
+  const visible = enabled && allowTools(status, deployedPresentation, toolsOpen);
+  const tools = requested && visible && !isolatedTemplateId;
+  toolsOpen = tools;
+  const information = tools || developers || websiteInformationPath(status.presentation, window.location.pathname, new URLSearchParams(window.location.search));
+  if (!information && (requested || window.location.pathname.startsWith('/developers/') || !fullOperations || status.presentation === 'DATA_ONLY_WEBSITE')) {
     document.title = 'Service temporarily unavailable | Mystery Hub';
     let robots = document.querySelector<HTMLMetaElement>('meta[data-storefront-unavailable]');
     if (!robots) {
@@ -66,14 +72,15 @@ async function renderStorefront(status: StorefrontStatus) {
     return;
   }
   document.querySelector('meta[data-storefront-unavailable]')?.remove();
-  if (fullOperations && status.presentation === 'FULL_WEBSITE') captureCampaignToken();
+  if (!tools && fullOperations && status.presentation === 'FULL_WEBSITE') captureCampaignToken();
   const shortCode=!isolatedTemplateId && window.location.pathname.match(/^\/c\/([^/]+)\/?$/)?.[1];
   // Mystery Greetings: the recipient page (/g/…, the same paths the server answers with greeting metadata) and the creator.
   const greetingPath = /^\/g(?:\/|$)/i.test(window.location.pathname);
   const creatorPath = /^\/greetings\/?$/i.test(window.location.pathname);
   // Mystery Countdown (3.7.1): its own small surface, with the same path rule as the server's head for /countdown.
   const countdownPath = /^\/countdown\/?$/i.test(window.location.pathname);
-  const surface: Promise<ReactElement> = developers ? import('./developers/Portal').then(({Portal}) => <Portal />)
+  const surface: Promise<ReactElement> = tools ? import('./tools/ToolsApp').then(({ToolsApp}) => <ToolsApp />)
+    : developers ? import('./developers/Portal').then(({Portal}) => <Portal />)
     : shortCode ? import('./components/common/CampaignRedirect').then(({CampaignRedirect})=><CampaignRedirect code={shortCode}/>)
     : greetingPath ? Promise.all([import('./greetings/RecipientPage'), import('./greetings/greetings.css')]).then(([{RecipientPage}]) => <RecipientPage path={window.location.pathname} />)
     : creatorPath ? Promise.all([import('./greetings/CreatorPage'), import('./greetings/greetings.css')]).then(([{CreatorPage}]) => <CreatorPage search={window.location.search} />)
@@ -86,8 +93,10 @@ async function renderStorefront(status: StorefrontStatus) {
 
   const content = await surface;
   if (renderId !== currentSurface) return;
-  root.render(<OperatingModeContext.Provider key={developers ? 'developers' : [operations, status.operating.mode, status.operating.provisionalAccounts, status.operating.newPaystackPayments, status.presentation].join(':')} value={status.operating}>
-    <WebsitePresentationContext.Provider value={status.presentation}>{content}</WebsitePresentationContext.Provider>
+  root.render(<OperatingModeContext.Provider key={tools ? 'tools' : developers ? 'developers' : [operations, status.operating.mode, status.operating.provisionalAccounts, status.operating.newPaystackPayments, status.presentation].join(':')} value={status.operating}>
+    <WebsitePresentationContext.Provider value={status.presentation}>
+      <ToolsVisibility.Provider value={visible}>{content}</ToolsVisibility.Provider>
+    </WebsitePresentationContext.Provider>
   </OperatingModeContext.Provider>);
 }
 
@@ -104,9 +113,9 @@ async function boot() {
     checkedAt = Date.now();
     checking = true;
     try {
-      if (restored) await renderStorefront(fallback);
+      if (restored && !toolsOpen) await renderStorefront(fallback);
       const next = await readOperatingStatus();
-      if (restored || next.presentation !== status.presentation || next.provisionalRecovery !== status.provisionalRecovery ||
+      if (restored || next.remotePresentation !== status.remotePresentation || next.presentation !== status.presentation || next.provisionalRecovery !== status.provisionalRecovery ||
         next.operating.mode !== status.operating.mode || next.operating.provisionalAccounts !== status.operating.provisionalAccounts || next.operating.newPaystackPayments !== status.operating.newPaystackPayments ||
           (next.operating.revision === 'unavailable') !== (status.operating.revision === 'unavailable')) await renderStorefront(next);
       status = next;

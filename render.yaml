@@ -17,6 +17,34 @@ services:
       - type: rewrite
         source: /app/
         destination: /app/index.html
+      # Keep canonical tool pages ahead of the retail SPA fallback.
+      - type: rewrite
+        source: /tools
+        destination: /tools/index.html
+      - type: rewrite
+        source: /tools/images-to-pdf
+        destination: /tools/images-to-pdf/index.html
+      - type: rewrite
+        source: /tools/merge-pdf
+        destination: /tools/merge-pdf/index.html
+      - type: rewrite
+        source: /tools/split-pdf
+        destination: /tools/split-pdf/index.html
+      - type: rewrite
+        source: /tools/pdf-to-images
+        destination: /tools/pdf-to-images/index.html
+      - type: rewrite
+        source: /tools/organize-pdf
+        destination: /tools/organize-pdf/index.html
+      - type: rewrite
+        source: /tools/rotate-pdf
+        destination: /tools/rotate-pdf/index.html
+      - type: rewrite
+        source: /tools/extract-pdf-pages
+        destination: /tools/extract-pdf-pages/index.html
+      - type: rewrite
+        source: /tools/delete-pdf-pages
+        destination: /tools/delete-pdf-pages/index.html
       - type: rewrite
         source: /*
         destination: /index.html

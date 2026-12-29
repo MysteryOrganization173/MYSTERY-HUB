@@ -19,7 +19,7 @@ function effective(saved: Preference) {
   return { ...saved, presentation: override ?? saved.presentation, source: override ? 'deployment' as const : 'preference' as const };
 }
 
-let snapshot: { saved: Preference; expires: number } | undefined;
+let snapshot: { saved: Preference; expires: number; unavailable?: boolean } | undefined;
 let pending: Promise<Preference> | undefined;
 let generation = 0;
 
@@ -30,8 +30,9 @@ export async function websitePresentation(useSaved = true) {
   if (!snapshot || snapshot.expires <= Date.now()) {
     if (!pending) {
       const started = generation;
-      const request = FinanceStore.readConfig(key).then(preference, () => fallback).then(saved => {
-        if (started === generation) snapshot = { saved, expires: Date.now() + 15_000 };
+      let unavailable = false;
+      const request = FinanceStore.readConfig(key).then(preference, () => { unavailable = true; return fallback; }).then(saved => {
+        if (started === generation) snapshot = { saved, unavailable, expires: Date.now() + 15_000 };
         return snapshot?.saved ?? fallback;
       }).finally(() => { if (pending === request) pending = undefined; });
       pending = request;
@@ -39,6 +40,14 @@ export async function websitePresentation(useSaved = true) {
     await pending;
   }
   return snapshot?.saved.presentation ?? defaultWebsitePresentation;
+}
+
+// Unlike general storefront fallback, public discovery needs an affirmative presentation.
+export async function confirmedFullWebsite() {
+  const override = websitePresentationOverride(process.env.VITE_WEBSITE_PRESENTATION);
+  if (override) return override === 'FULL_WEBSITE';
+  await websitePresentation();
+  return snapshot?.saved.presentation === 'FULL_WEBSITE' && !snapshot.unavailable;
 }
 
 export async function adminWebsitePresentation() {

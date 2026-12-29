@@ -1,4 +1,5 @@
-import { CodeXml } from 'lucide-react';
+import {useToolsVisibility} from '../../tools/routes';
+import { CodeXml, FileStack } from 'lucide-react';
 import { useDatabaseAvailable, useFullOperations } from '../../context/OperatingMode';
 import React, { useState, useEffect, useRef } from 'react';
 import { useOverlayLock } from '../../utils/overlayStack';
@@ -44,6 +45,7 @@ export const Navbar: React.FC = () => {
   const { activePage, setActivePage, openAuth, openMysteryAi, user, logoutUser, openAccount, sessionToken } = useApp();
   const databaseAvailable = useDatabaseAvailable();
   const fullOperations = useFullOperations();
+  const toolsEnabled = useToolsVisibility();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -252,6 +254,7 @@ export const Navbar: React.FC = () => {
               </a>
             );
           })}
+          {toolsEnabled && <a href="/tools" className="flex min-h-11 items-center text-emerald-300 hover:text-white">Tools</a>}
           <a href="/developers" className="flex items-center gap-1 min-h-11 text-emerald-300 hover:text-white"><CodeXml size={15}/>Developers</a>
         </nav>
 
@@ -434,6 +437,7 @@ export const Navbar: React.FC = () => {
               <section aria-labelledby="menu-explore">
                 <h2 id="menu-explore" className={groupHeading}>Explore</h2>
                 <ul className="space-y-0.5">{explore.map(renderEntry)}
+                  {toolsEnabled && <li><a href="/tools" className="mh-menu-link flex min-h-11 items-center px-3 text-sm text-emerald-300"><FileStack aria-hidden="true" size={16}/>Tools</a></li>}
                   <li><a href="/developers" className="mh-menu-link flex gap-3 items-center min-h-11 px-3 text-sm text-emerald-300"><CodeXml size={16}/>Developers</a></li></ul>
               </section>
               <section aria-labelledby="menu-help">

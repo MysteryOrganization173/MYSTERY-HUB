@@ -4,6 +4,7 @@ import { defaultWebsitePresentation, parseWebsitePresentation, websitePresentati
 export interface StorefrontStatus {
   operating: OperatingStatus;
   presentation: WebsitePresentation;
+  remotePresentation?: WebsitePresentation;
   provisionalRecovery: boolean;
 }
 
@@ -27,10 +28,10 @@ export function resolveStorefrontStatus(raw: unknown, deployed: unknown, provisi
       (answer.mode !== 'DATA_ONLY' && answer.mode !== 'FULL_PLATFORM') ||
       typeof answer.revision !== 'string' || !answer.revision || answer.revision === 'unavailable' ||
       typeof answer.newPaystackPayments !== 'boolean') {
-    return { operating: restrictedStatus, presentation, provisionalRecovery };
+    return { operating: restrictedStatus, presentation, provisionalRecovery, remotePresentation: apiPresentation };
   }
   return {
     operating: { mode: answer.mode, revision: answer.revision, newPaystackPayments: answer.newPaystackPayments },
-    presentation, provisionalRecovery,
+    presentation, provisionalRecovery, remotePresentation: apiPresentation,
   };
 }
