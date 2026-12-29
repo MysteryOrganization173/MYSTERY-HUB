@@ -25,7 +25,7 @@ export function discoveryPlugin(env: Record<string, string>): Plugin {
       for (const path of pages.slice(1)) write(path, injectSocialHead(index, publicHead(path, full)));
       if (full) writeFileSync(out + '/index.html', injectSocialHead(index, publicHead('/', true)));
       writeFileSync(out + '/sitemap.xml', sitemap);
-      if (env.VITE_TOOLS_ENABLED === 'true' && env.VITE_DATABASE_PROVISIONAL_RECOVERY !== 'true')
+      if (active)
         for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
           cpSync('node_modules/pdfjs-dist/' + dir, out + '/pdf-assets/' + dir, { recursive: true });
         }

@@ -143,6 +143,10 @@ export const Navbar: React.FC = () => {
     e.preventDefault();
     if (!searchQuery.trim()) return;
     const q = searchQuery.toLowerCase();
+    if (toolsEnabled && /\b(pdf|tools|mtools)\b/.test(q)) {
+      window.location.assign('/tools');
+      return;
+    }
     if (q.includes('faq') || q.includes('help') || q.includes('support')) {
       setActivePage('help');
     } else if (q.includes('wallet') || q.includes('top up')) {

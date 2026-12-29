@@ -6,7 +6,7 @@ import { dataOnlySocialHead, pageIndexingHead } from '../utils/socialMetadata.js
 export function discovery(env: Record<string, string>) {
   const full =
     env.VITE_WEBSITE_PRESENTATION === 'FULL_WEBSITE' && env.VITE_DATABASE_PROVISIONAL_RECOVERY !== 'true';
-  const active = full && env.VITE_TOOLS_ENABLED === 'true';
+  const active = env.VITE_DATABASE_PROVISIONAL_RECOVERY !== 'true' && env.VITE_TOOLS_ENABLED === 'true';
   const pages = ['/', '/data', '/help'];
   if (full)
     pages.push(

@@ -84,15 +84,16 @@ test('Fit, fill and orientation preserve proportions', () => {
   assert.ok(Math.abs(fill.h - fill.height) < 1e-10);
 });
 const full = { VITE_WEBSITE_PRESENTATION: 'FULL_WEBSITE', VITE_TOOLS_ENABLED: 'true' };
-test('Discovery fails closed for recovery, disabled and data-only builds', () => {
+test('Discovery includes free Tools in both presentations unless disabled or in recovery', () => {
   for (const env of [
     {},
     { ...full, VITE_TOOLS_ENABLED: 'false' },
     { ...full, VITE_DATABASE_PROVISIONAL_RECOVERY: 'true' },
-    { ...full, VITE_WEBSITE_PRESENTATION: 'DATA_ONLY_WEBSITE' },
   ]) {
     assert.doesNotMatch(discovery(env).sitemap, /tools/);
   }
+  const data = discovery({ ...full, VITE_WEBSITE_PRESENTATION: 'DATA_ONLY_WEBSITE' });
+  assert.deepEqual(data.paths, ['/', '/data', '/help', directory.path, ...catalog.map(t => t.path)]);
   const { paths, sitemap } = discovery(full);
   assert.doesNotMatch(sitemap, /admin|orders<\/loc>.*private|wallet|console|checkout|account\//);
   assert.equal(paths.length, new Set(paths).size);
@@ -113,7 +114,7 @@ test('Visible HTML, social metadata and JSON-LD use the registry', () => {
 import { allowTools } from '../../../src/tools/routes';
 import { resolveStorefrontStatus } from '../../../src/utils/storefrontStatus';
 
-test('Presentation gates new Tools access independently of payments, without dropping active projects on transient outages', () => {
+test('Local Tools survive data-only mode and outages but respect recovery', () => {
   const full = {
     mode: 'DATA_ONLY',
     databaseAvailable: true,
@@ -121,15 +122,14 @@ test('Presentation gates new Tools access independently of payments, without dro
     newPaystackPayments: false,
     presentation: 'FULL_WEBSITE',
   };
-  const status = resolveStorefrontStatus(full, undefined);
-  assert.equal(allowTools(status, undefined), true);
-  const outage = resolveStorefrontStatus(undefined, undefined);
-  assert.equal(allowTools(outage, undefined), false);
-  assert.equal(allowTools(outage, undefined, true), true);
-  assert.equal(allowTools(outage, 'FULL_WEBSITE'), true);
-  for (const deployed of [undefined, 'FULL_WEBSITE']) {
-    const restricted = resolveStorefrontStatus({ ...full, presentation: 'DATA_ONLY_WEBSITE' }, deployed);
-    assert.equal(allowTools(restricted, deployed, true), false);
-    assert.equal(allowTools(resolveStorefrontStatus(full, deployed, true), deployed, true), false);
+  assert.equal(allowTools(resolveStorefrontStatus(undefined, undefined)), true);
+  for (const presentation of ['DATA_ONLY_WEBSITE', 'FULL_WEBSITE']) {
+    for (const databaseAvailable of [true, false]) {
+      assert.equal(allowTools(resolveStorefrontStatus({ ...full, presentation, databaseAvailable }, presentation)), true);
+    }
+    assert.equal(allowTools(resolveStorefrontStatus(full, presentation, true)), false);
   }
+  assert.equal(allowTools(resolveStorefrontStatus({
+    ...full, presentation: 'DATA_ONLY_WEBSITE', provisionalAccounts: true,
+  }, undefined)), false);
 });

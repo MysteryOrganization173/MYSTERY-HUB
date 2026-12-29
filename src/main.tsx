@@ -50,7 +50,7 @@ async function renderStorefront(status: StorefrontStatus) {
   const fullOperations = operations && status.operating.mode === 'FULL_PLATFORM';
   const developers = developerPath(fullOperations ? status.presentation : 'DATA_ONLY_WEBSITE', window.location.pathname, params);
   const requested = toolsPath.test(location.pathname);
-  const visible = enabled && allowTools(status, deployedPresentation, toolsOpen);
+  const visible = enabled && allowTools(status);
   const tools = requested && visible && !isolatedTemplateId;
   toolsOpen = tools;
   const information = tools || developers || websiteInformationPath(status.presentation, window.location.pathname, new URLSearchParams(window.location.search));
@@ -102,7 +102,7 @@ async function renderStorefront(status: StorefrontStatus) {
 
 async function boot() {
   if (recoveryBuild) { await renderStorefront(fallback); return; }
-  if (developerPath('DATA_ONLY_WEBSITE', window.location.pathname, params) || websiteInformationPath(fallback.presentation, window.location.pathname, params)) void renderStorefront(fallback);
+  if ((enabled && toolsPath.test(window.location.pathname)) || developerPath('DATA_ONLY_WEBSITE', window.location.pathname, params) || websiteInformationPath(fallback.presentation, window.location.pathname, params)) void renderStorefront(fallback);
   let status = await readOperatingStatus(true);
   await renderStorefront(status);
   let checkedAt = Date.now();

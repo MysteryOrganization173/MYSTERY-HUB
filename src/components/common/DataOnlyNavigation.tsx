@@ -1,5 +1,6 @@
+import { useToolsVisibility } from '../../tools/routes';
 import React, { useEffect, useRef, useState } from 'react';
-import { CodeXml, ChevronDown, CircleHelp, Download, Home, LayoutDashboard, LogOut, Mail, Menu, MessageCircle, PackageSearch, ReceiptText, User as UserIcon, Wifi, X, type LucideIcon } from 'lucide-react';
+import { FileStack, CodeXml, ChevronDown, CircleHelp, Download, Home, LayoutDashboard, LogOut, Mail, Menu, MessageCircle, PackageSearch, ReceiptText, User as UserIcon, Wifi, X, type LucideIcon } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { ShareAppButton } from '../app/ShareAppButton';
 import { openNotificationSettings } from '../pwa/NotificationsEntry';
@@ -32,6 +33,7 @@ const DESTINATIONS: Destination[] = [
 
 /** `page` is the page App renders (a suspended address shows Home), so the current-page mark always matches it. */
 export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
+  const tools = useToolsVisibility();
   const { setActivePage, user, openAuth, openAccount, logoutUser } = useApp();
   const databaseAvailable = useDatabaseAvailable();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -103,7 +105,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
   return (
     <header ref={headerRef} className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#0a0e11]/90 backdrop-blur-md">
       <Seasonal slot="header" />
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6 lg:px-4 xl:px-8">
         <a href="/" onClick={event => follow(event, DESTINATIONS[0])} aria-label="Mystery Hub Homepage"
           className="relative inline-flex shrink-0 items-center rounded-lg transition-transform focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00c365] active:scale-95">
           <BrandLogo size="sm" priority="high" wordmarkClassName="max-sm:text-sm whitespace-nowrap sm:!text-lg" />
@@ -121,6 +123,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
               </a>
             );
           })}
+          {tools && <a className="inline-flex items-center gap-1 whitespace-nowrap min-h-11 text-emerald-300" href="/tools"><FileStack aria-hidden="true" size={16}/>Free Tools</a>}
           <a className="inline-flex items-center gap-1 min-h-11 text-emerald-300" href="/developers"><CodeXml size={16}/>Developers</a>
         </nav>
 
@@ -153,7 +156,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
             </div>
           ) : databaseAvailable && (
             <>
-              <button type="button" onClick={() => openAuth('login')} className="mh-login hidden min-h-11 items-center px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:text-white sm:inline-flex">Sign In</button>
+              <button type="button" onClick={() => openAuth('login')} className="mh-login hidden whitespace-nowrap min-h-11 items-center px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:text-white sm:inline-flex">Sign In</button>
               <button type="button" onClick={() => openAuth('signup')} className="mh-signup min-h-11 whitespace-nowrap rounded-xl bg-[#00c365] px-3 py-1.5 text-xs font-semibold text-black shadow-[0_0_15px_rgba(0,195,101,0.25)] transition-all hover:bg-[#00e575] active:scale-95 sm:px-4 sm:py-2">Create Account</button>
             </>
           )}
@@ -183,6 +186,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
                 <section aria-labelledby="data-menu-site">
                   <h2 id="data-menu-site" className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Data and orders</h2>
                   <ul className="space-y-0.5">
+                    {tools && <li><a href="/tools" className="mh-menu-link flex min-h-11 items-center gap-3 px-3 text-sm text-emerald-300"><FileStack aria-hidden="true" size={16}/>Free Tools</a></li>}
                     <li><a href="/developers" className="mh-menu-link flex min-h-11 items-center gap-3 px-3 text-sm text-emerald-300"><CodeXml size={16}/>Developers</a></li>
                     {DESTINATIONS.map(destination => {
                       const current = isCurrent(destination);
@@ -257,6 +261,7 @@ export function DataOnlyMobileNav({ page: activePage }: { page: ActivePage }) {
 
 /** The ordinary footer in Data-only mode (the seasonal one replaces it while a season applies). */
 export function DataOnlyFooter() {
+  const tools = useToolsVisibility();
   const { setActivePage } = useApp();
   const { newPaystackPayments, provisionalAccounts } = useOperatingMode();
   const notificationAccess = useDatabaseAvailable() && !provisionalAccounts;
@@ -284,6 +289,7 @@ export function DataOnlyFooter() {
         <nav aria-label="Footer">
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Data and orders</h2>
           <ul className="space-y-0.5">
+            {tools && <li><a href="/tools" className="inline-flex min-h-11 items-center hover:text-emerald-300">Free Tools</a></li>}
             <li><a href="/developers" className="inline-flex min-h-11 items-center hover:text-emerald-300">Developers</a></li>
             {DESTINATIONS.slice(1).map(destination => <li key={destination.key}><a href={destination.href} onClick={event => link(event, destination)} className="inline-flex min-h-11 items-center hover:text-emerald-300">{destination.label}</a></li>)}
           </ul>
@@ -298,7 +304,7 @@ export function DataOnlyFooter() {
         </section>
       </div>
       <div className="border-t border-slate-800/80">
-        <p className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-4 text-xs text-slate-500 sm:px-6 lg:px-8">
+        <p className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-4 text-xs text-slate-500 sm:px-6 lg:px-4 xl:px-8">
           <span>© {year} Mystery Hub · {contact.supportLocation}</span>
           <a className="inline-flex min-h-11 items-center hover:text-emerald-300" href="/help#privacy" onClick={event => { if (modified(event)) return; event.preventDefault(); revealOnPage(setActivePage, 'help', 'privacy'); }}>Privacy</a>
           <a className="inline-flex min-h-11 items-center hover:text-emerald-300" href="/admin" onClick={event => { if (modified(event)) return; event.preventDefault(); setActivePage('admin'); }}>Staff Portal</a>

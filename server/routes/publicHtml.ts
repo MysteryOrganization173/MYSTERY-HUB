@@ -1,6 +1,6 @@
+import { confirmedFullWebsite } from '../services/websitePresentation.js';
 import { discovery,toolsHtml } from '../../src/tools/discovery.js';
 import { directory,resolveTool } from '../../src/tools/registry.js';
-import { confirmedFullWebsite } from '../services/websitePresentation.js';
 import { existsSync } from 'node:fs';
 import { websiteInformationPath } from '../../shared/websitePresentation.js';
 import { developerPath, pageNames } from '../../src/developers/routes.js';
@@ -29,13 +29,16 @@ export function createPublicHtmlRouter(distDirectory: string, readers: PublicMet
     const map = req.path === '/sitemap.xml';
     const t = /^\/tools(?:\/index\.html|\/)?$/.test(req.path) ? directory : resolveTool(req.path);
     try {
-      const full = builtTools && !res.locals.recoveryPresentation &&
-        await confirmedFullWebsite();
+      const visible = builtTools && !res.locals.recoveryPresentation &&
+        process.env.VITE_TOOLS_ENABLED !== 'false' && process.env.VITE_DATABASE_PROVISIONAL_RECOVERY !== 'true';
       if (map) {
-        res.type('application/xml').send(full ? discovery({VITE_WEBSITE_PRESENTATION:'FULL_WEBSITE',VITE_TOOLS_ENABLED:'true'}).sitemap : minimalMap);
+        res.type('application/xml').send(visible ? discovery({
+          VITE_WEBSITE_PRESENTATION: await confirmedFullWebsite().catch(() => false) ? 'FULL_WEBSITE' : 'DATA_ONLY_WEBSITE',
+          VITE_TOOLS_ENABLED: 'true',
+        }).sitemap : minimalMap);
         return;
       }
-      if (full && t) {
+      if (visible && t) {
         res.type('html').send(toolsHtml(index,t,true));
         return;
       }
