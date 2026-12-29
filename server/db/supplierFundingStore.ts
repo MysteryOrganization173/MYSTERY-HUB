@@ -71,24 +71,67 @@ async function lockWallet(client: PoolClient, provider: string) {
   return wallet;
 }
 
+// The retail wallet remains independently configured. Developer admission
+// may require a stricter minimum and needs an explicit reviewed threshold.
+export function developerReserve() {
+  const raw=process.env.DEVELOPER_TELCOGH_RESERVE_MINOR;
+  return raw && /^(?:0|[1-9][0-9]{0,11})$/.test(raw) ? Number(raw) : null;
+}
+async function developerExposure(client:PoolClient, at:string|null) {
+  const result=await client.query(`SELECT
+    COALESCE(sum(cost) FILTER(WHERE financial='reserved' AND attempted_at IS NULL),0)::text AS reserved,
+    COALESCE(sum(cost) FILTER(WHERE financial='reserved' AND attempted_at IS NOT NULL),0)::text AS pending,
+    COALESCE(sum(cost) FILTER(WHERE financial<>'reserved'),0)::text AS recent,
+    count(*) FILTER(WHERE cost IS NULL OR cost<=0) AS missing
+    FROM mysteryhub_developers.purchases WHERE environment='live' AND
+      (financial='reserved' OR (financial<>'reserved' AND attempted_at IS NOT NULL AND updated_at >= $1))`,[at]);
+  const {reserved,pending,recent,missing}=result.rows[0];
+  return {reserved,pending,recent,missing:Number(missing),total: BigInt(reserved)+BigInt(pending)+BigInt(recent)};
+}
+
 async function available(client: PoolClient, provider: string, wallet: Wallet) {
   if (!wallet.fresh || wallet.observed_at == null || wallet.observed_minor == null || wallet.opening_exposure_minor == null) throw new SupplierFundingUnavailable();
   const result = await client.query<{ open_minor: string }>(`SELECT COALESCE(sum(cost_minor),0)::text AS open_minor
     FROM ${commitments} WHERE provider=$1 AND currency='GHS'
     AND settled_observed_at IS NULL AND (released_at IS NULL OR reacquired_at IS NOT NULL)`, [provider]);
-  let developerExposure = 0n;
-  if (provider === 'telcogh' && process.env.DEVELOPER_RESALE_APPROVED === 'true') {
-    const exposure = await client.query(`SELECT coalesce(sum(cost),0) AS amount FROM mysteryhub_developers.purchases
-      WHERE environment='live' AND (financial='reserved' OR financial='debited' AND updated_at >= $1)`, [wallet.observed_at]);
-    developerExposure = BigInt(exposure.rows[0].amount);
+  let developerCost = 0n;
+  if (provider === 'telcogh') {
+    // A commercial pause must not make commitments disappear from retail admission.
+    const exists=(await client.query("SELECT to_regclass('mysteryhub_developers.purchases') IS NOT NULL AS installed")).rows[0].installed;
+    if (exists) {
+      const exposure=await developerExposure(client,wallet.observed_at);
+      if(exposure.missing) throw new SupplierFundingUnavailable();
+      developerCost=exposure.total;
+    } else if (process.env.DEVELOPER_RESALE_APPROVED==='true') throw new SupplierFundingUnavailable();
   }
-  return BigInt(wallet.observed_minor) - developerExposure - BigInt(wallet.reserve_minor) - BigInt(wallet.opening_exposure_minor) - BigInt(result.rows[0].open_minor);
+  return BigInt(wallet.observed_minor) - developerCost - BigInt(wallet.reserve_minor) - BigInt(wallet.opening_exposure_minor) - BigInt(result.rows[0].open_minor);
 }
 
 export class SupplierFundingStore {
   static async checkDeveloperCapacity(client:PoolClient, cost:number) {
+    const floor=developerReserve();
+    if(!supplierFundingEnabled()||floor===null||!Number.isSafeInteger(cost)||cost<0) throw new SupplierFundingUnavailable();
     const wallet=await lockWallet(client,'telcogh');
-    if (await available(client,'telcogh',wallet) < BigInt(cost)) throw new SupplierFundingUnavailable();
+    const extra=Math.max(0,floor-Number(wallet.reserve_minor));
+    if (await available(client,'telcogh',wallet) < BigInt(cost)+BigInt(extra)) throw new SupplierFundingUnavailable();
+  }
+
+  // Snapshot reads do not lock or perform provider requests. Only the locked
+  // admission above can commit a new obligation.
+  static async developerCapacity(client:PoolClient){
+    const floor=developerReserve();
+    const installed=(await client.query("SELECT to_regclass('mysteryhub_operations.supplier_funding_wallets') AS wallet,to_regclass('mysteryhub_operations.supplier_funding_commitments') AS commitments")).rows[0];
+    if(!installed.wallet||!installed.commitments||!supplierFundingEnabled())return {state:'unconfigured',floor};
+    const snapshot=await this.snapshot(client);
+    const wallet=snapshot.wallets.find(w=>w.provider==='telcogh');
+    if(!wallet)return {state:'awaiting_observation',floor};
+    const {reserved,pending,recent,total,missing}=await developerExposure(client,wallet.observedAt);
+    const effectiveFloor=floor===null?null:Math.max(floor,Number(wallet.reserveMinor));
+    const capacity=wallet.availableMinor===null||missing||effectiveFloor===null?null:
+      BigInt(wallet.availableMinor)-total-BigInt(effectiveFloor)+BigInt(wallet.reserveMinor);
+    return {state:!wallet.observationFresh?'stale':capacity===null?'unqualified':capacity<=0n?'exhausted':'current',
+      floor:effectiveFloor,observed:wallet.observedMinor,observedAt:wallet.observedAt,retail:wallet.committedMinor,
+      opening:wallet.openingExposureMinor,reserved,pending,recent,capacity:capacity?.toString()??null};
   }
 
   // Timestamp the start with the database clock, before the uncached provider read.

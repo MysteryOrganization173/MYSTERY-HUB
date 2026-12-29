@@ -1,3 +1,4 @@
+import { access, eligibleRow, purchaseAllowed, liveProducts, exposure } from './access.js';
 import { SupplierFundingStore } from '../db/supplierFundingStore.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -71,9 +72,13 @@ export function gates() {
   const on = (name: string) => process.env['DEVELOPER_' + name] === 'true';
   const terms = process.env.DEVELOPER_TERMS_VERSION;
   const termsUrl = process.env.DEVELOPER_TERMS_URL;
-  const live = !!(on('LIVE') && terms && termsUrl?.startsWith('https://'));
+  const raw = process.env.DEVELOPER_COMMERCIAL_MODE;
+  const mode = raw === 'pilot' || raw === 'general' ? raw : 'disabled';
+  const live = !!(mode !== 'disabled' && on('LIVE') && terms && termsUrl?.startsWith('https://'));
   return {
     live,
+    mode,
+    dispatch: !on('DISPATCH_PAUSED'),
     terms,
     termsUrl,
     keys: live && on('LIVE_KEYS'),
@@ -144,7 +149,7 @@ export function balance({ row, env }: Context) {
 export function requireLive(ctx: Context) {
   const flags = gates();
   ensure(
-    flags.live && ctx.row.terms === flags.terms,
+    eligibleRow(ctx.row) && ctx.row.terms === flags.terms,
     403,
     'live_unavailable',
     'Live access requires approved commercial terms.',
@@ -170,7 +175,7 @@ export async function emit(
         [owner, env],
       )
     ).rowCount! < 50;
-  const state = room && gates().hooks ? 'queued' : simulate ? 'retry' : 'local';
+  const state = simulate ? 'retry' : room && gates().hooks ? 'queued' : 'local';
   await c.query(
     `INSERT INTO mysteryhub_developers.deliveries(id,owner,environment,epoch,event,reference,payload,subscription,state,next_try,attempts,last_result)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $9='queued' THEN now() WHEN $9='retry' THEN now()+interval '5 seconds' END,$10,$11)`,
@@ -182,7 +187,7 @@ export async function emit(
       event,
       reference,
       data,
-      hook?.id,
+      state === 'queued' ? hook?.id : null,
       state,
       state === 'retry' ? 1 : 0,
       state === 'retry' ? 'Simulated timeout' : null,
@@ -197,6 +202,8 @@ const deltas = {
   release: [1, -1],
   refund: [1, 0],
   reset: [-1, 0],
+  reversal: [-1, 0],
+  recovery: [1, 0],
 } as const;
 export async function post(
   ctx: Context,
@@ -234,17 +241,13 @@ export function catalogue(ctx: Context) {
   const { env, config, row } = ctx;
   const price = config.overrides?.[ctx.owner] ?? config.price;
   const viable = env === 'test' || (integer(config.cost) && price >= config.cost + config.margin);
-  const enabled = !!(config.purchases && viable && (env === 'test' || (gates().orders && config.qualified)));
-  return (
-    env === 'test'
-      ? testFixtures.packages.packages
-      : [{ id: 'mtn-standard-1gb', network: 'mtn', allowance: '1 GB' }]
-  ).map((item, i) => ({
+  const enabled = viable && (env === 'test' || !!config.qualified);
+  return (env === 'test' ? testFixtures.packages.packages : liveProducts).map((item, i) => ({
     ...item,
     amount_minor: i ? 850 : price,
     currency: 'GHS',
     version: config.revision,
-    available: enabled,
+    available: enabled && purchaseAllowed(ctx, item.id),
   }));
 }
 export function publicOrder(o: any) {
@@ -273,6 +276,22 @@ export function publicOrder(o: any) {
     confirmed_at,
     created_at,
     updated_at,
+    last_observed_at: o.supplier_checked_at ?? null,
+    network: o.product_snapshot?.network ?? null,
+    allowance: o.product_snapshot ? o.product_snapshot.allowance + ' ' + o.product_snapshot.unit : null,
+    eligibility_status: o.eligibility_state || 'unknown',
+    eligibility_at: o.eligibility_at,
+    fulfillment_category: o.product_snapshot?.category ?? null,
+    next_action:
+      status === 'confirmation_required'
+        ? Date.now() >= +new Date(created_at) + 300000
+          ? 'request_new_quote'
+          : 'confirm_delay'
+        : status === 'under_review'
+          ? 'await_reconciliation'
+          : financial === 'reserved'
+            ? 'check_status'
+            : 'reconcile',
     recipient_suffix: o.recipient.slice(-4),
     ...(status === 'confirmation_required'
       ? {
@@ -288,8 +307,9 @@ export async function transition(
   status: string,
   financial: string,
   kind?: 'reserve' | 'capture' | 'release' | 'refund',
+  actor = 'system',
 ) {
-  if (kind) await post(ctx, kind, o.amount, o.id);
+  if (kind) await post(ctx, kind, o.amount, o.id, actor);
   const result = (
     await ctx.c.query(
       'UPDATE mysteryhub_developers.purchases SET status=$2,financial=$3,updated_at=clock_timestamp() WHERE id=$1 RETURNING *',
@@ -307,6 +327,21 @@ export async function transition(
 }
 export async function settle(ctx: Context, o: any, outcome: string) {
   if (o.financial !== 'reserved') return;
+  ensure(
+    [
+      'delivered',
+      'success',
+      'cancelled',
+      'failed',
+      'timeout',
+      'webhook_retry',
+      'unverified',
+      'delayed',
+    ].includes(outcome),
+    409,
+    'unknown_outcome',
+    'Unrecognized settlement outcome.',
+  );
   if (outcome === 'timeout') {
     await transition(ctx, o, 'under_review', 'reserved');
     return;
@@ -330,9 +365,54 @@ export async function advance(ctx: Context) {
   );
   for (const o of due.rows) await settle(ctx, o, 'success');
   await ctx.c.query(
-    "UPDATE mysteryhub_developers.deliveries SET state='simulated',attempts=2,next_try=NULL,last_result='Simulated success' WHERE owner=$1 AND environment='test' AND epoch=$2 AND state='retry' AND next_try<=now()",
+    "UPDATE mysteryhub_developers.deliveries SET state='simulated',attempts=2,next_try=NULL,last_result='Simulated success',attempt_history=jsonb_build_array(jsonb_build_object('attempt',1,'at',created_at,'result','Simulated timeout'),jsonb_build_object('attempt',2,'at',now(),'result','Simulated success')) WHERE owner=$1 AND environment='test' AND epoch=$2 AND state='retry' AND next_try<=now()",
     args,
   );
+}
+// A provider observation is attached to a locked context by the server. It is
+// never accepted as part of the developer request body.
+export function liveObservation(ctx: Context, recipient: string, packageId: string) {
+  const offer = ctx.row.offer;
+  ensure(
+    offer &&
+      offer.candidate?.recipient === recipient &&
+      offer.packageId === packageId &&
+      offer.mappingVersion &&
+      Number.isFinite(offer.observedAt) &&
+      Math.abs(Date.now() - offer.observedAt) <= 60_000,
+    503,
+    'eligibility_unknown',
+    'Obtain a fresh eligibility observation.',
+  );
+  const state = offer.state;
+  ensure(state !== 'invalid', 422, 'invalid_recipient', 'Check the recipient number.');
+  ensure(state !== 'ineligible', 422, 'ineligible', 'This destination is not eligible.');
+  ensure(
+    state !== 'suspended',
+    503,
+    'verification_suspended',
+    'Verification is suspended. Retry after service resumes.',
+  );
+  ensure(state !== 'unavailable', 503, 'verification_unavailable', 'Verification temporarily unavailable.');
+  ensure(
+    state === 'verified' || state === 'unverified' || state === 'pending',
+    503,
+    'eligibility_unknown',
+    'Unable to determine eligibility.',
+  );
+  ensure(
+    state === 'verified' ? offer.delayed === false : offer.delayed === true,
+    409,
+    'recipient_restricted',
+    'No qualified route for this recipient.',
+  );
+  ensure(
+    integer(ctx.config.cost) && offer.product?.costMinor === ctx.config.cost,
+    409,
+    'quote_changed',
+    'Supplier cost changed. Refresh the quote.',
+  );
+  return offer;
 }
 export async function purchase(ctx: Context, b: any, intent: string, checkOnly = false) {
   const { c, owner, env, row, config } = ctx;
@@ -391,7 +471,13 @@ export async function purchase(ctx: Context, b: any, intent: string, checkOnly =
     'Verification temporarily unavailable.',
   );
   ensure(scenario !== 'ineligible', 422, 'ineligible', 'Recipient is ineligible.');
-  const delayed = ['unverified', 'delayed', 'suspended'].includes(scenario);
+  const observation = env === 'live' ? liveObservation(ctx, number, product.id) : null;
+  const delayed = observation
+    ? observation.delayed
+    : ['unverified', 'delayed', 'suspended'].includes(scenario);
+  const state =
+    observation?.state ?? (delayed ? (scenario === 'delayed' ? 'pending' : 'unverified') : 'verified');
+
   const policy = b.policy ?? row.policy;
   ensure(
     policies.includes(policy) && policies.indexOf(policy) <= policies.indexOf(row.policy),
@@ -412,26 +498,18 @@ export async function purchase(ctx: Context, b: any, intent: string, checkOnly =
     'This recipient is restricted by the current policy.',
   );
   const confirm = delayed && policy === 'confirm_unverified';
-  if (env === 'live') {
-    ensure(
-      ctx.row.qualifiedCost === config.cost && ctx.row.qualifiedPhone === number,
-      503,
-      'eligibility_unknown',
-      'A fresh qualified offer is required.',
-    );
-    if (!checkOnly) {
-      await SupplierFundingStore.checkDeveloperCapacity(c, config.cost);
-      const ongoing = await c.query(
-        "SELECT 1 FROM mysteryhub_developers.purchases WHERE environment='live' AND recipient=$1 AND financial='reserved' LIMIT 1",
-        [number],
-      );
-      ensure(!ongoing.rowCount, 409, 'active_order', 'An order is already pending.');
-    }
-  }
   if (checkOnly)
     return {
       eligibility_status: delayed ? 'verification_required' : 'eligible',
       confirmation_required: confirm,
+      recipient_state: state,
+      verification_available: true,
+      delayed_allowed: delayed,
+      financial: 'not_charged',
+      reason_code: state,
+      fulfillment_category: delayed ? 'delayed' : 'standard',
+      next_action: confirm ? 'request_confirmation' : 'submit',
+
       charged: false,
       package: product,
     };
@@ -444,8 +522,8 @@ export async function purchase(ctx: Context, b: any, intent: string, checkOnly =
   const id = randomUUID();
   const order = (
     await c.query(
-      `INSERT INTO mysteryhub_developers.purchases(id,owner,environment,epoch,intent,fingerprint,recipient,package,amount,version,cost,scenario,delayed,policy,status,financial)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'confirmation_required','not_charged') RETURNING *`,
+      `INSERT INTO mysteryhub_developers.purchases(id,owner,environment,epoch,intent,fingerprint,recipient,package,amount,version,cost,scenario,delayed,policy,status,financial,product_snapshot,eligibility_state,eligibility_at,terms_version,access_revision)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'confirmation_required','not_charged',$15,$16,$17,$18,$19) RETURNING *`,
       [
         id,
         owner,
@@ -461,6 +539,23 @@ export async function purchase(ctx: Context, b: any, intent: string, checkOnly =
         scenario,
         delayed,
         policy,
+        {
+          id: product.id,
+          network: product.network,
+          allowance: Number(product.allowance.split(' ')[0]),
+          unit: product.allowance.split(' ')[1],
+          type: 'data',
+          amount_minor: product.amount_minor,
+          cost_minor: config.cost,
+          revision: product.version,
+          mapping_version: observation?.mappingVersion ?? 'test',
+          category: delayed ? 'delayed' : 'standard',
+          available: product.available,
+        },
+        state,
+        new Date(observation?.observedAt ?? Date.now()),
+        row.terms,
+        row.access_revision,
       ],
     )
   ).rows[0];
@@ -476,23 +571,48 @@ export async function reserve(ctx: Context, o: any) {
     'quote_changed',
     'Review the current price and availability.',
   );
-  const active = await c.query(
-    "SELECT recipient,delayed FROM mysteryhub_developers.purchases WHERE owner=$1 AND environment=$2 AND epoch=$3 AND financial='reserved'",
-    [owner, env, row.epoch],
+  ensure(
+    !row.financial_hold,
+    409,
+    'financial_hold',
+    'Resolve the outstanding payment dispute before placing orders.',
   );
   ensure(
-    !active.rows.some((p) => p.recipient === o.recipient),
+    o.financial === 'not_charged' && o.owner === owner && o.environment === env && o.epoch === row.epoch,
     409,
-    'active_order',
-    'An order is already open for this recipient.',
+    'confirmation_closed',
+    'Review this purchase before proceeding.',
   );
-  if (o.delayed)
+  if (env === 'live') {
+    requireLive(ctx);
+    const offer = liveObservation(ctx, o.recipient, o.package);
     ensure(
-      active.rows.filter((p) => p.delayed).length < config.limit,
+      o.access_revision === row.access_revision &&
+        o.terms_version === row.terms &&
+        o.product_snapshot?.mapping_version === offer.mappingVersion &&
+        o.eligibility_state === offer.state &&
+        o.delayed === offer.delayed &&
+        o.cost === config.cost,
       409,
-      'delay_limit',
-      'Outstanding delayed order limit reached.',
+      'quote_changed',
+      'Access, eligibility or supplier terms changed. Request a fresh quote.',
     );
+    await SupplierFundingStore.checkDeveloperCapacity(c, config.cost);
+    const ongoing = await c.query(
+      "SELECT 1 FROM mysteryhub_developers.purchases WHERE environment='live' AND recipient=$1 AND financial='reserved' LIMIT 1",
+      [o.recipient],
+    );
+    ensure(!ongoing.rowCount, 409, 'active_order', 'An order is already pending.');
+  }
+  const active = (
+    await c.query(
+      `SELECT count(*) pending,count(*) FILTER(WHERE delayed) delayed,bool_or(recipient=$4) duplicate
+ FROM mysteryhub_developers.purchases WHERE owner=$1 AND environment=$2 AND epoch=$3 AND financial='reserved'`,
+      [owner, env, row.epoch, o.recipient],
+    )
+  ).rows[0];
+  ensure(!active.duplicate, 409, 'active_order', 'An order is already open for this recipient.');
+  exposure(ctx, o.amount, +active.pending, +active.delayed, o.delayed);
   if (row.spend_limit != null) {
     const used = await c.query(
       "SELECT sum(amount) AS total FROM mysteryhub_developers.entries WHERE owner=$1 AND environment=$2 AND kind='reserve' AND created_at>now()-interval '24 hours'",
@@ -519,7 +639,7 @@ export async function confirm(ctx: Context, id: string) {
   const { c, owner, env, row, config } = ctx;
   const o = (
     await c.query(
-      "SELECT *,created_at>now()-interval '5 minutes' AS fresh FROM mysteryhub_developers.purchases WHERE id=$1 AND owner=$2 AND environment=$3 AND epoch=$4 FOR UPDATE",
+      "SELECT *,created_at>clock_timestamp()-interval '5 minutes' AS fresh FROM mysteryhub_developers.purchases WHERE id=$1 AND owner=$2 AND environment=$3 AND epoch=$4 FOR UPDATE",
       [id, owner, env, row.epoch],
     )
   ).rows[0];
@@ -536,7 +656,11 @@ export async function confirm(ctx: Context, id: string) {
     'confirmation_closed',
     'Confirmation expired or restricted.',
   );
-  await c.query('UPDATE mysteryhub_developers.purchases SET confirmed_at=now() WHERE id=$1', [id]);
+  const accepted = await c.query(
+    "UPDATE mysteryhub_developers.purchases SET confirmed_at=clock_timestamp() WHERE id=$1 AND confirmed_at IS NULL AND created_at>clock_timestamp()-interval '5 minutes'",
+    [id],
+  );
+  ensure(accepted.rowCount, 409, 'confirmation_closed', 'This quote expired. Start a new intent.');
   await reserve(ctx, o);
   return publicOrder(o);
 }

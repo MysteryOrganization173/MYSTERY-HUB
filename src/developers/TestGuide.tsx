@@ -24,7 +24,11 @@ const library: Record<string, unknown> = {
     'Save a unique key per purchase and reuse on identical retries',
     'Match order status with ledger and signed events',
     'Test holds, refunds, retries and key rotation',
-    'Wait for separate commercial approval before live use',
+    'Confirm commercial approval, terms version and separate Live credentials',
+    'Check spending, pending, delayed, rate and balance limits',
+    'Verify the approved receiving account and reconcile one deposit before purchasing',
+    'Require enabled product, verification and delivery routes before checkout',
+    'Test signed replay, duplicate prevention, long delays and linked corrections',
   ]
     .map((x) => '- [ ] ' + x)
     .join('\n'),
@@ -144,7 +148,9 @@ export function TestGuide({ compact = false }: { compact?: boolean }) {
           <Code label="Live · disabled" value={live} />
           <p>
             Use a server-side Bearer key from the matching environment. The same paths are reserved for Live.
-            Real purchases, funding and live keys are closed. All examples use Test.
+            Real purchases, funding and live keys are closed. All examples use Test. The default limit is 30
+            requests per minute across keys in the same account and environment. On 429, follow Retry-After or
+            wait at least a minute.
           </p>
         </>
       )}
@@ -230,6 +236,23 @@ export function TestGuide({ compact = false }: { compact?: boolean }) {
           <a className="try" href={guide + '/errors'}>
             Search errors and recovery →
           </a>
+          <h2>From Test to commercial access</h2>
+          <p>
+            The public simulator runs examples without a key. Test uses authenticated requests and virtual
+            funds. Live requires separate credentials, current terms and an eligible account. Pilot access is
+            by approval. Funding and orders have separate controls. No live delivery route is qualified yet.
+          </p>
+          <p>
+            To reject unverified numbers use <code>verified_only</code>. With <code>confirm_unverified</code>,
+            show the price and possible multi-day wait before confirming the original order within five
+            minutes. Nothing is held while consent is pending. Use <code>accept_delayed</code> only with prior
+            consent and a supported route. Stop when verification is unavailable.
+          </p>
+          <p>
+            After a lost response, resend the same body and purchase key. Check the returned ID against
+            orders, transactions and signed events. A reservation can remain under review for days. Keep the
+            original reference and contact support before making another purchase.
+          </p>
           <h2 id="downloads">Integration kit</h2>
           <button className="action primary" onClick={() => save('mystery-hub-test-kit.zip')}>
             <Download /> Download complete kit

@@ -32,7 +32,16 @@ const sum = (minor: string | number) => {
   return 'GH₵' + BigInt(digits.slice(0, -2)).toLocaleString('en-GB') + '.' + digits.slice(-2);
 };
 const label = (s: string) => s.replaceAll('_', ' ');
-const observed = (s: string) => (s === 'delayed' ? 'Unverified at order' : 'Eligible at order');
+const observed = (s: string, at?: string) =>
+  ((
+    ({
+      verified: 'Verified',
+      unverified: 'Unverified',
+      pending: 'Verification pending',
+      unavailable: 'Verification unavailable',
+      unknown: 'Verification unknown',
+    }) as Record<string, string>
+  )[s] || label(s)) + (at ? ' · ' + time(at) : '');
 
 function CopyText({ text, title, visible = false }: { text: string; title: string; visible?: boolean }) {
   const [state, set] = useState('');
@@ -103,16 +112,16 @@ function Analytics({ data }: { data: Row }) {
           title="Successful deliveries"
           value={settled ? ((100 * t.delivered) / settled).toFixed(1) + '%' : '—'}
         />
-        <Metric title="Pending orders" value={t.pending} />
+        <Metric title="Pending · incl. review" value={t.pending} />
         <Metric title="Net API charges" value={sum(t.captured_minor)} />
       </div>
       {!!t.recipients && (
         <details className="recipientAnalysis">
           <summary>Activity & distribution · {t.orders} orders</summary>
           <p>
-            {t.new_count} first seen in the last 30 days · {t.returning_count} repeat recipients ·{' '}
-            {(t.orders / t.recipients).toFixed(1)} orders per recipient · {t.delayed} delayed orders across{' '}
-            {t.delayed_recipients} recipients
+            {t.uncertain} under review · {t.new_count} first seen in the last 30 days · {t.returning_count}{' '}
+            repeat recipients · {(t.orders / t.recipients).toFixed(1)} orders per recipient · {t.delayed}{' '}
+            delayed orders across {t.delayed_recipients} recipients
           </p>
           <p>
             {t.delivered} delivered · {t.failed} failed · {t.cancelled} cancelled. Success uses delivered and
@@ -207,7 +216,8 @@ function History({
       </header>
       {reveal && <CopyText title="Copy number" text={phone} />}
       <p>
-        {info.total} orders · {info.delivered_gb} GB delivered · {info.developers} developer accounts
+        {info.total} {Number(info.total) === 1 ? 'order' : 'orders'} · {info.delivered_gb} GB delivered ·{' '}
+        {info.developers} developer {Number(info.developers) === 1 ? 'account' : 'accounts'}
       </p>
       {Number(info.unknown_volume) > 0 && <p>{info.unknown_volume} deliveries have unknown volume.</p>}
       <p>
@@ -216,7 +226,7 @@ function History({
       <p>
         First order {time(info.first_order)}
         <br />
-        Last order {time(info.last_order)} · {observed(info.latest_observation)}
+        Last order {time(info.last_order)} · {observed(info.latest_observation, info.observed_at)}
       </p>
       <small>Verify again before purchase. Open an order to reconcile its charge and delivery.</small>
       {error && <p role="alert">{error}</p>}
@@ -239,7 +249,7 @@ function History({
             <p>
               {sum(o.amount)} · {label(o.financial)}
               <br />
-              {observed(o.observation)} · {label(o.policy)}
+              {observed(o.observation, o.eligibility_at)} · {label(o.policy)}
               {o.confirmed_at && (
                 <>
                   <br />
@@ -455,11 +465,13 @@ export function Directory({ env, api, onOrder }: Props) {
                   Network
                   <select name="network">
                     <option value="">All networks</option>
-                    {(env === 'test' ? ['demo-north', 'demo-south'] : ['mtn']).map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
+                    {Object.keys(data.networks || {})
+                      .filter((n) => n !== 'unknown')
+                      .map((n) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))}
                     <option value="unknown">Unknown</option>
                   </select>
                 </label>
@@ -479,9 +491,9 @@ export function Directory({ env, api, onOrder }: Props) {
                   Order status
                   <select name="status">
                     <option value="">All statuses</option>
-                    {['delivered', 'pending', 'failed', 'cancelled'].map((s) => (
+                    {['delivered', 'pending', 'under_review', 'failed', 'cancelled'].map((s) => (
                       <option key={s} value={s}>
-                        {s}
+                        {label(s)}
                       </option>
                     ))}
                   </select>
@@ -490,8 +502,21 @@ export function Directory({ env, api, onOrder }: Props) {
                   Verification
                   <select name="verification">
                     <option value="">Any observation</option>
-                    <option value="eligible">Eligible at order</option>
-                    <option value="delayed">Unverified at order</option>
+                    {[
+                      'verified',
+                      'unverified',
+                      'pending',
+                      'unknown',
+                      'unavailable',
+                      'suspended',
+                      'ineligible',
+                      'invalid',
+                    ].map((o) => (
+                      <option key={o} value={o}>
+                        {observed(o)}
+                      </option>
+                    ))}
+                    <option value="delayed">Any delayed purchase</option>
                   </select>
                 </label>
                 <label>
@@ -592,7 +617,8 @@ export function Directory({ env, api, onOrder }: Props) {
                     {show && <CopyText title="Copy number" text={r.recipient} />}
                   </div>
                   <small>
-                    {r.networks} · {r.orders} orders · {r.delivered_gb} GB delivered
+                    {r.networks} · {r.orders} {Number(r.orders) === 1 ? 'order' : 'orders'} · {r.delivered_gb}{' '}
+                    GB delivered
                   </small>
                   <p>
                     <strong>{sum(r.captured_minor)}</strong> net API charges
@@ -608,7 +634,7 @@ export function Directory({ env, api, onOrder }: Props) {
                   <small>
                     First {time(r.first_order)}
                     <br />
-                    Last {time(r.last_order)} · {observed(r.latest_observation)}
+                    Last {time(r.last_order)} · {observed(r.latest_observation, r.observed_at)}
                   </small>
                   <small className={r.pending ? 'recipientWarning' : ''}>Outstanding · {r.outstanding}</small>
                 </article>

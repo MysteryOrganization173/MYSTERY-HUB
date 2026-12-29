@@ -1,3 +1,8 @@
+import './phase32.css';
+import { Commercial } from './Commercial';
+import { Finance } from './Finance';
+import { Investigation } from './Investigation';
+import { AmountPrivacy, useAmounts, readPrivacy, ReviewAmounts } from './AmountPrivacy';
 import { errors as recovery } from './contracts';
 import { money, decimal, pesewas, depositFee } from '../../shared/developerMoney';
 import { Playground } from './Playground';
@@ -110,6 +115,7 @@ function Records({
   children?: (r: Row) => ReactNode;
   exportable?: boolean;
 }) {
+  const { hidden, money } = useAmounts();
   const [query, set] = useState('');
   const items = rows.filter((r) => JSON.stringify(r).toLowerCase().includes(query.toLowerCase()));
   return (
@@ -222,7 +228,7 @@ function Records({
                   </div>
                 ))}
             </dl>
-            {r.payload && <Code label="Event data" value={JSON.stringify(r.payload, null, 2)} />}
+            {r.payload && !hidden && <Code label="Event data" value={JSON.stringify(r.payload, null, 2)} />}
             {title !== 'Deposit queue' && children?.(r)}
           </div>
         </details>
@@ -282,6 +288,7 @@ export function Requests({ rows }: { rows: Row[] }) {
   );
 }
 function Orders({ data, env, act, api, initialOrder }: Panel & { api: Call; initialOrder?: string }) {
+  const { hidden, money } = useAmounts();
   const [id, open] = useState(initialOrder || ''),
     [detail, save] = useState<Row>(),
     [error, fail] = useState('');
@@ -301,8 +308,7 @@ function Orders({ data, env, act, api, initialOrder }: Panel & { api: Call; init
       current = false;
     };
   }, [id, data, env, api]);
-  const o = detail?.order,
-    product = data.packages.find((p: Row) => p.id === o?.package_id);
+  const o = detail?.order;
   return (
     <>
       {id && (
@@ -324,13 +330,45 @@ function Orders({ data, env, act, api, initialOrder }: Panel & { api: Call; init
                 {label(o.status)} · {money(o.amount_minor)}
               </h3>
               <p>
-                {product ? product.network + ' · ' + product.allowance : o.package_id} · ••••{' '}
-                {o.recipient_suffix} · {label(o.financial)} · {time(o.created_at)}
+                {o.network ? o.network + ' · ' + o.allowance : o.package_id} · •••• {o.recipient_suffix} ·{' '}
+                {label(o.financial)} · {time(o.created_at)}
               </p>
               <p>
                 {o.delayed ? 'Delayed verification · Delivery can take several days.' : 'Standard delivery'}{' '}
                 {o.confirmed_at && ' · Confirmed ' + time(o.confirmed_at)}
               </p>
+              <div className="nextStep">
+                <strong>{label(o.eligibility_status || 'Eligibility unknown')}</strong>
+                <p>
+                  {(
+                    {
+                      accepted: 'Awaiting submission. Please keep your order reference.',
+                      confirmation_required:
+                        Date.parse(o.confirmation_expires_at) > Date.now()
+                          ? 'Review delivery times before giving consent.'
+                          : 'Quote expired. Request a new quote before purchasing.',
+                      under_review: 'The provider outcome is uncertain. Do not place this purchase again.',
+                      verification_pending: 'Verification is pending. Check this order again later.',
+                      processing: 'Processing is in progress. Monitor this reference.',
+                      queued: 'Waiting for supplier submission. Keep the current reference.',
+                      delivered: 'Delivery confirmed. Reconcile the receipt with your ledger.',
+                      refunded: 'Funds were restored. Check the matching ledger entries.',
+                      failed: 'Review your ledger before starting a new purchase.',
+                      cancelled: 'This purchase was cancelled.',
+                    } as Record<string, string>
+                  )[o.status] || label(o.next_action || 'Check order status')}
+                </p>
+                <small>Last status update {time(o.updated_at)}</small>
+                {o.last_observed_at && <small>Last provider observation {time(o.last_observed_at)}</small>}
+                {o.external_reference && <CopyField value={o.external_reference} />}
+                <CopyField value={o.status} />
+                <a
+                  className="try"
+                  href={BUSINESS_CONFIG.getGeneralWhatsAppUrl('Please review developer order ' + o.id)}
+                >
+                  Contact support about this order
+                </a>
+              </div>
               {o.status === 'confirmation_required' && (
                 <div className="consent">
                   <b>Unverified recipient</b>
@@ -338,7 +376,16 @@ function Orders({ data, env, act, api, initialOrder }: Panel & { api: Call; init
                     Delivery may take several days. Confirm by {time(o.confirmation_expires_at)}. If you
                     decline, let the quote expire without charge.
                   </p>
-                  {env === 'test' &&
+                  {env === 'live' && Date.parse(o.confirmation_expires_at) > Date.now() && (
+                    <p>
+                      Send POST /orders/{o.id}/confirm from your authorized server only after customer
+                      consent.
+                    </p>
+                  )}
+                  {hidden ? (
+                    <ReviewAmounts />
+                  ) : (
+                    env === 'test' &&
                     (Date.now() < Date.parse(o.confirmation_expires_at) ? (
                       <button
                         className="action primary"
@@ -354,7 +401,8 @@ function Orders({ data, env, act, api, initialOrder }: Panel & { api: Call; init
                       <a className="try" href="#playground">
                         Expired · Get a new quote
                       </a>
-                    ))}
+                    ))
+                  )}
                 </div>
               )}
               {o.financial === 'reserved' && (
@@ -373,6 +421,7 @@ function Orders({ data, env, act, api, initialOrder }: Panel & { api: Call; init
                           ? label(e.kind) + ' · ' + money(e.amount)
                           : label(e.event) + ' · ' + label(e.state)}
                     </span>
+                    {e.operation && <CopyField value={e.id} />}
                     <small>{time(e.created_at)}</small>
                   </div>
                 ))}
@@ -399,7 +448,7 @@ function Orders({ data, env, act, api, initialOrder }: Panel & { api: Call; init
   );
 }
 function Balance({ data, env, compact = false }: { data: Row; env: string; compact?: boolean }) {
-  const [hidden, hide] = useState(false);
+  const { hidden, hide } = useAmounts();
   const value = (n: number) => (hidden ? '••••••' : money(n));
   return (
     <section className={'vault ' + env}>
@@ -478,7 +527,9 @@ function Balance({ data, env, compact = false }: { data: Row; env: string; compa
     </section>
   );
 }
-function Overview({ data, env, setDays }: { data: Row; env: string; setDays: (n: number) => void }) {
+function Overview({ data, env, act, setDays }: Panel & { setDays: (n: number) => void }) {
+  const { money } = useAmounts();
+  const { usage } = data;
   const { series, health, requests, days } = data;
   const [selected, point] = useState<number>();
   const sum = (key: string) => series.reduce((n: number, d: Row) => n + Number(d[key]), 0);
@@ -494,26 +545,25 @@ function Overview({ data, env, setDays }: { data: Row; env: string; setDays: (n:
     };
   });
   const max = Math.max(1, ...chart.map((x) => x.orders));
-  const [visits, visit] = useState<string[]>([]);
-  useEffect(() => {
-    try {
-      visit(JSON.parse(sessionStorage.getItem('mh-start-' + env + '-' + data.owner) || '[]'));
-    } catch {}
-  }, [env]);
   const steps: [string, boolean, string][] = [
     ['Verify your phone', true, 'settings'],
     ['Accept test terms', true, 'settings'],
-    ['Create a test key', +health.keys > 0, 'keys'],
-    ['Make a request', health.requested, 'playground'],
-    ['Simulate a purchase', health.ordered, 'playground'],
-    ['Check your ledger', visits.includes('balance') || visits.includes('ledger'), 'ledger'],
-    ['Explore events', visits.includes('webhooks'), 'webhooks'],
+    ['Create a test key', health.key_created, 'keys'],
+    ['Call the API with a test key', health.requested, testGuide],
+    ['Simulate a purchase', health.purchased, 'playground'],
+    ['Check your ledger', health.ledger, 'ledger'],
+    ['Explore events', health.webhooks, 'webhooks'],
   ];
   const done = steps.filter((s) => s[1]).length;
   return (
     <>
       <Balance data={data} env={env} />
-      {env === 'test' && done < steps.length && (
+      {env === 'test' && health.hidden && (
+        <button className="try" onClick={() => act({ action: 'checklist', hidden: false })}>
+          Show integration checklist · {done}/7
+        </button>
+      )}
+      {env === 'test' && !health.hidden && (
         <details className="launchList" open={!health.ordered}>
           <summary>
             <span>
@@ -525,13 +575,16 @@ function Overview({ data, env, setDays }: { data: Row; env: string; setDays: (n:
           </summary>
           <div>
             {steps.map(([name, ok, to]) => (
-              <a key={name} href={'#' + to} className={ok ? 'complete' : ''}>
+              <a key={name} href={to === testGuide ? testGuide : '#' + to} className={ok ? 'complete' : ''}>
                 {ok ? <Check /> : <Circle />}
                 {name}
                 {!ok && <ArrowUpRight />}
               </a>
             ))}
           </div>
+          <button className="try" onClick={() => act({ action: 'checklist', hidden: true })}>
+            Dismiss checklist
+          </button>
         </details>
       )}
       <div className="insights">
@@ -556,7 +609,7 @@ function Overview({ data, env, setDays }: { data: Row; env: string; setDays: (n:
           <div className="numbers">
             <Metric title="Orders" value={orders} />
             <Metric title="Delivered" value={orders ? Math.round((delivered * 100) / orders) + '%' : '—'} />
-            <Metric title="Requests¹" value={requests.length} />
+            <Metric title="Requests" value={usage.requests} />
             <Metric title="Purchases" value={money(sum('spent'))} />
           </div>
           {orders > 0 ? (
@@ -599,7 +652,24 @@ function Overview({ data, env, setDays }: { data: Row; env: string; setDays: (n:
               )}
             </div>
           )}
-          <small>¹ Last 100 retained requests · Dates in Ghana time</small>
+          <details className="scope">
+            <summary>
+              {usage.external} API · {usage.playground} Playground
+            </summary>
+            <small>
+              {usage.successful} successful · {usage.failures} failed · {usage.limited} rate limited ·{' '}
+              {usage.unresolved} without a final response
+            </small>
+            <p>
+              Admitted requests only, in Ghana time. Requests blocked before admission are excluded.
+              Diagnostics are a separate, limited sample.
+            </p>
+          </details>
+          {usage.partial && (
+            <small>
+              Request reporting began {time(health.reporting_since)}. Earlier totals are unavailable.
+            </small>
+          )}
         </section>
         <section className="systems">
           <h2>Integration health</h2>
@@ -664,6 +734,7 @@ function Funding({ data, act, env, ledger }: { ledger: boolean } & Panel) {
     [amount, set] = useState('100'),
     [focus, open] = useState(''),
     [receipt, issued] = useState<Row>();
+  const { hidden, money } = useAmounts();
   const updateAmount = (value: string) => {
     set(value);
     open('');
@@ -752,8 +823,9 @@ function Funding({ data, act, env, ledger }: { ledger: boolean } & Panel) {
                       <strong>{minor ? money([minor, fee, minor + fee][i]) : '—'}</strong>
                     </div>
                   ))}
+                  {hidden && <ReviewAmounts />}
                   <button
-                    disabled={!minor}
+                    disabled={!minor || hidden}
                     className="action primary"
                     onClick={() =>
                       act({ action: 'deposit', method, amount: minor, fee }, (r) => {
@@ -796,15 +868,24 @@ function Funding({ data, act, env, ledger }: { ledger: boolean } & Panel) {
           </Records>
         </>
       )}
-      <Records title="Statement" rows={data.entries} />
+      {ledger ? (
+        <Records title="Statement" rows={data.entries} />
+      ) : (
+        <a className="try" href="#ledger">
+          View statement <ArrowRight />
+        </a>
+      )}
     </>
   );
 }
 function Transfer({ d, act, env }: { d: Row; act: Action; env: string }) {
-  if (d.status === 'pending')
+  const { hidden, money } = useAmounts();
+  if (['disputed', 'reversed'].includes(d.status))
+    return <p>Funding {label(d.status)}. Check your ledger and contact support with this reference.</p>;
+  if (['pending', 'failed', 'abandoned'].includes(d.status))
     return (
       <button className="try" onClick={() => act({ action: 'verify_payment', id: d.id })}>
-        Verify payment
+        Verify payment · {money(Number(d.amount) + Number(d.fee))}
       </button>
     );
   if (d.status === 'submitted' && env === 'live')
@@ -825,6 +906,7 @@ function Transfer({ d, act, env }: { d: Row; act: Action; env: string }) {
             : 'Awaiting independent review.')}
       </p>
     );
+  if (hidden) return <ReviewAmounts />;
   return (
     <form onSubmit={(e) => act({ action: 'transfer', id: d.id, ...fields(e) })}>
       <p>
@@ -928,6 +1010,19 @@ function Hooks({ data, act, env }: Panel) {
       <Records rows={data.events} title="Webhook events" exportable={false}>
         {(e) => (
           <>
+            {e.attempt_history?.length > 0 && (
+              <details>
+                <summary>Attempt history</summary>
+                {e.attempt_history.map((a: Row, i: number) => (
+                  <div className="line" key={i}>
+                    <span>
+                      Attempt {a.attempt} · {a.result}
+                    </span>
+                    <small>{time(a.at)}</small>
+                  </div>
+                ))}
+              </details>
+            )}
             <button onClick={() => download('event-' + e.id, e.payload)}>
               <Download /> Save payload
             </button>
@@ -1081,7 +1176,7 @@ function Controls({ data, env, act }: Panel) {
     !values.limit ||
     values.limit > 100 ||
     !Number.isInteger(values.limit);
-  const margin = cost ? values.price - cost : null;
+  const margin = cost && values.price ? values.price - cost : null;
   return (
     <form
       key={version}
@@ -1133,8 +1228,29 @@ function Controls({ data, env, act }: Panel) {
             <p>
               {margin === null
                 ? 'No acquisition cost recorded. Live purchases require a verified cost.'
-                : 'Gross contribution ' + money(margin) + ' before other costs.'}
+                : 'Gross contribution ' +
+                  money(margin) +
+                  ' · ' +
+                  ((100 * margin) / values.price).toFixed(2) +
+                  '% before processing and other costs.'}
             </p>
+            <small>
+              Required contribution {money(values.margin)} · Funding fees are separate from order costs.
+            </small>
+            {env === 'live' && (
+              <small>
+                {!data.supplier.ready
+                  ? 'Awaiting supplier qualification and verified cost.'
+                  : !data.flags.orders ||
+                      !values.purchases ||
+                      values.pausedNetworks?.includes('mtn') ||
+                      values.pausedPackages?.includes('mtn-standard-1gb')
+                    ? 'Purchasing restricted by service controls.'
+                    : margin != null && margin >= values.margin
+                      ? 'Margin check passed. Each order still requires fresh eligibility and capacity.'
+                      : 'Pricing is not ready.'}
+              </small>
+            )}
             {margin !== null && margin < values.margin && (
               <p className="warning">Below the margin floor. Live sales at this rate will be unavailable.</p>
             )}
@@ -1271,14 +1387,18 @@ function Operations({
   act,
   api,
   section,
+  password,
   set,
-}: Panel & { api: Call; section: string; set: (s: string) => void }) {
+}: Panel & { api: Call; password: () => string; section: string; set: (s: string) => void }) {
   const m = data.metrics;
   return (
     <>
       <div className="tabs">
         {[
           'Overview',
+          'Commercial',
+          'Investigation',
+          'Finance',
           'Accounts',
           'API orders',
           'API recipients',
@@ -1293,6 +1413,9 @@ function Operations({
           </button>
         ))}
       </div>
+      {section === 'Commercial' && <Commercial api={api} env={env} password={password} />}
+      {section === 'Investigation' && <Investigation api={api} env={env} password={password} />}
+      {section === 'Finance' && <Finance api={api} env={env} password={password} />}
       {section === 'API recipients' && <Directory key={env} env={env} api={api} />}
       {section === 'Overview' && (
         <>
@@ -1322,7 +1445,9 @@ function Operations({
             <h2>Operations queue</h2>
             {[
               ['Deposits', m.reviews + ' awaiting review · ' + m.pending + ' pending'],
-              ['API orders', m.investigation + ' under investigation'],
+              ['Investigation', m.investigation + ' orders under review'],
+              ['Finance', 'Match payments and review corrections'],
+              ['Commercial', 'Review access and exposure limits'],
               ['Webhooks', m.failed_hooks + ' failed deliveries'],
               ['API recipients', 'Directory and analytics'],
               ['Readiness', 'Check commercial access'],
@@ -1363,24 +1488,28 @@ function Operations({
       {section === 'Accounts' && (
         <Records title="Accounts" rows={data.people} exportable={false}>
           {(u) => (
-            <form
-              onSubmit={(e) => {
-                const v = fields(e);
-                if (v.limit && !pesewas(v.limit))
-                  return alert('Enter a positive amount with up to two decimal places.');
-                act({ action: 'limit', owner: u.owner, amount: v.limit ? pesewas(v.limit) : null });
-              }}
-            >
-              <label>
-                Rolling 24-hour cap in GHS · Leave blank to remove
-                <input
-                  name="limit"
-                  defaultValue={u.spend_limit ? decimal(u.spend_limit) : ''}
-                  inputMode="decimal"
-                />
-              </label>
-              <button className="action">Set limit</button>
-            </form>
+            <>
+              {' '}
+              <CopyField value={u.owner} />
+              <form
+                onSubmit={(e) => {
+                  const v = fields(e);
+                  if (v.limit && !pesewas(v.limit))
+                    return alert('Enter a positive amount with up to two decimal places.');
+                  act({ action: 'limit', owner: u.owner, amount: v.limit ? pesewas(v.limit) : null });
+                }}
+              >
+                <label>
+                  Rolling 24-hour cap in GHS · Leave blank to remove
+                  <input
+                    name="limit"
+                    defaultValue={u.spend_limit ? decimal(u.spend_limit) : ''}
+                    inputMode="decimal"
+                  />
+                </label>
+                <button className="action">Set limit</button>
+              </form>
+            </>
           )}
         </Records>
       )}
@@ -1411,15 +1540,15 @@ export function Workspace({
     [error, fail] = useState(''),
     [page, jump] = useState(1),
     [message, tell] = useState('');
-  useEffect(() => {
-    if (!data) return;
+  const [privateAmounts, mask] = useState(readPrivacy);
+  const hidden = !admin && privateAmounts;
+  const hide = (next: boolean) => {
+    mask(next);
     try {
-      const key = 'mh-start-' + env + '-' + data.owner;
-      const old = JSON.parse(sessionStorage.getItem(key) || '[]');
-      if (['balance', 'ledger', 'webhooks'].includes(tab) && !old.includes(tab))
-        sessionStorage.setItem(key, JSON.stringify([...old, tab]));
+      sessionStorage.setItem('mh.hideAmounts', next ? 'yes' : 'no');
     } catch {}
-  }, [env, tab, data]);
+  };
+  const [outcome, chooseOutcome] = useState('');
   const running = useRef(false);
   const route = admin ? 'admin/developers/operations' : 'developers/workspace';
   const password = useRef<HTMLInputElement>(null);
@@ -1453,7 +1582,9 @@ export function Workspace({
           await api(route, {
             env,
             action: 'summary',
-            view: tab === 'ledger' ? 'balance' : tab,
+            view: tab,
+            outcome,
+            section: admin ? section : undefined,
             days,
             page,
             from: from || undefined,
@@ -1485,202 +1616,306 @@ export function Workspace({
   };
   useEffect(() => {
     act({ action: 'summary' });
-  }, [page, days, from, to]);
-  const more = (
-    admin
-      ? [
-          (
-            {
-              Accounts: 'people',
-              'API orders': 'orders',
-              Deposits: 'deposits',
-              Ledger: 'entries',
-              Webhooks: 'events',
-            } as Record<string, string>
-          )[section],
-        ]
-      : tab === 'balance'
-        ? ['deposits', 'entries']
-        : [tab === 'webhooks' ? 'events' : tab === 'ledger' ? 'entries' : 'orders']
-  ).some((k) => data?.[k]?.length >= (admin ? 100 : 50));
+  }, [page, days, from, to, section, outcome]);
+  const more = data?.cursor?.more && page < 10000;
   const panel = { data: data!, act, env };
   return (
-    <div className="commerce">
-      <div className="rail">
-        {env === 'test' ? (
-          <span className="good">Sandbox</span>
-        ) : (
-          <b>Live · {data?.gates?.live || data?.flags?.live ? 'Approval required' : 'Restricted'}</b>
-        )}
-        <button onClick={() => act({ action: 'summary' })} disabled={busy}>
-          <RefreshCw />
-          {busy ? 'Updating…' : 'Refresh'}
-        </button>
-      </div>
-      {env === 'live' && (admin || data?.gates.live) && (
-        <label>
-          Current password for sensitive changes
-          <input type="password" ref={password} autoComplete="current-password" />
-        </label>
-      )}
-      {error && (
-        <p className="warning" role="alert">
-          {error}
-        </p>
-      )}
-      {message && <p role="status">{message}</p>}
-      {data && (
-        <fieldset disabled={busy}>
-          {admin ? (
-            <Operations
-              {...panel}
-              api={api}
-              section={section}
-              set={(s) => {
-                jump(1);
-                selectSection(s);
-              }}
-            />
+    <AmountPrivacy.Provider value={{ hidden, hide }}>
+      <div className="commerce">
+        <div className="rail">
+          {env === 'test' ? (
+            <span className="good">Sandbox</span>
           ) : (
-            <>
-              {['webhooks', 'orders', 'ledger'].includes(tab) && (
-                <div className="range">
-                  <label>
-                    From
-                    <input
-                      type="date"
-                      value={from}
-                      max={to}
-                      onChange={(e) => {
-                        jump(1);
-                        setFrom(e.target.value);
-                      }}
-                    />
-                  </label>
-                  <label>
-                    Through
-                    <input
-                      type="date"
-                      min={from}
-                      value={to}
-                      onChange={(e) => {
-                        jump(1);
-                        setTo(e.target.value);
-                      }}
-                    />
-                  </label>
+            <b>Live · {label(data?.access?.state || data?.flags?.mode || 'Checking access')}</b>
+          )}
+          {!admin && !['overview', 'balance', 'ledger'].includes(tab) && (
+            <button className="privacySwitch" onClick={() => hide(!hidden)}>
+              {hidden ? <EyeOff /> : <Eye />}
+              {hidden ? 'Show amounts' : 'Hide amounts'}
+            </button>
+          )}
+          <button onClick={() => act({ action: 'summary' })} disabled={busy}>
+            <RefreshCw />
+            {busy ? 'Updating…' : 'Refresh'}
+          </button>
+        </div>
+        {env === 'live' && (admin || data?.gates.live) && (
+          <label>
+            Current password for sensitive changes
+            <input type="password" ref={password} autoComplete="current-password" />
+          </label>
+        )}
+        {error && (
+          <p className="warning" role="alert">
+            {error}
+          </p>
+        )}
+        {message && <p role="status">{message}</p>}
+        {!data && busy && <p role="status">Loading {admin ? section.toLowerCase() : 'your workspace'}…</p>}
+        {data && (
+          <fieldset disabled={busy}>
+            {admin ? (
+              <Operations
+                {...panel}
+                api={api}
+                section={section}
+                password={() => {
+                  const value = password.current?.value || '';
+                  if (password.current) password.current.value = '';
+                  return value;
+                }}
+                set={(s) => {
+                  if (s === section) return;
+                  jump(1);
+                  selectSection(s);
+                }}
+              />
+            ) : (
+              <>
+                {['webhooks', 'orders', 'ledger'].includes(tab) && (
+                  <div className="range">
+                    {tab === 'orders' && (
+                      <label>
+                        Order status
+                        <select
+                          value={outcome}
+                          onChange={(e) => {
+                            jump(1);
+                            chooseOutcome(e.target.value);
+                          }}
+                        >
+                          <option value="">All statuses</option>
+                          {[
+                            'confirmation_required',
+                            'queued',
+                            'verification_pending',
+                            'processing',
+                            'delivered',
+                            'under_review',
+                            'failed',
+                            'cancelled',
+                            'refunded',
+                          ].map((x) => (
+                            <option value={x} key={x}>
+                              {label(x)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <label>
+                      From
+                      <input
+                        type="date"
+                        value={from}
+                        max={to}
+                        onChange={(e) => {
+                          jump(1);
+                          setFrom(e.target.value);
+                        }}
+                      />
+                    </label>
+                    <label>
+                      Through
+                      <input
+                        type="date"
+                        min={from}
+                        value={to}
+                        onChange={(e) => {
+                          jump(1);
+                          setTo(e.target.value);
+                        }}
+                      />
+                    </label>
+                  </div>
+                )}
+                {data.financial_hold && (
+                  <p className="warning">
+                    New purchasing is on hold. Review your funding history and contact support about the
+                    disputed payment.
+                  </p>
+                )}
+                {env === 'live' &&
+                  (tab === 'overview' || !data.gates.live || data.terms !== data.gates.terms) && (
+                    <section className="liveSteps">
+                      <h2>Live access</h2>
+                      <p>
+                        {{
+                          unavailable:
+                            'Mystery Hub has not opened commercial access. You can finish integration in Test without changing your account.',
+                          pending:
+                            'Commercial access is by invitation. Complete Test integration and await pilot approval.',
+                          terms_required:
+                            'Your account is eligible. Read and accept the current commercial terms before continuing.',
+                          suspended:
+                            'Commercial access is suspended. Existing orders and statements are still available.',
+                          revoked: 'Commercial access was revoked. Contact support to review your account.',
+                          pilot_approved:
+                            'You have pilot access. Check the permissions below before funding your account or placing an order.',
+                          commercial_active:
+                            'Your commercial account is active. Confirm package availability and pricing before every purchase.',
+                          restricted: 'Some actions are restricted. Check funding and purchase access below.',
+                        }[String(data.access?.state) as 'unavailable'] ||
+                          'Check current permissions and package availability before purchasing.'}
+                      </p>
+                      {data.access && (
+                        <div className="availability">
+                          {[
+                            ['Terms', data.access.termsAccepted],
+                            ['API keys', data.access.keys],
+                            [
+                              'Funding',
+                              data.access.funding && (data.funding.paystack || data.funding.manual),
+                            ],
+                            [
+                              'Purchases',
+                              data.access.purchases && data.packages.some((p: Row) => p.available),
+                            ],
+                          ].map(([name, enabled]) => (
+                            <span key={name}>
+                              {name}
+                              <b className={enabled ? 'good' : ''}>
+                                {enabled ? (name === 'Terms' ? 'Accepted' : 'Available') : 'Pending'}
+                              </b>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {data.access?.limits && Object.values(data.access.limits).some(Boolean) && (
+                        <details>
+                          <summary>Account limits</summary>
+                          {[
+                            ['order', 'Single order'],
+                            ['daily', 'Rolling 24 hours'],
+                            ['reserved', 'Reservations'],
+                            ['balance', 'Balance'],
+                            ['pending', 'Open orders'],
+                            ['delayed', 'Delayed orders'],
+                            ['rate', 'Requests per minute'],
+                          ].map(([key, title], i) =>
+                            data.access.limits[key] ? (
+                              <div className="line" key={key}>
+                                <span>{title}</span>
+                                <b>
+                                  {i < 4
+                                    ? hidden
+                                      ? '••••••'
+                                      : money(data.access.limits[key])
+                                    : data.access.limits[key]}
+                                </b>
+                              </div>
+                            ) : null,
+                          )}
+                        </details>
+                      )}
+                      <a className="try" href={testGuide}>
+                        Integration and readiness guide <ArrowRight />
+                      </a>
+                      {data.gates.live && data.terms !== data.gates.terms && (
+                        <>
+                          <a className="try" href={data.gates.termsUrl}>
+                            Read commercial terms
+                          </a>
+                          <button
+                            onClick={() =>
+                              act({ action: 'terms', version: data.gates.terms, accepted: true })
+                            }
+                          >
+                            Accept {data.gates.terms}
+                          </button>
+                        </>
+                      )}
+                    </section>
+                  )}
+
+                {tab === 'overview' &&
+                  (env === 'test' ||
+                    data.access?.eligible ||
+                    +data.balance.available_minor > 0 ||
+                    +data.balance.reserved_minor > 0 ||
+                    data.health.ordered) && <Overview {...panel} setDays={setDays} />}
+                {['balance', 'ledger'].includes(tab) && (
+                  <Funding
+                    key={String(data.funding.manual) + data.funding.paystack}
+                    {...panel}
+                    ledger={tab === 'ledger'}
+                  />
+                )}
+                {tab === 'orders' && <Orders {...panel} api={api} initialOrder={initialOrder} />}
+                {tab === 'playground' &&
+                  (env === 'test' ? (
+                    <Playground {...panel} />
+                  ) : (
+                    <p>Switch to Test to run simulated purchases.</p>
+                  ))}
+                {tab === 'webhooks' && <Hooks {...panel} />}
+                {tab === 'settings' && (
+                  <>
+                    <h2>Recipient policy</h2>
+                    <p>
+                      Automatic acceptance permits delayed delivery that can take several days. Service
+                      restrictions still apply.
+                    </p>
+                    <div className="policies">
+                      {['verified_only', 'confirm_unverified', 'accept_delayed'].map((policy) => (
+                        <button
+                          key={policy}
+                          disabled={env === 'live' && (!data.gates.live || data.terms !== data.gates.terms)}
+                          aria-pressed={policy === data.policy}
+                          onClick={() => {
+                            if (policy !== 'accept_delayed' || confirm('Allow automatic delayed purchases?'))
+                              act({ action: 'policy', policy });
+                          }}
+                        >
+                          <b>{label(policy)}</b>
+                          <small>
+                            {policy === 'verified_only'
+                              ? 'Decline any number that needs verification.'
+                              : policy === 'confirm_unverified'
+                                ? 'Recommended · Ask before placing a delayed order. No charge without confirmation.'
+                                : 'Accept a possible multi-day wait without a second confirmation.'}
+                          </small>
+                        </button>
+                      ))}
+                    </div>
+                    {env === 'test' && (
+                      <details>
+                        <summary>Reset sandbox</summary>
+                        <p>
+                          Release holds, archive current test records and restore the virtual opening balance.
+                        </p>
+                        <button
+                          className="try"
+                          onClick={() =>
+                            act({ action: 'reset', confirm: prompt('Type RESET to archive your test data.') })
+                          }
+                        >
+                          Reset sandbox
+                        </button>
+                      </details>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+            {(page > 1 || more) &&
+              (admin
+                ? ['Accounts', 'API orders', 'Ledger', 'Deposits', 'Webhooks'].includes(section)
+                : ['orders', 'ledger', 'webhooks', 'balance'].includes(tab)) && (
+                <div className="rail">
+                  <button disabled={page === 1} onClick={() => jump(page - 1)}>
+                    ← Previous
+                  </button>
+                  Page {page}
+                  <button disabled={!more} onClick={() => jump(page + 1)}>
+                    Next →
+                  </button>
                 </div>
               )}
-              {env === 'live' && (!data.gates.live || data.terms !== data.gates.terms) && (
-                <section className="inspect">
-                  <h2>Live access</h2>
-                  <p>
-                    Commercial purchases are closed until Mystery Hub has approved terms, payments and
-                    eligible packages. Continue integrating in Test. No account changes are required while
-                    access is closed.
-                  </p>
-                  {data.gates.live && (
-                    <>
-                      <a className="try" href={data.gates.termsUrl}>
-                        Read commercial terms
-                      </a>
-                      <button
-                        onClick={() => act({ action: 'terms', version: data.gates.terms, accepted: true })}
-                      >
-                        Accept {data.gates.terms}
-                      </button>
-                    </>
-                  )}
-                </section>
-              )}
-
-              {tab === 'overview' && <Overview {...panel} setDays={setDays} />}
-              {['balance', 'ledger'].includes(tab) && (
-                <Funding
-                  key={String(data.funding.manual) + data.funding.paystack}
-                  {...panel}
-                  ledger={tab === 'ledger'}
-                />
-              )}
-              {tab === 'orders' && <Orders {...panel} api={api} initialOrder={initialOrder} />}
-              {tab === 'playground' &&
-                (env === 'test' ? (
-                  <Playground {...panel} />
-                ) : (
-                  <p>Switch to Test to run simulated purchases.</p>
-                ))}
-              {tab === 'webhooks' && <Hooks {...panel} />}
-              {tab === 'settings' && (
-                <>
-                  <h2>Recipient policy</h2>
-                  <p>
-                    Automatic acceptance permits delayed delivery that can take several days. Service
-                    restrictions still apply.
-                  </p>
-                  <div className="policies">
-                    {['verified_only', 'confirm_unverified', 'accept_delayed'].map((policy) => (
-                      <button
-                        key={policy}
-                        disabled={env === 'live' && (!data.gates.live || data.terms !== data.gates.terms)}
-                        aria-pressed={policy === data.policy}
-                        onClick={() => {
-                          if (policy !== 'accept_delayed' || confirm('Allow automatic delayed purchases?'))
-                            act({ action: 'policy', policy });
-                        }}
-                      >
-                        <b>{label(policy)}</b>
-                        <small>
-                          {policy === 'verified_only'
-                            ? 'Decline any number that needs verification.'
-                            : policy === 'confirm_unverified'
-                              ? 'Recommended · Ask before placing a delayed order. No charge without confirmation.'
-                              : 'Accept a possible multi-day wait without a second confirmation.'}
-                        </small>
-                      </button>
-                    ))}
-                  </div>
-                  {env === 'test' && (
-                    <details>
-                      <summary>Reset sandbox</summary>
-                      <p>
-                        Release holds, archive current test records and restore the virtual opening balance.
-                      </p>
-                      <button
-                        className="try"
-                        onClick={() =>
-                          act({ action: 'reset', confirm: prompt('Type RESET to archive your test data.') })
-                        }
-                      >
-                        Reset sandbox
-                      </button>
-                    </details>
-                  )}
-                </>
-              )}
-            </>
-          )}
-          {(page > 1 || more) &&
-            (admin
-              ? ['Accounts', 'API orders', 'Ledger', 'Deposits', 'Webhooks'].includes(section)
-              : ['orders', 'ledger', 'webhooks', 'balance'].includes(tab)) && (
-              <div className="rail">
-                <button disabled={page === 1} onClick={() => jump(page - 1)}>
-                  ← Previous
-                </button>
-                Page {page}
-                <button
-                  disabled={
-                    !Object.values(data).some((v) => Array.isArray(v) && v.length >= (admin ? 100 : 50))
-                  }
-                  onClick={() => jump(page + 1)}
-                >
-                  Next →
-                </button>
-              </div>
-            )}
-        </fieldset>
-      )}
-      {children}
-    </div>
+          </fieldset>
+        )}
+        {children}
+      </div>
+    </AmountPrivacy.Provider>
   );
 }
