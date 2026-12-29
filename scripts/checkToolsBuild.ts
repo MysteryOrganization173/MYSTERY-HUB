@@ -1,4 +1,4 @@
-// Run after an explicitly enabled, full-site build. No live API or database required.
+// Run after an explicitly enabled build in either presentation. No live API or database required.
 import assert from 'node:assert/strict';
 import express from 'express';
 import { once } from 'node:events';
@@ -7,6 +7,11 @@ import { resolve } from 'node:path';
 import { createPublicHtmlRouter } from '../server/routes/publicHtml.js';
 import { discovery } from '../src/tools/discovery.js';
 import { head, origin } from '../src/tools/registry.js';
+if (process.env.VITE_WEBSITE_PRESENTATION === 'DATA_ONLY_WEBSITE') {
+  assert.equal(readFileSync('dist/sitemap.xml', 'utf8'), discovery({
+    VITE_WEBSITE_PRESENTATION: 'DATA_ONLY_WEBSITE', VITE_TOOLS_ENABLED: 'true',
+  }).sitemap);
+}
 process.env.VITE_WEBSITE_PRESENTATION = 'FULL_WEBSITE';
 const { paths, tools } = discovery({
   VITE_WEBSITE_PRESENTATION: 'FULL_WEBSITE',
@@ -54,6 +59,11 @@ try {
   mode = 'DATA_ONLY';
   assert.equal((await get('/tools')).status, 200);
   process.env.VITE_WEBSITE_PRESENTATION = 'DATA_ONLY_WEBSITE';
+  for (const tool of tools) assert.equal((await get(tool.path)).status, 200);
+  assert.equal(await (await get('/sitemap.xml')).text(), discovery({
+    VITE_WEBSITE_PRESENTATION: 'DATA_ONLY_WEBSITE', VITE_TOOLS_ENABLED: 'true',
+  }).sitemap);
+  process.env.VITE_TOOLS_ENABLED = 'false';
   assert.equal((await get('/tools')).status, 503);
   assert.equal((await get('/tools/merge-pdf/index.html')).status, 503);
   assert.doesNotMatch(await (await get('/sitemap.xml')).text(), /tools/);

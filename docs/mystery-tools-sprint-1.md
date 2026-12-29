@@ -4,7 +4,7 @@ Mystery Tools (MTools) is a separate customer surface by Mystery Hub. The main s
 
 ## Release boundary
 
-VITE_TOOLS_ENABLED=true enables the feature on the full website. Express rechecks the approved presentation for each route and sitemap request. The static build emits indexable pages only with explicit FULL_WEBSITE. VITE_WEBSITE_PRESENTATION is a platform-wide override. Never change a restricted deployment's presentation or commercial mode just to preview Tools. Tools is independent of commercial operating mode. An approved full presentation permits local work during payment outages. An open workspace survives transient readiness loss. Explicit data-only presentation or maintenance closes it. Without a build override, new access requires confirmed runtime presentation.
+VITE_TOOLS_ENABLED=true enables free Tools and their public discovery pages in both website presentations. Keep the existing presentation and commercial permissions. Provisional recovery disables Tools. Temporary API or database failures do not close local workspaces. Rebuild with VITE_TOOLS_ENABLED=false to disable Tools across the client, generated files and Express.
 
 For a review using synthetic readiness only, build as below and run the browser check. Do not deploy the fixture response.
 
@@ -25,7 +25,7 @@ Express checks runtime availability for the generated Tools surface and sitemap.
 
 ## Endpoints and capabilities
 
-The canonical origin is https://mysterybundlehub.com. Routes are conditional on presentation.
+The canonical origin is https://mysterybundlehub.com. Routes follow the dedicated Tools flag and recovery controls.
 
 | Path | Workflow |
 |---|---|
