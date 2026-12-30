@@ -458,3 +458,36 @@ test('100GB Wallet checkout preserves funding, price drift and debit guards',asy
  assert.equal(stored?.bundle_size_snapshot,'100GB');
  assert.equal(stored?.supplier_cost_minor,39000);
 });
+
+test('commercial refresh shares one fresh supplier catalogue and one rules snapshot',async t=>{
+ const snapshot:any[]=[];
+ const read=t.mock.method(provider,'getRawCatalog',async (fresh?:boolean)=>{assert.equal(fresh,true);return snapshot;});
+ const rules=t.mock.method(ReferralStore,'getAllRules');
+ const lookup=t.mock.method(ReferralStore,'findMatchingRule');
+ const resolve=t.mock.method(provider,'resolvePackage',async(_n:string,_s:string,catalogue?:unknown)=>{
+   assert.equal(catalogue,snapshot);
+   return {resolved:{supplierCostMinor:417}} as any;
+ });
+ const data=await C.admin();
+ assert.ok(data.products.length>20);
+ assert.equal(read.mock.callCount(),1);
+ assert.equal(rules.mock.callCount(),1);
+ assert.equal(lookup.mock.callCount(),0);
+ assert.ok(resolve.mock.callCount()>20);
+ assert.equal(data.products.find(p=>p.id==='mtn-1gb')?.supplierCostMinor,417);
+});
+test('an alternate quote cannot certify a campaign or reseller margin on SBH',async t=>{
+ t.mock.method(F,'observeDataCosts',async()=>[{provider:'telcogh',costMinor:301}]);
+ await FinanceStore.transaction('admin',tx=>tx.saveConfig('store-wholesale',{'mtn-1gb':{wholesaleMinor:420,enabled:true}}));
+ const row=(await C.admin()).products.find(p=>p.id==='mtn-1gb')!;
+ assert.equal(row.campaignCostMinor,null);
+ assert.equal(row.wholesaleSpreadMinor,null);
+});
+test('admin can see a reseller shortfall without publishing changed prices',async t=>{
+ t.mock.method(F,'observeDataCosts',async()=>[{provider:'success_biz_hub',costMinor:423}]);
+ const config={'mtn-1gb':{wholesaleMinor:420,enabled:true}};
+ await FinanceStore.transaction('admin',tx=>tx.saveConfig('store-wholesale',config));
+ const row=(await C.admin()).products.find(p=>p.id==='mtn-1gb')!;
+ assert.equal(row.wholesaleSpreadMinor,-3);
+ assert.deepEqual(await FinanceStore.readConfig('store-wholesale'),config);
+});
