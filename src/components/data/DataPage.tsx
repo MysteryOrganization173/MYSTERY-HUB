@@ -390,7 +390,9 @@ export const DataPage: React.FC = () => {
   const delayedDataNetworks = Object.fromEntries(dataControls.filter(c => !c.blocksPurchases).map(c => [c.network, true])) as Partial<Record<NetworkId, boolean>>;
   const activeControl = activeNetwork === 'all' ? null : serviceControl('data', activeNetwork, serviceStatus);
   const activeIncident = activeControl?.blocksPurchases ? activeControl : null;
-  const listNotices = activeNetwork === 'all' ? dataControls : activeControl && !activeControl.blocksPurchases ? [activeControl] : [];
+  const mtnControl = activeNetwork === 'all' ? serviceControl('data', 'mtn', serviceStatus) : null;
+  const pausedMtn = mtnControl?.blocksPurchases ? mtnControl : null;
+  const listNotices = activeNetwork === 'all' ? dataControls.filter(c => !pausedMtn || c.network !== 'mtn') : activeControl && !activeControl.blocksPurchases ? [activeControl] : [];
   const atNotice = serviceNotices.airteltigo;
   const modeButton = 'mh-ds-mode';
 
@@ -679,7 +681,8 @@ export const DataPage: React.FC = () => {
               </p>
             )}
 
-            {/* A paused network (all networks view): one line above the other networks' bundles. */}
+            {/* Keep MTN first in All even when the catalogue omits paused offers. */}
+            {pausedMtn && <ServiceMaintenanceState control={pausedMtn} onNetwork={setActiveNetwork} onInstant={() => setDataProductMode('instant')} />}
             {listNotices.map(control => <ServiceInlineNotice key={control.scope} control={control}>{control.blocksPurchases ? ' Other networks are available below.' : ''}</ServiceInlineNotice>)}
 
             {/* Bundles: tiles grouped by network; the whole tile opens checkout */}
