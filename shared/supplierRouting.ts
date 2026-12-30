@@ -8,7 +8,7 @@ export type SupplierId = 'success_biz_hub' | 'telcogh';
 export interface SupplierFundingOverview {
   state: 'disabled' | 'unavailable' | 'awaiting_observation' | 'awaiting_qualification' | 'enforcing';
   wallets: { provider: string; observedAt: string | null; observedMinor: string | null; reserveMinor: string;
-    openingExposureMinor: string | null; committedMinor: string; availableMinor: string | null;
+    openingExposureMinor: string | null; committedMinor: string; developerCommittedMinor?: string | null; availableMinor: string | null;
     openCount: string; deductionUnconfirmedCount: string; oldestOpenAt?: string|null; agedOpenCount?:string; observationFresh?:boolean }[];
 }
 export interface SupplierRoutingOverview {

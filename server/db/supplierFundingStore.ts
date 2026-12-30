@@ -77,7 +77,7 @@ export function developerReserve() {
   const raw=process.env.DEVELOPER_TELCOGH_RESERVE_MINOR;
   return raw && /^(?:0|[1-9][0-9]{0,11})$/.test(raw) ? Number(raw) : null;
 }
-async function developerExposure(client:PoolClient, at:string|null) {
+async function developerExposure(client:Pick<PoolClient, "query">, at:string|null) {
   const result=await client.query(`SELECT
     COALESCE(sum(cost) FILTER(WHERE financial='reserved' AND attempted_at IS NULL),0)::text AS reserved,
     COALESCE(sum(cost) FILTER(WHERE financial='reserved' AND attempted_at IS NOT NULL),0)::text AS pending,
@@ -122,7 +122,7 @@ export class SupplierFundingStore {
     const floor=developerReserve();
     const installed=(await client.query("SELECT to_regclass('mysteryhub_operations.supplier_funding_wallets') AS wallet,to_regclass('mysteryhub_operations.supplier_funding_commitments') AS commitments")).rows[0];
     if(!installed.wallet||!installed.commitments||!supplierFundingEnabled())return {state:'unconfigured',floor};
-    const snapshot=await this.snapshot(client);
+    const snapshot=await this.readFunding(client, false);
     const wallet=snapshot.wallets.find(w=>w.provider==='telcogh');
     if(!wallet)return {state:'awaiting_observation',floor};
     const {reserved,pending,recent,total,missing}=await developerExposure(client,wallet.observedAt);
@@ -416,6 +416,12 @@ export class SupplierFundingStore {
   }
 
   static async snapshot(client?: PoolClient): Promise<SupplierFundingOverview> {
+    return this.readFunding(client, true);
+  }
+
+  // Developer capacity below applies its own (possibly stricter) reserve and itemises
+  // the same exposure. Keep the unadjusted intermediate private to avoid double counting.
+  private static async readFunding(client: PoolClient | undefined, includeDeveloper: boolean): Promise<SupplierFundingOverview> {
     if (!supplierFundingEnabled()) return { state: 'disabled', wallets: [] } as const;
     try {
       const result = await (client || db()).query(`SELECT w.provider,w.currency,w.reserve_minor::text,w.opening_exposure_minor::text,w.observed_minor::text,w.observed_at,
@@ -428,14 +434,31 @@ export class SupplierFundingStore {
           AND (c.released_at IS NULL OR c.reacquired_at IS NOT NULL)
           AND c.settled_observed_at IS NULL
         GROUP BY w.provider,w.currency ORDER BY w.provider`, [freshnessSeconds]);
-      const rows = result.rows.map(row => ({
+      const rows: SupplierFundingOverview['wallets'] = result.rows.map(row => ({
         provider: row.provider as string, observedAt: row.observed_at ? new Date(row.observed_at).toISOString() : null, observedMinor: row.observed_minor as string | null,
         reserveMinor: row.reserve_minor as string, openingExposureMinor: row.opening_exposure_minor as string | null, committedMinor: row.committed_minor as string,
-        availableMinor: row.fresh && row.opening_exposure_minor != null ? (BigInt(row.observed_minor) - BigInt(row.reserve_minor) - BigInt(row.opening_exposure_minor) - BigInt(row.committed_minor)).toString() : null,
+        availableMinor: row.fresh && row.observed_minor != null && row.opening_exposure_minor != null ? (BigInt(row.observed_minor) - BigInt(row.reserve_minor) - BigInt(row.opening_exposure_minor) - BigInt(row.committed_minor)).toString() : null,
         openCount: row.open_count as string, deductionUnconfirmedCount: row.deduction_unconfirmed_count as string,
         oldestOpenAt: row.oldest_open_at ? new Date(row.oldest_open_at).toISOString() : null,
         agedOpenCount: row.aged_open_count as string, observationFresh: row.fresh===true,
       }));
+      const shared = rows.find(row => row.provider === 'telcogh');
+      if (includeDeveloper && shared && shared.availableMinor !== null) {
+        const reader = client || db();
+        const installed = (await reader.query(
+          "SELECT to_regclass('mysteryhub_developers.purchases') IS NOT NULL AS installed"
+        )).rows[0].installed;
+        if (installed) {
+          // Use the same obligation window as the final wallet lock, including
+          // submissions awaiting evidence and purchases settled since observation.
+          const exposure = await developerExposure(reader, shared.observedAt);
+          shared.developerCommittedMinor = exposure.missing ? null : exposure.total.toString();
+          shared.availableMinor = exposure.missing ? null : (BigInt(shared.availableMinor) - exposure.total).toString();
+        } else if (process.env.DEVELOPER_RESALE_APPROVED === 'true') {
+          shared.availableMinor = null;
+          shared.developerCommittedMinor = null;
+        }
+      }
       return { state: !rows.length ? 'awaiting_observation' : rows.some(row => row.openingExposureMinor == null) ? 'awaiting_qualification' : 'enforcing', wallets: rows } as const;
     } catch {
       return { state: 'unavailable', wallets: [] } as const;
