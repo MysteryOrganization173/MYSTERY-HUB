@@ -40,7 +40,7 @@ export class WebsiteBusinessService {
 
   /** Read-only preview and apply share the same calculation; the server recomputes costs, floors and changes before every write. */
   static async resellerBulkPreview(adminId:string,input:Record<string,unknown>,tx?:FinanceTx) {
-    exact(input,['productIds','perGbMinor','discountFromGb','discountBps','activation','pricesMinor']);
+    exact(input,['productIds','perGbMinor','discountFromGb','discountBps','activation','pricesMinor','developerTargetsMinor']);
     if(!Array.isArray(input.productIds)||!input.productIds.length||input.productIds.length>Object.keys(AUTHORITATIVE_PRODUCTS).length||new Set(input.productIds).size!==input.productIds.length)throw new FinanceError('Select unique configured plans.');
     if(!['preserve','enable','disable'].includes(String(input.activation)))throw new FinanceError('Choose an activation action.');
     const rate=input.perGbMinor===null?null:moneyMinor(input.perGbMinor);
@@ -56,6 +56,18 @@ export class WebsiteBusinessService {
         totals.set(id,moneyMinor(value));
       }
       if(totals.size!==input.productIds.length)throw new FinanceError('Price every selected bundle.');
+    }
+    // A proposed developer price is a comparison for this batch only. It can
+    // raise the floor, never lower the real supplier cost or configure the API.
+    const targets=new Map<string,number>();
+    if(input.developerTargetsMinor!==undefined){
+      if(!totals.size||!input.developerTargetsMinor||typeof input.developerTargetsMinor!=='object'||Array.isArray(input.developerTargetsMinor))
+        throw new FinanceError('Compare developer prices against exact wholesale totals.');
+      for(const [id,value] of Object.entries(input.developerTargetsMinor)){
+        if(!totals.has(id))throw new FinanceError('Unexpected developer comparison.');
+        targets.set(id,moneyMinor(value));
+      }
+      if(targets.size!==totals.size)throw new FinanceError('Compare every selected bundle.');
     }
     const repricing=rate!==null||totals.size>0;
     const policy=await currentPolicy(tx),costs=await wholesale(tx);
@@ -75,10 +87,14 @@ export class WebsiteBusinessService {
       if(rate!==null){if(gb===null)throw new FinanceError('Plan size cannot be priced per GB. Use manual pricing.');proposedMinor=moneyMinor(Math.round(rate*gb*(gb>=threshold?10000-discount:10000)/10000));}
       const errors:string[]=[];
       if((enabled||repricing)&&(supplierCostMinor===null||proposedMinor===null||proposedMinor<supplierCostMinor))errors.push('Wholesale must cover this plan’s current supplier cost.');
+      const developerTargetMinor=targets.get(id)??null;
+      if(developerTargetMinor!==null&&proposedMinor!==null&&proposedMinor<developerTargetMinor)
+        errors.push('Reseller wholesale is below the proposed developer price.');
+      const minimumWholesaleMinor=supplierCostMinor===null?null:Math.max(supplierCostMinor,developerTargetMinor??0);
       if(enabled&&(!policy.enabled||policy.reserveBps===0&&policy.reserveFixedMinor===0))errors.push('Configure and enable the processing policy first.');
       let minimumRetailMinor:number|null=null;
       try {minimumRetailMinor=proposedMinor===null?null:minimumStorePrice(proposedMinor,policy);}catch {if(enabled||repricing)errors.push('No permitted retail price exists under the current reserve policy.');}
-      return {productId:id,network:p.network,dataAmount:p.dataAmount,previous,enabled,proposedMinor,supplierCostMinor,minimumWholesaleMinor:supplierCostMinor,minimumRetailMinor,reserveAtMinimumMinor:minimumRetailMinor===null?null:storeReserve(minimumRetailMinor,policy),platformSpreadMinor:proposedMinor===null||supplierCostMinor===null?null:proposedMinor-supplierCostMinor,errors};
+      return {productId:id,network:p.network,dataAmount:p.dataAmount,previous,enabled,proposedMinor,supplierCostMinor,minimumWholesaleMinor,developerTargetMinor,minimumRetailMinor,reserveAtMinimumMinor:minimumRetailMinor===null?null:storeReserve(minimumRetailMinor,policy),platformSpreadMinor:proposedMinor===null||supplierCostMinor===null?null:proposedMinor-supplierCostMinor,errors};
     }));
     if(rate!==null&&new Set(rows.map(r=>r.network)).size!==1)throw new FinanceError('Set a per-GB rate for one network at a time.');
     rows.sort((a,b)=>a.productId.localeCompare(b.productId));

@@ -356,3 +356,26 @@ test('admin refresh resolves the entire catalogue once and allows pausing during
   assert.equal(next.supplierCostMinor,old.supplierCostMinor);
   assert.equal(reads,2);
 });
+
+test('developer targets protect the whole exact batch, never overwrite developer prices or lower cost floors',async()=>{
+  await configure();
+  const pricesMinor={'mtn-1gb':410,'mtn-2gb':830};
+  const developerTargetsMinor={'mtn-1gb':415,'mtn-2gb':830};
+  const plan=bulkProposal({perGbMinor:null,pricesMinor,developerTargetsMinor});
+  const before=await FinanceStore.readConfig('store-wholesale');
+  const blocked=await Business.resellerBulkPreview('admin',plan);
+  assert.equal(blocked.valid,false);
+  assert.equal(blocked.rows[0].minimumWholesaleMinor,415);
+  assert.match(blocked.rows[0].errors.join(' '),/developer/);
+  await assert.rejects(applyBulk(plan),/validation/);
+  assert.deepEqual(await FinanceStore.readConfig('store-wholesale'),before);
+  await assert.rejects(Business.resellerBulkPreview('admin',{...plan,developerTargetsMinor:{'mtn-1gb':410}}));
+  const good={...plan,developerTargetsMinor:{...developerTargetsMinor,'mtn-1gb':410}};
+  const preview=await Business.resellerBulkPreview('admin',good);
+  assert.equal(preview.valid,true);
+  await assert.rejects(Business.resellerBulkApply('admin',{confirmed:true,revision:preview.revision,proposal:plan}),/changed/);
+  cost=425;
+  const moved=await Business.resellerBulkPreview('admin',good);
+  assert.equal(moved.rows[0].minimumWholesaleMinor,425);
+  assert.equal(moved.valid,false);
+});
