@@ -98,3 +98,14 @@ test('catalogue and quote agree on items envelopes and never expose service exce
   assert.deepEqual(error.products, []);
   assert.doesNotMatch(JSON.stringify([error, await quote('instant-flexi-fixture', 20)]), /fetch failed|private upstream/);
 });
+test('out-of-stock and network changes stop before charging, regardless of funding mode',async()=>{
+  const init=()=>originals.fetch(base+'/api/payments/initialize',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({productId:'instant-flexi-fixture',serviceType:'instant_bundle',network:'mtn',
+      recipientPhone:'0241234567',customerEmail:'buyer@example.test',amount:20})});
+  catalogue=[{...FLEXI,available:false}];
+  assert.equal((await quote('instant-flexi-fixture',20)).status,404);
+  assert.equal((await init()).status,404);
+  catalogue=[{...FLEXI,network:'telecel'}];
+  assert.equal((await init()).status,400);
+  assert.equal(charged,null);
+});

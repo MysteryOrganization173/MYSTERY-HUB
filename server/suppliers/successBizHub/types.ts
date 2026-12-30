@@ -195,7 +195,7 @@ export interface SbhInstantBundlesResponse {
   status?: string;
   data:
     | SbhInstantBundlePackage[]
-    | { packages?: SbhInstantBundlePackage[]; products?: SbhInstantBundlePackage[]; items?: SbhInstantBundlePackage[] };
+    | { available?: boolean; flexiPayRatio?: number | string; packages?: SbhInstantBundlePackage[]; products?: SbhInstantBundlePackage[]; items?: SbhInstantBundlePackage[] };
   message?: string;
 }
 

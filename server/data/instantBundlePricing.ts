@@ -1,3 +1,4 @@
+import {instantNetwork} from '../suppliers/successBizHub/instantCatalogue.js';
 /**
  * Server-Authoritative Instant Bundle Pricing & Commercial Model
  * Controls the single source of truth for Instant Bundle pricing, undercutting, and payment processing fees.
@@ -382,11 +383,8 @@ export interface PublicInstantBundle {
  */
 export function toPublicInstantBundle(pkg: SbhInstantBundlePackage): PublicInstantBundle | null {
   try {
-    const rawNet = (pkg.network || '').toLowerCase().trim();
-    let network: 'mtn' | 'telecel' | 'airteltigo' = 'mtn';
-    if (rawNet.includes('telecel') || rawNet === 't') network = 'telecel';
-    else if (rawNet.includes('airtel') || rawNet.includes('tigo') || rawNet === 'at') network = 'airteltigo';
-    else if (rawNet.includes('mtn')) network = 'mtn';
+    const network=instantNetwork(pkg.network);
+    if(!network)return null;
 
     const isFlexi = Boolean(pkg.isFlexi || pkg.mode === 'flexi');
     let minGhc: number | undefined;

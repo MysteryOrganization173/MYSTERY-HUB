@@ -169,3 +169,13 @@ test('malformed nested successful snapshots are rejected before Admin rendering'
     const broken = structuredClone(result); mutate(broken); assert.equal(isCommercialReadiness(broken), false);
   }
 });
+
+test('admin separates transport causes and never returns raw provider diagnostics',async()=>{
+  for(const [code,match] of [['ENOTFOUND','address'],['CERT_HAS_EXPIRED','certificate'],['ECONNRESET','closed'],['UND_ERR_CONNECT_TIMEOUT','timed out']]){
+    readiness.resetForTests();
+    mock.method(readiness.client,'getReadinessResource',async()=>{throw Object.assign(new Error('private response'),{cause:{code,detail:'private url'}});});
+    const response=await readiness.snapshot();
+    assert.match(response.services[2].blockers.join(' '),new RegExp(match));
+    assert.doesNotMatch(JSON.stringify(response),/private response|private url/);
+  }
+});

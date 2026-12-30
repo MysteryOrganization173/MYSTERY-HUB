@@ -1,4 +1,4 @@
-import { instantPackages } from '../suppliers/successBizHub/instantCatalogue.js';
+import { instantPackages, instantRows, instantNetwork } from '../suppliers/successBizHub/instantCatalogue.js';
 import { randomUUID } from 'node:crypto';
 import {assistanceStatus,requestAssistance} from '../services/checkoutAssistance.js';
 import {operatingStatus,newPaystackPaymentsAllowed} from '../services/operatingMode.js';
@@ -138,7 +138,7 @@ apiRouter.get('/instant-bundles/:productKey/quote', async (req: Request, res: Re
     const productKey = String(req.params.productKey || '');
     const target = productKey.startsWith('instant-') ? productKey.replace('instant-', '') : productKey;
     const pkg = rawList.find((p) => p.id === target || p.id === productKey || `instant-${p.id}` === productKey);
-    if (!pkg || pkg.enabled === false || (supplierFundingEnabled() && pkg.available === false)) {
+    if (!pkg || pkg.enabled === false || pkg.available === false) {
       res.status(404).json({ success: false, error: 'Selected Instant Bundle package is no longer available.' });
       return;
     }
@@ -174,7 +174,7 @@ apiRouter.get('/instant-bundles/:productKey/quote', async (req: Request, res: Re
       totalPesewas: pricing.customerTotalPesewas,
     });
   } catch (err) {
-    console.error('Error in GET /api/instant-bundles/:productKey/quote:', err);
+    console.error('Instant quote unavailable');
     res.status(503).json({ success: false, error: 'We could not confirm the price right now. Please try again.' });
   }
 });
@@ -201,7 +201,7 @@ apiRouter.get('/instant-bundles', async (_req: Request, res: Response) => {
     }
 
     const catalogRes = await provider.client.getInstantBundles();
-    if (catalogRes.success === false) throw new Error("Instant catalogue unavailable");
+    if (!instantRows(catalogRes)) throw new Error("Instant catalogue unavailable");
     const rawList = instantPackages(catalogRes);
 
     const publicProducts: PublicInstantBundle[] = [];
@@ -523,7 +523,7 @@ apiRouter.post('/payments/initialize', async (req,res,next) => {
       const targetPkgId = productId.startsWith('instant-') ? productId.replace('instant-', '') : productId;
       const pkg = rawList.find((p) => p.id === targetPkgId || p.id === productId || `instant-${p.id}` === productId);
 
-      if (!pkg || pkg.enabled === false || (supplierFundingEnabled() && pkg.available === false)) {
+      if (!pkg || pkg.enabled === false || pkg.available === false) {
         res.status(404).json({ error: 'Selected Instant Bundle package is no longer available.' });
         return;
       }
@@ -556,10 +556,11 @@ apiRouter.post('/payments/initialize', async (req,res,next) => {
         }
       }
 
-      const rawNet = (pkg.network || reqNetwork || 'mtn').toLowerCase().trim();
-      let network: 'mtn' | 'telecel' | 'airteltigo' = 'mtn';
-      if (rawNet.includes('telecel') || rawNet === 't') network = 'telecel';
-      else if (rawNet.includes('airtel') || rawNet.includes('tigo') || rawNet === 'at') network = 'airteltigo';
+      const network = instantNetwork(pkg.network);
+      if (!network || (reqNetwork && instantNetwork(reqNetwork)!==network)) {
+        res.status(400).json({error:'Choose the correct network for this package.'});
+        return;
+      }
 
       // 3.6.3: a network whose Instant Bundles are paused in the Service Control Center refuses new purchases here,
       // before any order, supplier or payment step. Existing orders and their payments are not affected.
