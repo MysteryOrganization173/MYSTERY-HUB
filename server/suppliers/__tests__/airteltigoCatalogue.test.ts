@@ -102,7 +102,10 @@ test('server-only products obtain size/filter metadata and use only the supplied
     assert.equal(bundle?.priceCampaign,undefined);
   }
   assert.equal(projectDirectCatalogBundle({id:'invalid',dataAmount:'6',network:'airteltigo'}),null);
-  assert.equal(projectDirectCatalogBundle(AUTHORITATIVE_PRODUCTS['at-1gb'])?.validity,'Direct Credit');
+  const existing = AUTHORITATIVE_PRODUCTS['at-1gb'];
+  assert.equal(projectDirectCatalogBundle(existing)?.validity, existing.validity);
+  assert.equal(projectDirectCatalogBundle({...existing, validity:'7 Days'})?.validity,'7 Days');
+  assert.equal(projectDirectCatalogBundle({...existing, validity:''})?.validity,'');
 });
 
 test('added large plans check current orders entitlement, exact price, recipient and wallet before payment', async t=>{
