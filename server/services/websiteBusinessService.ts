@@ -38,14 +38,26 @@ export class WebsiteBusinessService {
     return process.env.NODE_ENV !== 'production' || (supplier.isFulfillmentEnabled() && supplier.isConfigured());
   }
 
-  /** Read-only preview and apply share the same calculation; client prices are never accepted. */
+  /** Read-only preview and apply share the same calculation; the server recomputes costs, floors and changes before every write. */
   static async resellerBulkPreview(adminId:string,input:Record<string,unknown>,tx?:FinanceTx) {
-    exact(input,['productIds','perGbMinor','discountFromGb','discountBps','activation']);
+    exact(input,['productIds','perGbMinor','discountFromGb','discountBps','activation','pricesMinor']);
     if(!Array.isArray(input.productIds)||!input.productIds.length||input.productIds.length>Object.keys(AUTHORITATIVE_PRODUCTS).length||new Set(input.productIds).size!==input.productIds.length)throw new FinanceError('Select unique configured plans.');
     if(!['preserve','enable','disable'].includes(String(input.activation)))throw new FinanceError('Choose an activation action.');
     const rate=input.perGbMinor===null?null:moneyMinor(input.perGbMinor);
     const discount=input.discountBps as number,threshold=input.discountFromGb as number;
     if(!Number.isInteger(discount)||discount<0||discount>5000||!Number.isInteger(threshold)||threshold<1||threshold>10000||rate===null&&discount!==0)throw new FinanceError('Invalid larger-bundle discount.');
+    // Nonlinear bundle prices are exact totals in pesewas, never a client-supplied cost or margin.
+    const totals=new Map<string,number>();
+    if(input.pricesMinor!==undefined){
+      if(rate!==null||!input.pricesMinor||typeof input.pricesMinor!=='object'||Array.isArray(input.pricesMinor))
+        throw new FinanceError('Use either a per-GB rate or exact bundle prices.');
+      for(const [id,value] of Object.entries(input.pricesMinor)){
+        if(!input.productIds.includes(id))throw new FinanceError('Unexpected bundle price.');
+        totals.set(id,moneyMinor(value));
+      }
+      if(totals.size!==input.productIds.length)throw new FinanceError('Price every selected bundle.');
+    }
+    const repricing=rate!==null||totals.size>0;
     const policy=await currentPolicy(tx),costs=await wholesale(tx);
     // Resolve every plan against one fresh supplier snapshot. Never fall back to stale cached cost.
     const provider=FulfilmentService.getProvider();
@@ -59,13 +71,13 @@ export class WebsiteBusinessService {
       const supplierCostMinor=Number.isSafeInteger(rawCost)&&Number(rawCost)>0?Number(rawCost):null;
       const size=/^(\d+(?:\.\d+)?)GB$/i.exec(p.dataAmount),gb=size?Number(size[1]):null;
       const enabled=input.activation==='preserve'?previous?.enabled||false:input.activation==='enable';
-      let proposedMinor=previous?.wholesaleMinor??null;
+      let proposedMinor=totals.get(id)??previous?.wholesaleMinor??null;
       if(rate!==null){if(gb===null)throw new FinanceError('Plan size cannot be priced per GB. Use manual pricing.');proposedMinor=moneyMinor(Math.round(rate*gb*(gb>=threshold?10000-discount:10000)/10000));}
       const errors:string[]=[];
-      if((enabled||rate!==null)&&(supplierCostMinor===null||proposedMinor===null||proposedMinor<supplierCostMinor))errors.push('Wholesale must cover this plan’s current supplier cost.');
+      if((enabled||repricing)&&(supplierCostMinor===null||proposedMinor===null||proposedMinor<supplierCostMinor))errors.push('Wholesale must cover this plan’s current supplier cost.');
       if(enabled&&(!policy.enabled||policy.reserveBps===0&&policy.reserveFixedMinor===0))errors.push('Configure and enable the processing policy first.');
       let minimumRetailMinor:number|null=null;
-      try {minimumRetailMinor=proposedMinor===null?null:minimumStorePrice(proposedMinor,policy);}catch {if(enabled||rate!==null)errors.push('No permitted retail price exists under the current reserve policy.');}
+      try {minimumRetailMinor=proposedMinor===null?null:minimumStorePrice(proposedMinor,policy);}catch {if(enabled||repricing)errors.push('No permitted retail price exists under the current reserve policy.');}
       return {productId:id,network:p.network,dataAmount:p.dataAmount,previous,enabled,proposedMinor,supplierCostMinor,minimumWholesaleMinor:supplierCostMinor,minimumRetailMinor,reserveAtMinimumMinor:minimumRetailMinor===null?null:storeReserve(minimumRetailMinor,policy),platformSpreadMinor:proposedMinor===null||supplierCostMinor===null?null:proposedMinor-supplierCostMinor,errors};
     }));
     if(rate!==null&&new Set(rows.map(r=>r.network)).size!==1)throw new FinanceError('Set a per-GB rate for one network at a time.');
@@ -99,16 +111,16 @@ export class WebsiteBusinessService {
     const site=userId?await this.owned(siteId,userId):await WebsiteStore.findPublishedSiteById(siteId);
     if(!site||!userId&&site.status!=='published')throw new FinanceError('Store not found.',404);
     if(site.template_id!=='tmpl-data-reseller')return {version:'empty',products:[],managed:false,checkoutAvailable:false};
-    const [policy,costs,prices]=await Promise.all([currentPolicy(),wholesale(),priceConfig(site.id)]);
+    const [policy,costs,prices,blocked]=await Promise.all([currentPolicy(),wholesale(),priceConfig(site.id),ServiceControlService.blockedNetworks('data')]);
     const commercial=userId?await FinanceStore.readConfig('direct-pricing'):null;
     const products=Object.values(AUTHORITATIVE_PRODUCTS).filter(product=>product.isActive).flatMap(product=>{
       const cost=costs[product.id],price=prices.products[product.id];
       const floor=cost&&policy.enabled?minimumStorePrice(cost.wholesaleMinor,policy):null;
-      const eligible=!!(policy.enabled&&cost?.enabled&&price?.enabled&&floor!==null&&price.retailMinor>=floor);
+      const eligible=!!(!blocked.has(product.network)&&policy.enabled&&cost?.enabled&&price?.enabled&&floor!==null&&price.retailMinor>=floor);
       if(!userId&&!eligible)return [];
       return [{id:product.id,network:product.network,networkName:product.networkName,dataAmount:product.dataAmount,validity:product.validity,description:product.description,retailMinor:price?.retailMinor||0,enabled:price?.enabled||false,...(userId?{wholesaleMinor:cost?.wholesaleMinor??null,minimumMinor:floor,recommendedMinor:Math.max(floor??0,commercial?.products?.[product.id]?.recommendedMinor??commercial?.products?.[product.id]?.retailMinor??product.amountPesewas),estimatedMinor:eligible?price.retailMinor-cost.wholesaleMinor-storeReserve(price.retailMinor,policy):null,eligible,configured:!!cost?.enabled}: {})}];
     });
-    const checkoutAvailable=policy.enabled && this.checkoutEnabled() && (products.length>0) &&
+    const checkoutAvailable=policy.enabled && this.checkoutEnabled() && products.some(p=>!userId||p.eligible) &&
       (await AuthStore.findUserById(site.user_id))?.status==='active';
     return {managed:true,version:prices.version,products,checkoutAvailable,...(userId?{policy}:{})};
   }
@@ -136,9 +148,10 @@ export class WebsiteBusinessService {
     });
   }
   static async adminConfig() {
-    const [policy,costs]=await Promise.all([currentPolicy(),wholesale()]);
+    const provider=FulfilmentService.getProvider();
+    const [policy,costs,snapshot]=await Promise.all([currentPolicy(),wholesale(),provider.getRawCatalog(true).catch(()=>null)]);
     const products=await Promise.all(Object.values(AUTHORITATIVE_PRODUCTS).filter(p=>p.isActive).map(async p=>{
-      const resolved=await FulfilmentService.getProvider().resolvePackage(p.network,p.dataAmount).catch(()=>null);
+      const resolved=snapshot===null?null:await provider.resolvePackage(p.network,p.dataAmount,snapshot).catch(()=>null);
       return {id:p.id,network:p.network,dataAmount:p.dataAmount,supplierCostMinor:resolved?.resolved?.supplierCostMinor??null,wholesale:costs[p.id]||null};
     }));return {policy,products,audit:(await AdminAuditStore.findRecent(100)).filter(a=>['store_wholesale_bulk_changed','store_wholesale_changed','store_policy_changed'].includes(a.action)).slice(0,25)};
   }
@@ -154,11 +167,13 @@ export class WebsiteBusinessService {
     exact(input,['confirmed','productId','expectedVersion','wholesaleMinor','enabled']);
     const product=getAuthoritativeProduct(String(input.productId));if(!product||input.confirmed!==true||typeof input.enabled!=='boolean')throw new FinanceError('Confirm a valid product configuration.');
     const amount=moneyMinor(input.wholesaleMinor);
-    const resolved=await FulfilmentService.getProvider().resolvePackage(product.network,product.dataAmount);
-    const cost=resolved.resolved?.supplierCostMinor;
+    const provider=FulfilmentService.getProvider();
+    const snapshot=input.enabled?await provider.getRawCatalog(true).catch(()=>null):null;
+    const resolved=snapshot===null?null:await provider.resolvePackage(product.network,product.dataAmount,snapshot).catch(()=>null);
+    const cost=resolved?.resolved?.supplierCostMinor;
     if(input.enabled&&(!Number.isSafeInteger(cost)||Number(cost)<=0||amount<Number(cost)))throw new FinanceError('Wholesale must cover the current authoritative supplier cost.');
     return FinanceStore.transaction(adminId,async tx=>{await configLock(tx,true);const costs=await wholesale(tx);if((costs[product.id]?.version||'empty')!==input.expectedVersion)throw new FinanceError('Wholesale changed. Refresh.',409);
-      const previous=costs[product.id]||null;const row:Wholesale={enabled:input.enabled as boolean,wholesaleMinor:amount,version:randomUUID(),updatedAt:new Date().toISOString(),actorId:adminId,supplierCostMinor:cost??0};costs[product.id]=row;await tx.saveConfig('store-wholesale',costs);await tx.audit(adminId,'store_wholesale_changed',product.id,{previous,next:row});return row;});
+      const previous=costs[product.id]||null;const row:Wholesale={enabled:input.enabled as boolean,wholesaleMinor:amount,version:randomUUID(),updatedAt:new Date().toISOString(),actorId:adminId,supplierCostMinor:cost??previous?.supplierCostMinor??0};costs[product.id]=row;await tx.saveConfig('store-wholesale',costs);await tx.audit(adminId,'store_wholesale_changed',product.id,{previous,next:row});return row;});
   }
   private static async existingCheckout(ownerId:string,siteId:string,key:string,input:Record<string,unknown>,recipient:string,customerId?:string){
     const row=await FinanceStore.read(ownerId,tx=>tx.find(key));if(!row)return null;

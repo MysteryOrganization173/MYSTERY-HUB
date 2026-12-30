@@ -84,3 +84,23 @@ test('PostgreSQL simultaneous manual and bulk edits cannot silently overwrite ea
 test('PostgreSQL repeat schema initialization preserves all seeded financial and customer rows',{skip:!enabled},async()=>{
   const before=await snapshot();await initDatabase();await initDatabase();assert.deepEqual(await snapshot(),before);
 });
+
+test('exact bundle totals recheck supplier costs and protect historical sales on apply',{skip:!enabled},async()=>{
+  const before=await snapshot();
+  const plan={...proposal(),perGbMinor:null,pricesMinor:{'mtn-1gb':409,'mtn-2gb':879}};
+  const preview=await Business.resellerBulkPreview('admin-a',plan);
+  assert.equal(preview.valid,true);
+  assert.deepEqual(preview.rows.map(r=>r.platformSpreadMinor),[9,29]);
+  const apply=(input=plan)=>Business.resellerBulkApply('admin-a',{confirmed:true,revision:preview.revision,proposal:input});
+  await assert.rejects(apply({...plan,pricesMinor:{...plan.pricesMinor,'mtn-2gb':880}}),/changed/);
+  supplierCost=420;
+  await assert.rejects(apply(),/changed/);
+  assert.equal((await Business.resellerBulkPreview('admin-a',plan)).valid,false);
+  assert.deepEqual(await snapshot(),before);
+  supplierCost=400;
+  assert.equal((await apply()).applied,2);
+  const saved=await FinanceStore.readConfig('store-wholesale');
+  assert.deepEqual(plan.productIds.map(id=>saved[id].wholesaleMinor),[409,879]);
+  assert.deepEqual(protectedRows(await snapshot()),protectedRows(before));
+  await assert.rejects(apply(),/changed/);
+});
