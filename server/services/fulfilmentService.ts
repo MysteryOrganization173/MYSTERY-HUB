@@ -1,3 +1,4 @@
+import { instantPackages } from '../suppliers/successBizHub/instantCatalogue.js';
 import {directCatalogue} from '../data/directSupplierCatalog.js';
 import {telcoghOffer, dispatchTelcogh, refreshTelcogh, readTelcoghCost} from '../suppliers/telcogh/fulfilment.js';
 import {qualifiedTelcoghMappings} from '../suppliers/telcogh/client.js';
@@ -600,8 +601,7 @@ export class FulfilmentService {
           // Confirm the current authoritative package terms still match the original order.
           const [service, catalog] = await Promise.all([provider.client.checkInstantBundlesService(true), provider.client.getInstantBundles(true)]);
           if (!service.permitted || !service.available) return holdFunding();
-          const data = catalog.data;
-          const packages = Array.isArray(data) ? data : data?.packages || data?.products || [];
+          const packages = instantPackages(catalog);
           const matches = packages.filter(pkg => pkg.id === packageId && pkg.enabled !== false && pkg.available !== false &&
             toPublicInstantBundle(pkg)?.network === claimedOrder.network);
           const pkg = matches.length === 1 ? matches[0] : undefined;

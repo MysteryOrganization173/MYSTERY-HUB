@@ -36,7 +36,7 @@ before(async () => {
   pg.Pool.prototype.connect = (async () => {
     let releaseLock: (() => void) | undefined, snapshot: { user: UserRecord; sessions: Map<string, string>; audits: unknown[][] } | undefined;
     return { release() {}, async query(sql: string, args: any[] = []) {
-      if (sql.includes('FOR UPDATE')) { const previous = lockTail; lockTail = new Promise<void>(resolve => { releaseLock = resolve; }); await previous; snapshot = { user: structuredClone(user), sessions: new Map(sessions), audits: [...audits] }; }
+      if (sql === 'SELECT * FROM users WHERE id = $1 FOR UPDATE;') { const previous = lockTail; lockTail = new Promise<void>(resolve => { releaseLock = resolve; }); await previous; snapshot = { user: structuredClone(user), sessions: new Map(sessions), audits: [...audits] }; }
       if (sql === 'ROLLBACK' && snapshot) { user = snapshot.user; sessions = snapshot.sessions; audits = snapshot.audits; }
       const result = await query(sql, args);
       if (sql === 'COMMIT' || sql === 'ROLLBACK') releaseLock?.();

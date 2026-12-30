@@ -76,3 +76,25 @@ test('checkout waits for the server Flexi quote before offering Pay and sends th
   assert.match(modal, /amount: requestedAmount/);
   assert.doesNotMatch(modal, /estimateInstantCheckoutFeeGhc|Checkout fee \(estimate\)/, 'no client-side estimate reaches checkout');
 });
+
+test('catalogue and quote agree on items envelopes and never expose service exceptions', async () => {
+  const list = async () => {
+    const res = await originals.fetch(base + '/api/instant-bundles');
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    return res.json();
+  };
+  client.getInstantBundles = async () => ({ success: true, data: { items: catalogue } });
+  const result = await list();
+  assert.equal(result.available, true);
+  assert.equal(result.products.length, 1);
+  assert.equal((await quote('instant-flexi-fixture', 20)).status, 200);
+  client.getInstantBundles = async () => ({ success: false, data: catalogue });
+  assert.equal((await list()).success, false);
+  assert.equal((await quote('instant-flexi-fixture', 20)).status, 404);
+  client.checkInstantBundlesService = async () => ({ permitted: false, available: false, retryable: true, reason: 'fetch failed: private upstream detail' });
+  const error = await list();
+  assert.equal(error.success, false);
+  assert.equal(error.available, false);
+  assert.deepEqual(error.products, []);
+  assert.doesNotMatch(JSON.stringify([error, await quote('instant-flexi-fixture', 20)]), /fetch failed|private upstream/);
+});

@@ -84,16 +84,16 @@ test('Fit, fill and orientation preserve proportions', () => {
   assert.ok(Math.abs(fill.h - fill.height) < 1e-10);
 });
 const full = { VITE_WEBSITE_PRESENTATION: 'FULL_WEBSITE', VITE_TOOLS_ENABLED: 'true' };
-test('Discovery includes free Tools in both presentations unless disabled or in recovery', () => {
+test('Archived tools cannot be republished through stale deployment settings', () => {
   for (const env of [
-    {},
+    {}, full,
     { ...full, VITE_TOOLS_ENABLED: 'false' },
     { ...full, VITE_DATABASE_PROVISIONAL_RECOVERY: 'true' },
   ]) {
     assert.doesNotMatch(discovery(env).sitemap, /tools/);
   }
   const data = discovery({ ...full, VITE_WEBSITE_PRESENTATION: 'DATA_ONLY_WEBSITE' });
-  assert.deepEqual(data.paths, ['/', '/data', '/help', directory.path, ...catalog.map(t => t.path)]);
+  assert.deepEqual(data.paths, ['/', '/data', '/help']);
   const { paths, sitemap } = discovery(full);
   assert.doesNotMatch(sitemap, /admin|orders<\/loc>.*private|wallet|console|checkout|account\//);
   assert.equal(paths.length, new Set(paths).size);
@@ -105,31 +105,20 @@ test('Visible HTML, social metadata and JSON-LD use the registry', () => {
     assert.equal(html.match(/<h1[^>]*>(.*?)<\/h1>/)?.[1], t.name);
     assert.ok(html.includes('rel="canonical" href="' + head(t).url + '"'));
     assert.ok(html.includes('property="og:url" content="' + head(t).url + '"'));
-    assert.ok(discovery(full).paths.includes(t.path));
+    assert.ok(!discovery(full).paths.includes(t.path));
     const graph = JSON.parse(html.match(/<script id="mt-schema"[^>]*>(.*?)<\/script>/)![1]);
     assert.equal(graph['@graph'][0].itemListElement.at(-1).item, head(t).url);
   }
 });
 
-import { allowTools } from '../../../src/tools/routes';
-import { resolveStorefrontStatus } from '../../../src/utils/storefrontStatus';
+import { toolsPath } from '../../../src/tools/routes';
 
-test('Local Tools survive data-only mode and outages but respect recovery', () => {
-  const full = {
-    mode: 'DATA_ONLY',
-    databaseAvailable: true,
-    revision: 'fixture',
-    newPaystackPayments: false,
-    presentation: 'FULL_WEBSITE',
-  };
-  assert.equal(allowTools(resolveStorefrontStatus(undefined, undefined)), true);
-  for (const presentation of ['DATA_ONLY_WEBSITE', 'FULL_WEBSITE']) {
-    for (const databaseAvailable of [true, false]) {
-      assert.equal(allowTools(resolveStorefrontStatus({ ...full, presentation, databaseAvailable }, presentation)), true);
-    }
-    assert.equal(allowTools(resolveStorefrontStatus(full, presentation, true)), false);
+test('Retired routes stay noindex, including old direct links', () => {
+  for (const path of ['home/HomePage','common/Navbar','common/DataOnlyNavigation','common/Footer'])
+    assert.doesNotMatch(readFileSync('src/components/'+path+'.tsx','utf8'), /['"]\/tools/);
+  assert.equal(toolsPath.test('/toolshop'), false);
+  for (const t of [directory, ...catalog]) {
+    assert.ok(toolsPath.test(t.path));
+    assert.match(toolsHtml(readFileSync('index.html','utf8'), t, discovery(full).active), /noindex/);
   }
-  assert.equal(allowTools(resolveStorefrontStatus({
-    ...full, presentation: 'DATA_ONLY_WEBSITE', provisionalAccounts: true,
-  }, undefined)), false);
 });

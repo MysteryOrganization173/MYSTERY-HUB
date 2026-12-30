@@ -891,11 +891,10 @@ export async function getInstantBundlesOnServer(timeoutMs = 15000): Promise<Inst
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     });
-    clearTimeout(timeoutHandle);
+    if (!res.ok) throw new Error("Unavailable");
     const data = await res.json();
     return data;
   } catch (err: unknown) {
-    clearTimeout(timeoutHandle);
     return {
       success: false,
       available: false,
@@ -905,6 +904,8 @@ export async function getInstantBundlesOnServer(timeoutMs = 15000): Promise<Inst
           : 'Unable to connect to Instant Bundles service.',
       products: [],
     };
+  } finally {
+    clearTimeout(timeoutHandle);
   }
 }
 

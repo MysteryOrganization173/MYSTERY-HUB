@@ -1,3 +1,4 @@
+import { instantPackages } from '../suppliers/successBizHub/instantCatalogue.js';
 import { ServiceControlService } from './serviceControlService.js';
 /**
  * 3.4.1 Smart Buy Again. From one of the signed-in customer's own delivered orders, finds the product that order was
@@ -58,8 +59,7 @@ export async function liveInstantCatalogue(): Promise<InstantCatalogue> {
   const check = await provider.client.checkInstantBundlesService();
   if (!check.permitted || !check.available) return { available: false, packages: [] };
   const response = await provider.client.getInstantBundles();
-  const data = response.data as SbhInstantBundlePackage[] | { packages?: SbhInstantBundlePackage[]; products?: SbhInstantBundlePackage[] } | undefined;
-  const packages = Array.isArray(data) ? data : Array.isArray(data?.packages) ? data!.packages! : Array.isArray(data?.products) ? data!.products! : [];
+  const packages = instantPackages(response);
   return { available: true, packages };
 }
 

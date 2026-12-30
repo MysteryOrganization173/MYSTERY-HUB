@@ -200,8 +200,8 @@ test('guests and members: the journey line describes checkout, never chooses a r
   const hero = read('src/components/data/DataStoreHero.tsx');
   assert.match(hero, /No account needed\./);
   assert.match(hero, /user\.phone && isCompleteGhanaPhone\(user\.phone\) \? formatGhanaPhone\(user\.phone\) : ''/);
-  assert.match(hero, /Change it there to send to someone else\./);
-  assert.match(hero, /which you can change\./);
+  assert.match(hero, /or change it at checkout/);
+  assert.doesNotMatch(hero, /Signed in as/);
   assert.match(hero, /Enter the number you are buying for at checkout\./);
   // Airtime takes its number on the page, so in Airtime mode the line never names a checkout number.
   assert.match(hero, /mode === 'airtime' \? 'Airtime goes to the number you enter below\.'/);

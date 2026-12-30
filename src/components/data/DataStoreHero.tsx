@@ -1,6 +1,5 @@
-import {useOperatingMode} from '../../context/OperatingMode';
 import React, { useEffect, useRef, useState } from 'react';
-import { ShieldCheck, Smartphone, Receipt, UserRound } from 'lucide-react';
+import { ShieldCheck, Receipt, UserRound } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatGhanaPhone, isCompleteGhanaPhone } from '../../utils/checkoutRecovery';
 import { SeasonalDataStore } from '../../seasonal/Seasonal';
@@ -52,21 +51,16 @@ export type DataStoreMode = 'data' | 'instant' | 'airtime';
 function JourneyLine({ mode }: { mode: DataStoreMode }) {
   const { user, isAuthChecking } = useApp();
   if (isAuthChecking) return <p className="mh-ds-journey" aria-hidden="true">&nbsp;</p>;
-  // Airtime takes its number in the form on this page; Data and Instant take it in checkout. The line says which.
   if (!user) return (
-    <p className="mh-ds-journey"><ShieldCheck aria-hidden="true" /><span><strong>No account needed.</strong> {mode === 'airtime'
-      ? <>Enter the number below<span className="mh-ds-wide">, then confirm it and the total before you pay</span>.</>
-      : mode === 'instant' ? <>Enter the number at checkout<span className="mh-ds-wide">, then confirm the total before you pay</span>.</>
-      : <>Enter the number and a receipt email at checkout<span className="mh-ds-wide">, then confirm the total before you pay</span>.</>}</span></p>
+    <p className="mh-ds-journey"><ShieldCheck aria-hidden="true" /><strong>No account needed.</strong></p>
   );
-  const first = (user.name || '').trim().split(/\s+/)[0];
   const phone = user.phone && isCompleteGhanaPhone(user.phone) ? formatGhanaPhone(user.phone) : '';
   return (
     <p className="mh-ds-journey is-member" data-journey="member">
       <UserRound aria-hidden="true" />
       <span>
-        <strong>{first ? `Signed in as ${first}.` : 'Signed in.'}</strong>{' '}
-        {mode === 'airtime' ? 'Airtime goes to the number you enter below.' : phone ? <><span className="mh-ds-wide">Checkout starts with your number</span><span className="mh-ds-narrow">Checkout starts with</span> <span className="mh-ds-journey-phone">{phone}</span><span className="mh-ds-wide">. Change it there to send to someone else.</span><span className="mh-ds-narrow">, which you can change.</span></>
+        {mode === 'airtime' ? 'Airtime goes to the number you enter below.' : phone
+          ? <>Send to <strong className="mh-ds-journey-phone">{phone}</strong> or change it at checkout.</>
           : 'Enter the number you are buying for at checkout.'}
       </span>
     </p>
@@ -77,8 +71,6 @@ function JourneyLine({ mode }: { mode: DataStoreMode }) {
 let heroShown = false;
 
 export function DataStoreHero({ mode = 'data', offer = null, readOnly = false }: { mode?: DataStoreMode; offer?: React.ReactNode; readOnly?: boolean }) {
-  const {mode:operatingMode,newPaystackPayments} = useOperatingMode();
-  const dataOnly = operatingMode === 'DATA_ONLY';
   // Read once on mount (a pure initializer, safe under StrictMode); remembered after the panel has been shown.
   const [seen] = useState(() => heroShown);
   useEffect(() => { heroShown = true; }, []);
@@ -95,20 +87,10 @@ export function DataStoreHero({ mode = 'data', offer = null, readOnly = false }:
     <section ref={ref} className="mh-ds-hero" aria-labelledby="data-store-title" data-ds-reveal {...(seen ? { 'data-ds-seen': '' } : {})}>
       <div className="mh-ds-hero-copy">
         <SeasonalDataStore part="line" />
-        <p className="mh-ds-eyebrow">{dataOnly?'Mobile Data':'Data & Airtime'}</p>
-        <h1 id="data-store-title" className="mh-ds-title">Stay connected.</h1>
+        <h1 id="data-store-title" className="mh-ds-title">{mode === 'airtime' ? 'Buy Airtime' : mode === 'instant' ? 'Instant Bundles' : 'Buy Data'}</h1>
       </div>
-      {/* 3.7 closeout: one line under the title, always the same height. It holds the Welcome Offer once the server
-          confirms it applies to this visitor, and otherwise a plain reassurance, so no answer ever moves the page and
-          nobody sees an empty gap. */}
-      <div className="mh-ds-offer-slot">{readOnly ? <p className="mh-ds-offer-default"><Receipt aria-hidden="true" />Reference catalogue</p> : offer || <p className="mh-ds-offer-default"><Receipt aria-hidden="true" />Total shown before you pay</p>}</div>
-      <div className="mh-ds-hero-body">
-        <p className="mh-ds-lede">{dataOnly?'Data and Instant Bundles for MTN, AirtelTigo and Telecel.':'Data, Instant Bundles and airtime for MTN, AirtelTigo and Telecel.'}</p>
-        <ul className="mh-ds-assure" aria-label="How buying works">
-          {newPaystackPayments && <li><Smartphone aria-hidden="true" />Mobile Money via Paystack</li>}
-          <li><ShieldCheck aria-hidden="true" />{readOnly ? 'Online support available' : 'Track every order'}</li>
-        </ul>
-      </div>
+      <div className="mh-ds-offer-slot">{readOnly ? <p className="mh-ds-offer-default"><Receipt aria-hidden="true" />Reference catalogue</p>
+        : offer || <p className="mh-ds-offer-default">Choose a network and {mode === 'airtime' ? 'amount' : 'bundle'}.</p>}</div>
       <div className="mh-ds-hero-art">
         <SeasonalDataStore part="art" fallback={<SignalArt />} />
       </div>

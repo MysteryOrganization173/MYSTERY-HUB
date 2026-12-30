@@ -17,7 +17,7 @@ test('official support and announcement links preserve distinct destinations', (
   assert.equal(business.contact.supportWhatsAppDisplay, '024 283 6323');
   assert.equal(business.contact.supportEmail, 'aryeeteyemmanuel852@gmail.com');
   // Official WhatsApp Channel replaced in Mystery Hub 3.4; the old channel must not survive anywhere first-party.
-  assert.equal(business.contact.whatsappChannelUrl, 'https://whatsapp.com/channel/0029Vb97gokADTOKgN8Nzr0s');
+  assert.equal(business.contact.whatsappChannelUrl, 'https://whatsapp.com/channel/0029VbEXo21LtOjGuEL4QR2P');
   assert.equal(business.socials.whatsappChannel, business.contact.whatsappChannelUrl);
   assert.equal(business.getWhatsAppChannelUrl(), business.contact.whatsappChannelUrl);
   assert.equal(business.contact.telegramChannelUrl, 'https://t.me/mysteryhubapp');

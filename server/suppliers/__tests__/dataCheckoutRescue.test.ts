@@ -67,8 +67,8 @@ test('customer Welcome Offer copy hides internal eligibility reasons',()=>{
 test('MTN notice appears once at network level with caveats in disclosure',()=>{
   const page=source('src/components/data/DataPage.tsx');
   assert.equal(page.split('MTN delivery').length-1,1);
-  assert.match(page,/Most orders arrive within 15–45 minutes/);
-  assert.match(page,/<details>\s*<summary[\s\S]*?Most orders arrive[\s\S]*?Details<\/span>\s*<\/summary>/);
+  assert.match(page,/mtnNotice.summary/);
+  assert.match(page,/<details>\s*<summary[\s\S]*?mtnNotice.summary[\s\S]*?Details<\/span>\s*<\/summary>/);
   assert.match(page,/mtnNotice.message/);
   for(const card of ['BundleCard','CompactBundleRow']) assert.ok(!source(`src/components/data/${card}.tsx`).includes('dataDeliveryNote'));
 });

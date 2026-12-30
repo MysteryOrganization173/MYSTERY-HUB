@@ -354,6 +354,7 @@ export class SuccessBizHubClient {
     permitted: boolean;
     available: boolean;
     productCount: number;
+    retryable?: boolean;
     reason?: string;
   }> {
     try {
@@ -401,6 +402,7 @@ export class SuccessBizHubClient {
         permitted: false,
         available: false,
         productCount: 0,
+        retryable: true,
         reason: msg,
       };
     }

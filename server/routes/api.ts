@@ -1,3 +1,4 @@
+import { instantPackages } from '../suppliers/successBizHub/instantCatalogue.js';
 import { randomUUID } from 'node:crypto';
 import {assistanceStatus,requestAssistance} from '../services/checkoutAssistance.js';
 import {operatingStatus,newPaystackPaymentsAllowed} from '../services/operatingMode.js';
@@ -36,7 +37,6 @@ import {
   toPublicInstantBundle,
   PublicInstantBundle,
 } from '../data/instantBundlePricing.js';
-import { SbhInstantBundlePackage } from '../suppliers/successBizHub/types.js';
 import { OrdersStore } from '../db/ordersStore.js';
 import { AuthStore } from '../db/authStore.js';
 import { WaitlistStore } from '../db/waitlistStore.js';
@@ -130,12 +130,11 @@ apiRouter.get('/instant-bundles/:productKey/quote', async (req: Request, res: Re
     const provider = FulfilmentService.getProvider();
     const serviceCheck = await provider.client.checkInstantBundlesService();
     if (!serviceCheck.permitted || !serviceCheck.available) {
-      res.status(503).json({ success: false, error: serviceCheck.reason || 'Instant Bundles are temporarily unavailable.' });
+      res.status(503).json({ success: false, error: 'Instant Bundles are temporarily unavailable.' });
       return;
     }
     const catalogRes = await provider.client.getInstantBundles();
-    const data = catalogRes.data as SbhInstantBundlePackage[] | { packages?: SbhInstantBundlePackage[]; products?: SbhInstantBundlePackage[] } | undefined;
-    const rawList: SbhInstantBundlePackage[] = Array.isArray(data) ? data : data?.packages || data?.products || [];
+    const rawList = instantPackages(catalogRes);
     const productKey = String(req.params.productKey || '');
     const target = productKey.startsWith('instant-') ? productKey.replace('instant-', '') : productKey;
     const pkg = rawList.find((p) => p.id === target || p.id === productKey || `instant-${p.id}` === productKey);
@@ -186,29 +185,24 @@ apiRouter.get('/instant-bundles/:productKey/quote', async (req: Request, res: Re
  * Wholesale supplier costs, API keys, and accounting internals are NEVER returned.
  */
 apiRouter.get('/instant-bundles', async (_req: Request, res: Response) => {
+  res.set('Cache-Control', 'no-store');
   try {
     const provider = FulfilmentService.getProvider();
     const serviceCheck = await provider.client.checkInstantBundlesService();
 
     if (!serviceCheck.permitted || !serviceCheck.available) {
       res.json({
-        success: true,
+        success: !serviceCheck.retryable,
         available: false,
-        reason: serviceCheck.reason || 'Instant Bundles service is currently unavailable.',
+        reason: 'Instant Bundles are temporarily unavailable.',
         products: [],
       });
       return;
     }
 
     const catalogRes = await provider.client.getInstantBundles();
-    let rawList: SbhInstantBundlePackage[] = [];
-    if (Array.isArray(catalogRes.data)) {
-      rawList = catalogRes.data;
-    } else if (catalogRes.data && Array.isArray((catalogRes.data as { packages?: SbhInstantBundlePackage[] }).packages)) {
-      rawList = (catalogRes.data as { packages?: SbhInstantBundlePackage[] }).packages!;
-    } else if (catalogRes.data && Array.isArray((catalogRes.data as { products?: SbhInstantBundlePackage[] }).products)) {
-      rawList = (catalogRes.data as { products?: SbhInstantBundlePackage[] }).products!;
-    }
+    if (catalogRes.success === false) throw new Error("Instant catalogue unavailable");
+    const rawList = instantPackages(catalogRes);
 
     const publicProducts: PublicInstantBundle[] = [];
     const pausedInstantNetworks = await ServiceControlService.blockedNetworks('instant_bundle');
@@ -230,9 +224,9 @@ apiRouter.get('/instant-bundles', async (_req: Request, res: Response) => {
       products: publicProducts,
     });
   } catch (err) {
-    console.error('Error in GET /api/instant-bundles:', err);
+    console.error('Instant catalogue lookup failed');
     res.json({
-      success: true,
+      success: false,
       available: false,
       reason: 'Instant Bundles are temporarily unavailable.',
       products: [],
@@ -524,14 +518,7 @@ apiRouter.post('/payments/initialize', async (req,res,next) => {
 
       // 2. Resolve package from live catalogue
       const catalogRes = await provider.client.getInstantBundles();
-      let rawList: SbhInstantBundlePackage[] = [];
-      if (Array.isArray(catalogRes.data)) {
-        rawList = catalogRes.data;
-      } else if (catalogRes.data && Array.isArray((catalogRes.data as { packages?: SbhInstantBundlePackage[] }).packages)) {
-        rawList = (catalogRes.data as { packages?: SbhInstantBundlePackage[] }).packages!;
-      } else if (catalogRes.data && Array.isArray((catalogRes.data as { products?: SbhInstantBundlePackage[] }).products)) {
-        rawList = (catalogRes.data as { products?: SbhInstantBundlePackage[] }).products!;
-      }
+      const rawList = instantPackages(catalogRes);
 
       const targetPkgId = productId.startsWith('instant-') ? productId.replace('instant-', '') : productId;
       const pkg = rawList.find((p) => p.id === targetPkgId || p.id === productId || `instant-${p.id}` === productId);
