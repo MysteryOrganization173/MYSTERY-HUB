@@ -374,7 +374,7 @@ test('an input problem is announced on the field it belongs to', () => {
 const ASSETS = Object.fromEntries(['.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.woff', '.woff2', '.mp3', '.mp4', '.html', '.txt', '.md', '.sql'].map(e => [e, 'empty' as const]));
 function reachable(entry: string, platform: 'browser' | 'node'): string[] {
   const result = buildSync({ entryPoints: [path.join(root, entry)], absWorkingDir: root, bundle: true, write: false, metafile: true, packages: 'external', platform,
-    format: 'esm', splitting: true, outdir: path.join(root, '.gift-reach'), loader: ASSETS, alias: { '@': root }, jsx: 'automatic', logLevel: 'silent' });
+    format: 'esm', splitting: true, outdir: path.join(root, '.gift-reach'), loader: { ...ASSETS, '.mjs': 'text', '.py': 'text', '.php': 'text' }, alias: { '@': root }, jsx: 'automatic', logLevel: 'silent' });
   return Object.keys(result.metafile!.inputs);
 }
 const GIFT_FILE = /(^|\/)src\/greetings\/gifts\/|(^|\/)shared\/mysteryGifts\.ts$|giftsReview/;

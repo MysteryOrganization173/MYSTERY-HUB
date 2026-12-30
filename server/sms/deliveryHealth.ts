@@ -1,0 +1,30 @@
+import { SMS_SELECTABLE_EVENTS } from '../../shared/smsTransactional.js';
+import { getPool } from '../db/connection.js';
+
+/** One bounded, read-only query on Admin refresh. Never call the provider or
+ * return message contents, references, account IDs, phone numbers or raw errors.
+ * State counts refer to messages created in this window, not billable segments. */
+export async function automaticDeliveryHealth(sandbox: boolean) {
+  const db = getPool();
+  if (!db) return null;
+  const result = await db.query(`
+    SELECT context->>'eventType' AS event,
+      count(*)::int AS total,
+      count(*) FILTER (WHERE state='queued')::int AS queued,
+      count(*) FILTER (WHERE state='submission_started')::int AS submitting,
+      count(*) FILTER (WHERE state='accepted')::int AS accepted,
+      count(*) FILTER (WHERE state='delivered')::int AS delivered,
+      count(*) FILTER (WHERE state IN ('failed','not_delivered','expired','prohibited'))::int AS failed,
+      count(*) FILTER (WHERE state='uncertain')::int AS uncertain,
+      count(*) FILTER (WHERE state='cancelled')::int AS cancelled,
+      min(created_at) FILTER (WHERE state='queued') AS oldest_queued,
+      min(network_started_at) FILTER (WHERE state='accepted') AS oldest_unconfirmed
+    FROM mysteryhub_sms.messages
+    WHERE created_at >= now()-interval '24 hours' AND created_at <= now()
+      AND sandbox=$1 AND origin='automatic' AND purpose='transactional'
+      AND state<>'draft' AND context->>'eventType'=ANY($2::text[])
+    GROUP BY context->>'eventType'`, [sandbox, SMS_SELECTABLE_EVENTS]);
+  return { sandbox, events: SMS_SELECTABLE_EVENTS.map(event => result.rows.find(row => row.event === event)
+    ?? { event, total: 0, queued: 0, submitting: 0, accepted: 0, delivered: 0, failed: 0, uncertain: 0,
+      cancelled: 0, oldest_queued: null, oldest_unconfirmed: null }) };
+}

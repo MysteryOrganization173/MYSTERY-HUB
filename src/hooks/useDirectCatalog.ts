@@ -37,7 +37,7 @@ export function projectDirectCatalogBundle(p:any):DataBundle|null {
  const existing=DATA_BUNDLES.find(b=>b.id===p.id);
  if(existing){
   const {standardPriceGhc:_s,priceCampaign:_c,...base}=existing;
-  return {...base,id:p.id,network:p.network,dataAmount:p.dataAmount,priceGhc:p.priceGhc,...campaignFields(p)};
+  return {...base,id:p.id,network:p.network,dataAmount:p.dataAmount,validity:p.validity??base.validity,priceGhc:p.priceGhc,...campaignFields(p)};
  }
  const size=typeof p.dataAmount==='string'?/^(\d+(?:\.\d+)?)(GB|MB)$/.exec(p.dataAmount):null;
  if(!size||!['mtn','telecel','airteltigo'].includes(p.network))return null;

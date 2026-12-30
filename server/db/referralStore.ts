@@ -804,14 +804,22 @@ export class ReferralStore {
       return res.rows[0];
     }
 
-    const activeRules = Array.from(devRewardRules.values()).filter((r) => {
+    return this.matchRuleFrom(Array.from(devRewardRules.values()), serviceType, network, productKey, purchaseStage, nowIso);
+  }
+
+  /** Many read-only estimates can share one rule snapshot. The authoritative
+   * transaction path still reads the matching rule on its own connection. */
+  static matchRuleFrom(
+    rules: readonly ReferralRewardRuleRecord[], serviceType: RewardServiceType,
+    network: string | null | undefined, productKey: string | null | undefined,
+    purchaseStage: PurchaseStage, nowIso: string
+  ): ReferralRewardRuleRecord | null {
+    const activeRules = rules.filter((r) => {
       if (!isActiveReferralRule(r, nowIso)) return false;
       if (r.service_type !== 'all' && r.service_type !== serviceType) return false;
       if (r.network && r.network.toLowerCase() !== (network || '').toLowerCase()) return false;
       if (r.product_key && r.product_key !== productKey) return false;
       if ((r.purchase_stage || 'any') !== 'any' && r.purchase_stage !== purchaseStage) return false;
-      if (r.starts_at && new Date(r.starts_at) > new Date(nowIso)) return false;
-      if (r.ends_at && new Date(r.ends_at) < new Date(nowIso)) return false;
       return true;
     });
 

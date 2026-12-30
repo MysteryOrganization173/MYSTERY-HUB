@@ -167,8 +167,13 @@ test('developer supplier claims, holds and evidence in isolated PostgreSQL', { s
       const order = (await db.query('SELECT id,owner FROM ' + table + " WHERE financial='reserved'")).rows[0];
       const capacity = await transaction((c) => SupplierFundingStore.developerCapacity(c));
       assert.equal(capacity.capacity, '0');
+      const retailCapacity = async () => (await SupplierFundingStore.snapshot()).wallets.find(w => w.provider === 'telcogh');
+      assert.equal((await retailCapacity())?.developerCommittedMinor, '400');
+      assert.equal((await retailCapacity())?.availableMinor, '100', 'retail sees developer reservations without the developer-only floor');
       await resolve(order.id, 'cancel_unsent', { confirmed: true }, order.owner);
+      assert.equal((await retailCapacity())?.availableMinor, '500');
       await db.query('UPDATE ' + wallet + " SET observed_at=now()-interval '1 hour'");
+      assert.equal((await retailCapacity())?.availableMinor, null);
       await assert.rejects(create(), /temporarily unavailable/);
       await cash();
     },

@@ -23,9 +23,7 @@ export function HelpPage() {
     <div className="help-page home-container">
       <header className="help-intro">
         <Seasonal slot="page" page="help" />
-        <p className="home-eyebrow">Help & FAQs</p>
-        <h1>Useful answers.<br /><span>More confidence.</span></h1>
-        <p>Find your next step, understand an order or get to know Mystery Hub.</p>
+        <h1>How can we <span>help?</span></h1>
         <div className="help-intro-actions">
           <a className="mh-button" href="/orders">Track an Order<ArrowUpRight size={17} aria-hidden="true" /></a>
           <a className="mh-button-secondary" href={BUSINESS_CONFIG.contact.supportWhatsAppUrl} target="_blank" rel="noopener noreferrer">

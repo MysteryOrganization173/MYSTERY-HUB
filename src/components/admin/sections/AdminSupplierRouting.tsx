@@ -1,3 +1,4 @@
+import {AdminDeliveryReport} from './AdminDeliveryReport';
 import {AdminDirectRoutePolicy} from './AdminDirectRoutePolicy';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {commercialRequest} from '../../../services/commercialApi';
@@ -32,7 +33,8 @@ export function AdminSupplierRouting({token}: {token: string}) {
   const snapshot = data?.token === token ? data.value : null;
   return <AdminPanel title="Supplier Routing" description="Effective routes and funded checkout preferences" actions={<AdminButton disabled={loading} onClick={() => void refresh()}>{loading ? 'Loading…' : 'Refresh routing'}</AdminButton>}>
     <div className="min-w-0 space-y-4">
-      <p className="text-sm text-slate-300">Success Biz Hub remains the configured supplier for existing telecom routes. TELCOGH is inactive. This overview is configuration, not proof of supplier availability; use Service readiness for current checks.</p>
+      <p className="text-sm text-slate-300">These are configured routes. Check Service readiness for current availability.</p>
+      <AdminDeliveryReport key={token} token={token}/>
       {loading && <p role="status">Loading supplier routes…</p>}
       {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
       {snapshot && <>
@@ -62,6 +64,7 @@ export function AdminSupplierRouting({token}: {token: string}) {
             <dt>Last balance check</dt><dd>{time(wallet.observedAt)} {wallet.observationFresh===false&&wallet.observedAt&&<StatusPill tone="warning">Stale</StatusPill>}</dd>
             <dt>Observed wallet balance</dt><dd>{amount(wallet.observedMinor)}</dd>
             <dt>Opening exposure</dt><dd>{amount(wallet.openingExposureMinor)}</dd>
+            {wallet.developerCommittedMinor !== undefined && <><dt>Developer obligations</dt><dd>{amount(wallet.developerCommittedMinor)}</dd></>}
             <dt>Available funding</dt><dd>{wallet.availableMinor === null ? 'Needs fresh balance or review' : `GH₵${(Number(wallet.availableMinor) / 100).toFixed(2)}`}</dd>
             <dt>Supplier reserve</dt><dd>GH₵{(Number(wallet.reserveMinor) / 100).toFixed(2)}</dd>
             <dt>Open commitments</dt><dd>{wallet.openCount} · GH₵{(Number(wallet.committedMinor) / 100).toFixed(2)}</dd>

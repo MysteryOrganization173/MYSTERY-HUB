@@ -6,11 +6,11 @@ const source = (file: string) => readFileSync(file, 'utf8');
 
 test('member homepage does not append guest marketing while guest P1 composition survives', () => {
   const home = source('src/components/home/HomePage.tsx');
-  const member = home.slice(home.indexOf('if (user) {'), home.lastIndexOf('return ('));
+  const member = home.slice(home.indexOf('if (user) {'), home.indexOf('export function NormalGuestHome'));
   assert.match(member, /<MemberHome \/>/);
   assert.doesNotMatch(member, /<HomeFeaturedData|<HomeWebsiteSection|<HomeMarketplaceSection/);
   for (const section of ['Hero', 'QuickServicesBar', 'HomeFeaturedData', 'HomeWebsiteSection', 'HomeMarketplaceSection', 'WhyMysteryHub']) {
-    assert.match(home.slice(home.lastIndexOf('return (')), new RegExp(`<${section}(?: readOnly=\{!fullOperations\})? />`));
+    assert.match(home.slice(home.indexOf('export function NormalGuestHome')), new RegExp(`<${section}(?: readOnly=\\{!fullOperations\\})? />`));
   }
   assert.match(home, /import '\.\/homepage\.css'/);
 });

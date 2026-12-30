@@ -1,3 +1,4 @@
+export const DELIVERY_HELP = 'Delivery can be instant after payment, but some orders take longer. Check Track Order for updates. If your order is pending, please don’t pay again.';
 export interface HelpFaq { id: string; question: string; answer: string; link?: { label: string; href: string } }
 export interface HelpCategory { id: string; title: string; description: string; questions: readonly HelpFaq[] }
 // Content describes released main, not pending checkout/order-search branches.
@@ -9,7 +10,7 @@ export const HELP_CATEGORIES: readonly HelpCategory[] = [
   ] },
   { id: 'data-airtime', title: 'Data & Airtime', description: 'Choose the right network and recipient.', questions: [
     { id: 'recipient', question: 'Can I buy for someone else?', answer: 'Yes. Enter the intended recipient’s phone number and check the network and final confirmation carefully. Buying for someone does not give them access to your private account history.' },
-    { id: 'delivery', question: 'When will my bundle arrive?', answer: 'Delivery depends on the selected product, network and current processing conditions. Read the delivery guidance shown before paying. Payment confirmation is separate from delivery; timing is not guaranteed.' },
+    { id: 'delivery', question: 'When will my bundle arrive?', answer: DELIVERY_HELP },
     { id: 'wrong-number', question: 'What if I enter the wrong number?', answer: 'Contact support promptly with your order reference. A delivered bundle sent to the wrong number may not be recoverable. Always check the recipient before paying.', link: { label: 'Track your order', href: '/orders' } },
   ] },
   { id: 'payments-orders', title: 'Payments & Order Tracking', description: 'Know what happens after you pay.', questions: [

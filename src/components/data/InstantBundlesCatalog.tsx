@@ -1,7 +1,7 @@
 import { DataNetworkSelector } from './DataNetworkSelector';
 import { serviceControl, useServiceStatus } from '../../hooks/useServiceStatus';
 import { ServiceMaintenanceState } from '../service/ServiceUpdate';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { getInstantBundlesOnServer, PublicInstantBundle } from '../../services/apiClient';
 import { InstantBundleCard, INSTANT_CATEGORY_TONE } from './InstantBundleCard';
@@ -31,13 +31,18 @@ export const InstantBundlesCatalog: React.FC<InstantBundlesCatalogProps> = ({
 
   const [products, setProducts] = useState<PublicInstantBundle[]>([]);
   const [isAvailable, setIsAvailable] = useState<boolean | null>(null);
-  const [unavailableReason, setUnavailableReason] = useState<string>('');
+  const requestId = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [internalSelectedNetwork, setInternalSelectedNetwork] = useState<NetworkId | 'all'>('all');
   const selectedNetwork = controlledNetwork !== undefined ? controlledNetwork : internalSelectedNetwork;
   const setSelectedNetwork = (net: NetworkId | 'all') => {
+    if (net !== selectedNetwork) {
+      setSelectedCategory('all');
+      setSearchQuery('');
+      setSearchOpen(false);
+    }
     setInternalSelectedNetwork(net);
     controlledOnSelectNetwork?.(net);
   };
@@ -48,31 +53,29 @@ export const InstantBundlesCatalog: React.FC<InstantBundlesCatalogProps> = ({
 
   // Fetch live catalogue
   const fetchCatalog = async () => {
+    const id = ++requestId.current;
     setIsLoading(true);
     setError(null);
     try {
       const res = await getInstantBundlesOnServer();
-      if (res.success && res.available && res.products.length > 0) {
-        setProducts(res.products);
-        setIsAvailable(true);
-        setUnavailableReason('');
-      } else {
-        setProducts([]);
-        setIsAvailable(false);
-        setUnavailableReason(
-          res.reason || 'Instant Bundles service is currently unavailable. Please select a standard Data Bundle.'
-        );
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'We couldn’t load these bundles. Please try again.');
+      if (id !== requestId.current) return;
+      if (!res.success || !Array.isArray(res.products)) throw new Error('Unavailable');
+      const available = res.available && res.products.length > 0;
+      setProducts(available ? res.products : []);
+      setIsAvailable(available);
+    } catch {
+      if (id !== requestId.current) return;
+      setProducts([]);
+      setError('retry');
       setIsAvailable(false);
     } finally {
-      setIsLoading(false);
+      if (id === requestId.current) setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchCatalog();
+    void fetchCatalog();
+    return () => { requestId.current++; };
   }, []);
 
   // Compute actual categories present in the loaded catalogue
@@ -83,12 +86,13 @@ export const InstantBundlesCatalog: React.FC<InstantBundlesCatalogProps> = ({
     products.forEach((p) => {
       // 3.6.3: only types a customer can actually buy now (a paused network's packages are not offered).
       if (serviceControl('instant_bundle', p.network, serviceStatus)?.blocksPurchases) return;
+      if (selectedNetwork !== 'all' && p.network !== selectedNetwork) return;
       const info = getInstantBundlePresentation(p);
       foundSet.add(info.categoryKey);
     });
 
     return categoryOrder.filter((cat) => foundSet.has(cat));
-  }, [products, serviceStatus]);
+  }, [products, serviceStatus, selectedNetwork]);
   const instantPaused = useMemo(() => Object.fromEntries((['mtn', 'airteltigo', 'telecel'] as NetworkId[]).map((n) => [n, Boolean(serviceControl('instant_bundle', n, serviceStatus)?.blocksPurchases)])), [serviceStatus]);
   const instantDelayed = useMemo(() => Object.fromEntries((['mtn', 'airteltigo', 'telecel'] as NetworkId[]).map((n) => [n, serviceControl('instant_bundle', n, serviceStatus)?.state === 'delayed'])), [serviceStatus]);
 
@@ -150,13 +154,14 @@ export const InstantBundlesCatalog: React.FC<InstantBundlesCatalogProps> = ({
   const clearFilters = () => { setSelectedNetwork('all'); setSelectedCategory('all'); setSearchQuery(''); setSearchOpen(false); };
   const stateCard = 'mh-ds-panel mh-ds-swap text-center py-10 px-5 rounded-2xl bg-[#0e141a] border border-slate-800 space-y-3 max-w-md mx-auto';
 
+  const maintenance = selectedNetwork === 'all' ? null : serviceControl('instant_bundle', selectedNetwork, serviceStatus);
   return (
-    <section aria-labelledby="instant-title" className="space-y-4">
+    <section aria-labelledby="instant-title"  className="space-y-4">
       <div className="space-y-3">
         <div>
           <h2 id="instant-title" className="text-lg sm:text-xl font-bold text-white tracking-tight">Instant Bundles</h2>
           <p className="text-sm text-slate-400 mt-1 max-w-2xl leading-relaxed">
-            Video, social, midnight and standard network packages. Each one shows its conditions, and a small checkout fee is added and shown before you pay.
+            Check the package terms. Your total includes a checkout fee.
           </p>
         </div>
         <DataNetworkSelector value={selectedNetwork} onChange={setSelectedNetwork} paused={instantPaused} delayed={instantDelayed} />
@@ -189,7 +194,7 @@ export const InstantBundlesCatalog: React.FC<InstantBundlesCatalogProps> = ({
         </div>
       )}
 
-      {isLoading && (
+      {!maintenance?.blocksPurchases && isLoading && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5" aria-busy="true" aria-label="Loading Instant Bundles">
           {[1, 2, 3, 4, 5, 6].map((i) => (
             <div key={i} className="mh-ds-instant h-[92px] rounded-2xl bg-[#0e141a] border border-slate-800/80 p-3.5 flex items-center gap-3 animate-pulse motion-reduce:animate-none">
@@ -201,11 +206,11 @@ export const InstantBundlesCatalog: React.FC<InstantBundlesCatalogProps> = ({
         </div>
       )}
 
-      {!isLoading && error && (
+      {!maintenance?.blocksPurchases && !isLoading && error && (
         <div className={stateCard} role="alert">
           <WifiOff className="w-8 h-8 text-slate-400 mx-auto" />
           <h3 className="text-base font-bold text-white">We couldn’t load Instant Bundles</h3>
-          <p className="text-sm text-slate-400 leading-relaxed">Check your connection and try again. Nothing has been charged.</p>
+          <p className="text-sm text-slate-400 leading-relaxed">Please try again or choose a standard data bundle.</p>
           <div className="flex flex-wrap justify-center gap-2 pt-1">
             <button type="button" onClick={() => fetchCatalog()} className="mh-button"><RefreshCw className="w-4 h-4" />Try again</button>
             <button type="button" onClick={onSwitchToData} className="mh-button-secondary">Browse Data bundles</button>
@@ -213,19 +218,19 @@ export const InstantBundlesCatalog: React.FC<InstantBundlesCatalogProps> = ({
         </div>
       )}
 
-      {!isLoading && !error && !isAvailable && (
+      {!maintenance?.blocksPurchases && !isLoading && !error && !isAvailable && (
         <div className={stateCard}>
           <Clock className="w-8 h-8 text-amber-300 mx-auto" />
           <h3 className="text-base font-bold text-white">Instant Bundles are unavailable right now</h3>
           <p className="text-sm text-slate-400 leading-relaxed">
-            {unavailableReason || 'Instant Bundles are temporarily unavailable. You can still buy standard Data bundles.'}
+            Try again later or choose a standard data bundle.
           </p>
           <button type="button" onClick={onSwitchToData} className="mh-button">Browse Data bundles</button>
         </div>
       )}
 
-      {selectedNetwork !== 'all' && serviceControl('instant_bundle', selectedNetwork, serviceStatus)?.blocksPurchases ? (
-        <ServiceMaintenanceState control={serviceControl('instant_bundle', selectedNetwork, serviceStatus)!} onNetwork={setSelectedNetwork} />
+      {maintenance?.blocksPurchases ? (
+        <ServiceMaintenanceState control={maintenance} onNetwork={setSelectedNetwork} />
       ) : !isLoading && !error && isAvailable && filteredProducts.length === 0 && (
         <div className={stateCard}>
           <PackageX className="w-8 h-8 text-slate-500 mx-auto" />

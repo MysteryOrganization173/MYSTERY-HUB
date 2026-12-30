@@ -33,6 +33,24 @@ export function AdminAutomaticMessages({token,ready,onRefresh}:{token:string;rea
   };
   const renderChoice=(kind:string)=><label key={kind} className="flex min-h-12 items-center gap-3 rounded-xl border border-slate-700 px-3 py-2"><input type="checkbox" checked={types.includes(kind)} onChange={e=>setTypes(e.target.checked?[...types,kind]:types.filter(t=>t!==kind))}/><span>{SMS_EVENT_LABELS[kind]}</span></label>;
   return <div className="space-y-4">
+    <details className="text-sm text-slate-300">
+      <summary className="cursor-pointer py-2">Automatic SMS delivery · Last 24 hours</summary>
+      {!ready.deliveryHealth ? <p>Delivery history unavailable. Refresh to try again.</p> : <>
+        <p>{ready.deliveryHealth.sandbox ? 'Sandbox' : 'Live'} messages created during this period. Accepted means the provider has not yet confirmed delivery.</p>
+        {ready.deliveryHealth.events.map((row: {event:string; total:number; queued:number; submitting:number; accepted:number; delivered:number;
+          failed:number; uncertain:number; cancelled:number; oldest_queued:string|null; oldest_unconfirmed:string|null}) =>
+          <div key={row.event} className="py-2 border-b border-slate-800">
+            <strong>{SMS_EVENT_LABELS[row.event]}</strong>
+            {row.total === 0 ? <p>No messages created.</p> : <>
+              <p>{row.delivered} delivered · {row.accepted} accepted · {row.queued} queued · {row.submitting} submitting</p>
+              <p>{row.failed} failed · {row.uncertain} uncertain · {row.cancelled} cancelled</p>
+              {row.oldest_queued && <p>Oldest queued since {new Date(row.oldest_queued).toLocaleString('en-GH')}</p>}
+              {row.oldest_unconfirmed && <p>Waiting for delivery confirmation since {new Date(row.oldest_unconfirmed).toLocaleString('en-GH')}</p>}
+              {(row.uncertain > 0 || row.failed > 0) && <p className="text-amber-200">Check message history before resending.</p>}
+            </>}
+          </div>)}
+      </>}
+    </details>
     <AdminPanel title="Automatic SMS">
       <div className="space-y-4 text-sm">
         <p className={ready.autoEnabled?'text-emerald-200':'text-amber-200'}>{ready.autoEnabled&&!ready.paused?(canActivate?'Automatic messages are on.':'Automatic messages are enabled but unavailable.'):'Automatic messages are off.'} {ready.paused?'SMS is paused.':''}</p>

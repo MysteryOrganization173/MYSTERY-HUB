@@ -1,3 +1,4 @@
+import {quoteCapacity} from './quoteCapacity.js';
 import {afaPaystackEnabled} from './paymentScope.js';
 import { directCatalogue, getDirectCanonicalProduct } from '../data/directSupplierCatalog.js';
 import {directRoutePolicy} from './directRoutePolicy.js';
@@ -333,34 +334,46 @@ export class CommercialService {
     return {productId:p.id,provider:'success_biz_hub',supplierCostMinor,observedAt:this.now().toISOString(),scenarios};
   }
   static async admin() {
-    const [prices,offer,store,economy,campaign,savedCampaign]=await Promise.all([config('direct-pricing'),config('welcome-offer'),WebsiteConfig(),economicsPolicy('data'),campaignConfig(),FinanceStore.readConfig('direct-campaign')]);
+    // One catalogue, rule set and funding view per refresh. An unavailable
+    // catalogue is an empty snapshot, never an invitation to retry per product.
+    const [prices,offer,store,economy,campaign,savedCampaign,catalogue,rules,funding]=await Promise.all([
+      config('direct-pricing'),config('welcome-offer'),WebsiteConfig(),economicsPolicy('data'),
+      campaignConfig(),FinanceStore.readConfig('direct-campaign'),
+      FulfilmentService.getProvider().getRawCatalog(true).catch(()=>[]),
+      ReferralStore.getAllRules(),SupplierFundingStore.snapshot()
+    ]);
     const now=CommercialService.now();
     const products=await Promise.all(directCatalogue.filter(({product,requiresFunding})=>product.isActive && (!requiresFunding || supplierFundingEnabled())).map(async ({product:p})=>{
-      const supplierQuotes=await FulfilmentService.observeDataCosts(p.id,p.network,p.dataAmount);
+      const quotes=await FulfilmentService.observeDataCosts(p.id,p.network,p.dataAmount,catalogue);
+      const supplierQuotes=quotes.map(q=>({...q,capacity:quoteCapacity(funding,q)}));
       const supplierCostMinor=supplierQuotes[0]?.costMinor??null;
       const setting=prices.products[p.id],retailMinor=setting?.retailMinor??p.amountPesewas,reserveMinor=prices.reserveConfigured?percentMinor(retailMinor,prices.reserveBps)+prices.reserveFixedMinor:null,discountedMinor=retailMinor-offer.discountMinor;
-      const firstRule=await ReferralStore.findMatchingRule('data',p.network,p.id,'acquisition');
+      const firstRule=ReferralStore.matchRuleFrom(rules,'data',p.network,p.id,'acquisition',now.toISOString());
       const requestedFirstReward=firstRule?.reward_type==='fixed_minor'?firstRule.reward_minor??0:firstRule?.reward_percent_bps!=null?percentMinor(Math.max(0,discountedMinor),firstRule.reward_percent_bps):0;
       // Estimate for a valid referred first purchase, not a promise of eligibility.
       const dynamic=economy?.enabled&&economy.mode==='stage_margin_percent';
       const estimate={service_type:'data',amount:discountedMinor,supplier_cost_minor:supplierCostMinor,commercial_context:{regularMinor:retailMinor,discountMinor:offer.discountMinor,reserveMinor:prices.reserveConfigured?percentMinor(Math.max(0,discountedMinor),prices.reserveBps)+prices.reserveFixedMinor:null,normalReserveMinor:reserveMinor}} as OrderRecord;
       const firstReferralRewardMinor=dynamic?(firstRule?computeEconomicReward(estimate,firstRule,0,economy,'acquisition').amount:0):requestedFirstReward<=discountedMinor?requestedFirstReward:0;
-      const recurringRule=await ReferralStore.findMatchingRule('data',p.network,p.id,'recurring');
+      const recurringRule=ReferralStore.matchRuleFrom(rules,'data',p.network,p.id,'recurring',now.toISOString());
       const recurringReferralRewardMinor=dynamic&&recurringRule?computeEconomicReward({...estimate,amount:retailMinor,commercial_context:{...estimate.commercial_context!,reserveMinor}},recurringRule,0,economy,'recurring').amount:null;
       const promoContributionMinor=supplierCostMinor===null||!prices.reserveConfigured?null:discountedMinor-supplierCostMinor-percentMinor(discountedMinor,prices.reserveBps)-prices.reserveFixedMinor;
       const wholesale=store.wholesale[p.id];
       // Campaign economics only trust the cost of the supplier that would actually fulfil the order today.
-      const routed=routedDataSupplier(p.network,p.id),row=campaignRow(p.id,p.dataAmount,retailMinor,setting?.enabled??true,routed?supplierCostMinor:null,prices,offer,campaign,now);
+      const routed=routedDataSupplier(p.network,p.id);
+      const campaignCost=supplierQuotes.find(q=>q.provider===routed)?.costMinor??null;
+      const row=campaignRow(p.id,p.dataAmount,retailMinor,setting?.enabled??true,campaignCost,prices,offer,campaign,now);
+      const storeCost=supplierQuotes.find(q=>q.provider==='success_biz_hub')?.costMinor??null;
+      const wholesaleSpreadMinor=wholesale&&storeCost!==null?wholesale.wholesaleMinor-storeCost:null;
       // Referral exposure on a December first purchase, estimated as for standard prices above (not a promise of eligibility).
       let campaignFirstReferralRewardMinor:number|null=null,campaignAcquisitionContributionMinor:number|null=null;
       if(row.campaignMinor!==null){
         const paid=row.campaignWelcomeTotalMinor!,welcome=row.campaignMinor-paid,reserveOf=(m:number)=>prices.reserveConfigured?percentMinor(Math.max(0,m),prices.reserveBps)+prices.reserveFixedMinor:null;
-        const campaignEstimate={service_type:'data',amount:paid,supplier_cost_minor:routed?supplierCostMinor:null,commercial_context:{regularMinor:row.campaignMinor,discountMinor:welcome,reserveMinor:reserveOf(paid),normalReserveMinor:reserveOf(row.campaignMinor)}} as OrderRecord;
+        const campaignEstimate={service_type:'data',amount:paid,supplier_cost_minor:campaignCost,commercial_context:{regularMinor:row.campaignMinor,discountMinor:welcome,reserveMinor:reserveOf(paid),normalReserveMinor:reserveOf(row.campaignMinor)}} as OrderRecord;
         const requested=firstRule?.reward_type==='fixed_minor'?firstRule.reward_minor??0:firstRule?.reward_percent_bps!=null?percentMinor(Math.max(0,paid),firstRule.reward_percent_bps):0;
         campaignFirstReferralRewardMinor=dynamic?(firstRule?computeEconomicReward(campaignEstimate,firstRule,0,economy,'acquisition').amount:0):requested<=paid?requested:0;
         campaignAcquisitionContributionMinor=row.campaignWelcomeContributionMinor==null?null:row.campaignWelcomeContributionMinor-campaignFirstReferralRewardMinor;
       }
-      return {...p,...row,campaignSupplier:routed,campaignFirstReferralRewardMinor,campaignAcquisitionContributionMinor,retailMinor,enabled:setting?.enabled??true,recommendedMinor:setting?.recommendedMinor??null,supplierQuotes,supplierCostMinor,reserveMinor,spreadMinor:supplierCostMinor===null?null:retailMinor-supplierCostMinor,contributionMinor:supplierCostMinor===null||reserveMinor===null?null:retailMinor-supplierCostMinor-reserveMinor,discountedMinor,promoContributionMinor,recurringReferralRewardMinor,normalContributionMinor:supplierCostMinor===null||reserveMinor===null?null:retailMinor-supplierCostMinor-reserveMinor,recurringContributionMinor:supplierCostMinor===null||reserveMinor===null||recurringReferralRewardMinor===null?null:retailMinor-supplierCostMinor-reserveMinor-recurringReferralRewardMinor,firstReferralRewardMinor,acquisitionContributionMinor:promoContributionMinor===null?null:promoContributionMinor-firstReferralRewardMinor,firstReferralRule:firstRule?{type:firstRule.reward_type,minor:firstRule.reward_minor,bps:firstRule.reward_percent_bps}:null,wholesaleMinor:wholesale?.wholesaleMinor??null,safeResellerFloor:wholesale?minimumFloor(wholesale.wholesaleMinor,store.policy):null,pricePerGb:retailMinor/100/parseFloat(p.dataAmount)};
+      return {...p,...row,wholesaleSpreadMinor,campaignSupplier:routed,campaignCostMinor:campaignCost,campaignFirstReferralRewardMinor,campaignAcquisitionContributionMinor,retailMinor,enabled:setting?.enabled??true,recommendedMinor:setting?.recommendedMinor??null,supplierQuotes,supplierCostMinor,reserveMinor,spreadMinor:supplierCostMinor===null?null:retailMinor-supplierCostMinor,contributionMinor:supplierCostMinor===null||reserveMinor===null?null:retailMinor-supplierCostMinor-reserveMinor,discountedMinor,promoContributionMinor,recurringReferralRewardMinor,normalContributionMinor:supplierCostMinor===null||reserveMinor===null?null:retailMinor-supplierCostMinor-reserveMinor,recurringContributionMinor:supplierCostMinor===null||reserveMinor===null||recurringReferralRewardMinor===null?null:retailMinor-supplierCostMinor-reserveMinor-recurringReferralRewardMinor,firstReferralRewardMinor,acquisitionContributionMinor:promoContributionMinor===null?null:promoContributionMinor-firstReferralRewardMinor,firstReferralRule:firstRule?{type:firstRule.reward_type,minor:firstRule.reward_minor,bps:firstRule.reward_percent_bps}:null,wholesaleMinor:wholesale?.wholesaleMinor??null,safeResellerFloor:wholesale?minimumFloor(wholesale.wholesaleMinor,store.policy):null,pricePerGb:retailMinor/100/parseFloat(p.dataAmount)};
     }));
     const ladder=products.filter(p=>p.network==='mtn').map(p=>({id:p.id,label:`${p.networkName.replace(/ Ghana$/,'')} ${p.dataAmount}`,gb:parseFloat(p.dataAmount),minor:p.campaignMinor??p.retailMinor}));
     return {prices,offer,campaign:{...campaign,state:campaignState(campaign,now),today:accraDate(now),endsAt:campaignEndsAt(campaign),
@@ -377,7 +390,8 @@ export class CommercialService {
     if(id==='direct-campaign')next=await campaignInput(input);
     else if(id==='direct-pricing') {
       if(!Number.isInteger(input.reserveBps)||input.reserveBps<0||input.reserveBps>=10000||!Array.isArray(input.products)||input.products.length>directCatalogue.length)throw new FinanceError('Invalid pricing configuration.');
-      const products:any={};for(const item of input.products){const p=getDirectCanonicalProduct(item.productId);if(!p||products[p.id]||typeof item.enabled!=='boolean')throw new FinanceError('Invalid/duplicate product.');const retailMinor=moneyMinor(item.retailMinor),recommendedMinor=item.recommendedMinor===null?null:moneyMinor(item.recommendedMinor);const costs=await FulfilmentService.observeDataCosts(p.id,p.network,p.dataAmount);
+      const snapshot=await FulfilmentService.getProvider().getRawCatalog(true).catch(()=>[]);
+      const products:any={};for(const item of input.products){const p=getDirectCanonicalProduct(item.productId);if(!p||products[p.id]||typeof item.enabled!=='boolean')throw new FinanceError('Invalid/duplicate product.');const retailMinor=moneyMinor(item.retailMinor),recommendedMinor=item.recommendedMinor===null?null:moneyMinor(item.recommendedMinor);const costs=await FulfilmentService.observeDataCosts(p.id,p.network,p.dataAmount,snapshot);
         if(item.enabled&&!costs.some(c=>c.costMinor<=retailMinor))throw new FinanceError('Enabled retail must cover a known authoritative supplier cost.');products[p.id]={retailMinor,recommendedMinor,enabled:item.enabled};}
       if(input.configureReserve!==undefined&&typeof input.configureReserve!=='boolean')throw new FinanceError('Invalid reserve confirmation.');
       next={products,reserveBps:input.reserveBps,reserveFixedMinor:moneyMinor(input.reserveFixedMinor,true)};
@@ -440,10 +454,11 @@ async function campaignInput(input:any) {
     if(!startDate||!endDate)throw new FinanceError('Set the first and last day before enabling December prices.');
     if(endDate<accraDate(CommercialService.now()))throw new FinanceError('This campaign has already ended.');
     if(!Object.keys(products).length)throw new FinanceError('Choose at least one product before enabling December prices.');
+    const snapshot=await FulfilmentService.getProvider().getRawCatalog(true).catch(()=>[]);
     for(const [productId,{campaignMinor}] of Object.entries(products)) {
       const p=AUTHORITATIVE_PRODUCTS[productId],routed=routedDataSupplier(p.network,p.id);
-      const cost=routed?(await FulfilmentService.getProvider().resolvePackage(p.network,p.dataAmount).catch(()=>null))?.resolved?.supplierCostMinor:null;
-      if(cost===undefined||cost===null||campaignMinor<cost)throw new FinanceError(`${p.networkName} ${p.dataAmount}: a December price must cover a known authoritative supplier cost from the supplier that would fulfil it.`);
+      const cost=routed?(await FulfilmentService.getProvider().resolvePackage(p.network,p.dataAmount,snapshot).catch(()=>null))?.resolved?.supplierCostMinor:null;
+      if(cost==null||!Number.isSafeInteger(cost)||cost<=0||campaignMinor<cost)throw new FinanceError(`${p.networkName} ${p.dataAmount}: a December price must cover a known authoritative supplier cost from the supplier that would fulfil it.`);
     }
   }
   return {id:CAMPAIGN_ID,enabled:input.enabled,startDate,endDate,stacksWithWelcome:input.stacksWithWelcome??true,products};

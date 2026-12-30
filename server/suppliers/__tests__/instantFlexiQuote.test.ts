@@ -76,3 +76,36 @@ test('checkout waits for the server Flexi quote before offering Pay and sends th
   assert.match(modal, /amount: requestedAmount/);
   assert.doesNotMatch(modal, /estimateInstantCheckoutFeeGhc|Checkout fee \(estimate\)/, 'no client-side estimate reaches checkout');
 });
+
+test('catalogue and quote agree on items envelopes and never expose service exceptions', async () => {
+  const list = async () => {
+    const res = await originals.fetch(base + '/api/instant-bundles');
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    return res.json();
+  };
+  client.getInstantBundles = async () => ({ success: true, data: { items: catalogue } });
+  const result = await list();
+  assert.equal(result.available, true);
+  assert.equal(result.products.length, 1);
+  assert.equal((await quote('instant-flexi-fixture', 20)).status, 200);
+  client.getInstantBundles = async () => ({ success: false, data: catalogue });
+  assert.equal((await list()).success, false);
+  assert.equal((await quote('instant-flexi-fixture', 20)).status, 404);
+  client.checkInstantBundlesService = async () => ({ permitted: false, available: false, retryable: true, reason: 'fetch failed: private upstream detail' });
+  const error = await list();
+  assert.equal(error.success, false);
+  assert.equal(error.available, false);
+  assert.deepEqual(error.products, []);
+  assert.doesNotMatch(JSON.stringify([error, await quote('instant-flexi-fixture', 20)]), /fetch failed|private upstream/);
+});
+test('out-of-stock and network changes stop before charging, regardless of funding mode',async()=>{
+  const init=()=>originals.fetch(base+'/api/payments/initialize',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({productId:'instant-flexi-fixture',serviceType:'instant_bundle',network:'mtn',
+      recipientPhone:'0241234567',customerEmail:'buyer@example.test',amount:20})});
+  catalogue=[{...FLEXI,available:false}];
+  assert.equal((await quote('instant-flexi-fixture',20)).status,404);
+  assert.equal((await init()).status,404);
+  catalogue=[{...FLEXI,network:'telecel'}];
+  assert.equal((await init()).status,400);
+  assert.equal(charged,null);
+});

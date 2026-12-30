@@ -224,9 +224,9 @@ test('approved copy: one heading, one sentence, clear actions; installing is nev
 
 test('the layer lives only in the customer shell; Greetings, published sites, Admin, the editor and My Business never mount it', () => {
   const app = read('src/App.tsx');
-  assert.equal((app.match(/<InvitationLayer \/>/g) || []).length, 1);
+  assert.equal((app.match(/<InvitationLayer\b/g) || []).length, 1);
   const main = app.slice(app.indexOf('return (\n    <div className="mh-app'));
-  assert.ok(main.includes('<InvitationLayer />'), 'in the main customer shell');
+  assert.ok(main.includes('customerPromotions && <InvitationLayer '), 'in the main customer shell');
   for (const shell of ["activePage === 'editor'", "activePage === 'admin'", "activePage === 'business'"]) {
     const start = app.indexOf(shell), end = app.indexOf('\n  }\n', start);
     assert.ok(!app.slice(start, end).includes('InvitationLayer'), shell);
@@ -243,7 +243,7 @@ test('the layer lives only in the customer shell; Greetings, published sites, Ad
 });
 
 test('the new official WhatsApp Channel replaces the old one in every first-party file; support chat is never the Channel', () => {
-  assert.equal(BUSINESS_CONFIG.contact.whatsappChannelUrl, 'https://whatsapp.com/channel/0029Vb97gokADTOKgN8Nzr0s');
+  assert.equal(BUSINESS_CONFIG.contact.whatsappChannelUrl, 'https://whatsapp.com/channel/0029VbEXo21LtOjGuEL4QR2P');
   assert.notEqual(BUSINESS_CONFIG.contact.supportWhatsAppUrl, BUSINESS_CONFIG.contact.whatsappChannelUrl);
   const files: string[] = [];
   const walk = (dir: string) => { for (const name of readdirSync(dir)) { const full = path.join(dir, name); if (statSync(full).isDirectory()) { if (name !== 'node_modules' && name !== '__tests__') walk(full); } else if (/\.(tsx?|css|html|json|js|py|cjs)$/.test(name)) files.push(full); } };

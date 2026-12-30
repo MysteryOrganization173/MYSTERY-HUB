@@ -1,3 +1,4 @@
+import {deliveryReport} from '../../services/deliveryReport.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -421,6 +422,33 @@ test('native PostgreSQL supplier funding and late-payment safety', { skip: !url 
       assert.equal(stored?.supplier_provider, provider);
       assert.equal(stored?.supplier_order_id, null);
       assert.equal(await available(), '500');
+    });
+    await t.test('seven-day delivery history excludes unpaid sales and separates remedies without exposing customer details', async()=>{
+      const c=await other.connect();
+      try{
+        await c.query('BEGIN');
+        const paidAt=new Date(Date.now()-3600000).toISOString();
+        const rows=Array.from({length:9},()=>routingOrder({network:'telecel',service_type:'instant_bundle',payment_provider:'paystack'}));
+        // Only use isolated disposable data. Stage these on this connection and roll them back.
+        await c.query(`CREATE TEMP TABLE orders (LIKE public.orders INCLUDING DEFAULTS) ON COMMIT DROP`);
+        for(const [i,row] of rows.entries()){
+          const resolution=i===3?{stage:'resolved',outcome:'wallet_refund'}:i===4?{stage:'resolved',outcome:'manual_fulfillment'}:null;
+          await c.query(`INSERT INTO orders(id,public_reference,customer_email,customer_phone,recipient_phone,network,service_type,
+              product_id,product_name_snapshot,bundle_size_snapshot,amount,currency,status,payment_provider,payment_reference,
+              payment_status,supplier_provider,created_at,updated_at,paid_at,delivered_at,resolution_json,manual_review)
+            VALUES ($1,$2,$3,$4,$4,'telecel','instant_bundle','test','Test','1GB',500,'GHS',$5,'paystack',$6,$7,
+              'success_biz_hub',now(),now(),$8::timestamptz,$8::timestamptz+($9::int*interval '1 second'),$10,$11)`,
+            [row.id,row.public_reference,'test@example.test',row.recipient_phone,i===2?'queued':'delivered',
+              row.payment_reference,i===7?'pending':'success',i===8?'2020-01-01':paidAt,
+              i===0?60:i===1?180:i===5?-1:i===2?null:1,resolution,i===6]);
+        }
+        const {groups}=await deliveryReport(c);
+        assert.equal(groups.length,1);
+        const {oldest_open,...facts}=groups[0];
+        assert.equal(new Date(oldest_open).toISOString(),paidAt);
+        assert.deepEqual(facts,{provider:'success_biz_hub',network:'telecel',service:'instant_bundle',paid:7,
+          delivered:2,pending:1,review:2,refunded:1,remedied:1,median_seconds:120,p90_seconds:168});
+      }finally{await c.query('ROLLBACK');c.release();}
     });
   } finally {
     sbh.client.createOrder = origPlace;

@@ -20,6 +20,8 @@ import '../offers/welcomeAdvert.css';
 import { PendingPaymentBanner } from '../checkout/PendingPaymentBanner';
 import { InstantBundlesCatalog } from './InstantBundlesCatalog';
 import { smoothScrollToElement, revealPressedChip, revealFocusedChip } from '../../utils/scroll';
+import { DELIVERY_HELP } from '../../data/helpFaqs';
+import { dataValidityLabel } from '../../utils/dataPurchasePresentation';
 import { serviceNotices } from '../../config/serviceNotices';
 import { useServiceStatus, serviceControl } from '../../hooks/useServiceStatus';
 import { ServiceInlineNotice, ServiceMaintenanceState } from '../service/ServiceUpdate';
@@ -34,7 +36,6 @@ import {
   ChevronDown,
   MessageSquare,
   Phone,
-  CheckCircle2,
   Check,
   AlertTriangle,
   Wifi,
@@ -43,13 +44,6 @@ import {
 } from 'lucide-react';
 import { useSeason } from '../../seasonal/SeasonProvider';
 import { dataStoreSeasonAttributes } from '../../seasonal/Seasonal';
-
-/** Brings a section into view only when it is not already; the sticky header covers the top 5rem on phones. */
-const revealSection = (element: HTMLElement | null) => {
-  if (!element) return;
-  const top = element.getBoundingClientRect().top;
-  if (top < 80 || top > window.innerHeight * 0.6) smoothScrollToElement(element, { block: 'start' });
-};
 
 const shortNetworkName = (id: NetworkId) => DATA_NETWORK_CHOICES.find(choice => choice.id === id)?.name || id;
 
@@ -82,7 +76,7 @@ export const DataPage: React.FC = () => {
     dataProductMode: requestedMode,
     setDataProductMode,
     dataNetwork: activeNetwork,
-    setDataNetwork: setActiveNetwork,
+    setDataNetwork,
     setActivePage,
     user,
     openAuth,
@@ -97,18 +91,29 @@ export const DataPage: React.FC = () => {
   const [searchOpen, setSearchOpen] = useState(false);
 
   // Scroll target refs
-  const bundlesSectionRef = useRef<HTMLDivElement>(null);
+  const chooser = useRef<HTMLDivElement>(null);
   const airtimeSectionRef = useRef<HTMLFormElement>(null);
-
-  // Automatically scroll to instant bundles section when instant mode is selected
-  useEffect(() => {
-    if (dataProductMode === 'instant') {
-      const timer = setTimeout(() => {
-        revealSection(bundlesSectionRef.current);
-      }, 80);
-      return () => clearTimeout(timer);
+  const frame = useRef(0);
+  // Only intentional taps move the page. Align the controls below the sticky header
+  // after React has switched catalogues, even when the same tab is pressed again.
+  const revealCatalogue = () => {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => smoothScrollToElement(chooser.current));
+  };
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  const setActiveNetwork = (network: NetworkId | 'all') => {
+    if (network !== activeNetwork) {
+      setSizeFilter('all');
+      setSearchQuery('');
+      setSearchOpen(false);
     }
-  }, [dataProductMode]);
+    setDataNetwork(network);
+    revealCatalogue();
+  };
+  const selectCatalogue = (next: 'instant' | 'data') => {
+    setDataProductMode(next);
+    revealCatalogue();
+  };
 
   // Airtime top-up state
   const [airtimeNet, setAirtimeNet] = useState<NetworkId>('mtn');
@@ -166,26 +171,18 @@ export const DataPage: React.FC = () => {
       {
         id: 'faq-validity',
         category: 'validity' as const,
-        question: 'Do Mystery Hub data bundles expire?',
+        question: 'When does my bundle expire?',
         answer: (
-          <div className="space-y-2 text-slate-300 text-xs leading-relaxed">
-            <p>
-              Bundle validity depends on the recipient network you choose:
-            </p>
-            <ul className="space-y-1.5 pl-1">
-              <li className="flex items-start gap-2">
-                <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#FFCC00]/10 text-[#FFCC00] border border-[#FFCC00]/20 shrink-0">MTN</span>
-                <span><strong>Package validity:</strong> Check the validity shown for your selected MTN bundle. Network terms apply.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-500/10 text-red-400 border border-red-500/20 shrink-0">AirtelTigo</span>
-                <span><strong>Package validity:</strong> Check your selected AirtelTigo bundle for its validity and delivery details.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-600/10 text-red-500 border border-red-600/20 shrink-0">Telecel</span>
-                <span><strong>Standard Validity:</strong> Telecel packages follow official network terms as specified on the package tag.</span>
-              </li>
-            </ul>
+          <div className="space-y-2 text-sm text-slate-300">
+            <p>It depends on the package. If no expiry is shown, ask support before you pay.</p>
+            {dataProductMode === 'data' && directCatalogConfirmed() && NETWORK_ORDER.map(network => {
+              if (activeNetwork !== 'all' && activeNetwork !== network) return null;
+              const plans = DATA_BUNDLES.filter(b => b.network === network);
+              const terms = new Set(plans.map(b => dataValidityLabel(b.validity)));
+              const [term] = terms;
+              return terms.size === 1 && term
+                ? <p key={network}>{shortNetworkName(network)} · {term}</p> : null;
+            })}
           </div>
         ),
       },
@@ -194,115 +191,41 @@ export const DataPage: React.FC = () => {
         category: 'delivery' as const,
         question: 'How long does delivery take?',
         answer: (
-          <div className="space-y-2 text-slate-300 text-xs leading-relaxed">
-            <p>
-              Mystery Hub submits eligible orders after payment is verified:
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-              <div className="p-2.5 rounded-xl bg-[#090d10] border border-slate-800">
-                <div className="text-[#00c365] font-bold flex items-center gap-1 text-xs mb-1">
-                  <span>⚡ AirtelTigo (AT)</span>
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  Orders are normally delivered automatically. Network conditions can cause delays; track progress in Orders.
-                </p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#090d10] border border-slate-800">
-                <div className="text-amber-400 font-bold flex items-center gap-1 text-xs mb-1">
-                  <Clock className="w-3 h-3" />
-                  <span>MTN Ghana</span>
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  MTN processing can take longer. Wait for the current order on a number to finish before buying another.
-                </p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#090d10] border border-slate-800">
-                <div className="text-red-400 font-bold flex items-center gap-1 text-xs mb-1">
-                  <Zap className="w-3 h-3" />
-                  <span>Telecel Ghana</span>
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  Delivery starts after payment is confirmed. Track progress in Orders.
-                </p>
-              </div>
-            </div>
+          <div className="space-y-2 text-sm text-slate-300">
+            <p>{DELIVERY_HELP}</p>
+            {serviceStatus.controls.filter(c => c.service === (dataProductMode === 'instant' ? 'instant_bundle' : dataProductMode)
+              && (activeNetwork === 'all' || c.network === activeNetwork)).map(c =>
+              <p key={c.scope}><strong>{c.title}</strong> {c.message}</p>)}
           </div>
         ),
       },
       {
         id: 'faq-balance',
         category: 'balance' as const,
-        question: 'How do I check my remaining data balance on my phone?',
-        answer: (
-          <div className="space-y-2 text-slate-300 text-xs leading-relaxed">
-            <p>
-              Use these official USSD shortcodes on your phone to check your data balance anytime:
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-              <div className="p-2.5 rounded-xl bg-[#090d10] border border-slate-800">
-                <div className="text-amber-400 font-bold text-xs mb-0.5">MTN Ghana</div>
-                <div className="font-mono text-white text-xs font-semibold">Dial *138# or *310#</div>
-                <p className="text-[10px] text-slate-400 mt-1">Or check MyMTN App</p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#090d10] border border-slate-800">
-                <div className="text-red-400 font-bold text-xs mb-0.5">AirtelTigo (AT)</div>
-                <div className="font-mono text-white text-xs font-semibold">Dial *124# or *138#</div>
-                <p className="text-[10px] text-slate-400 mt-1">Checks iShare & core balance</p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#090d10] border border-slate-800">
-                <div className="text-red-500 font-bold text-xs mb-0.5">Telecel Ghana</div>
-                <div className="font-mono text-white text-xs font-semibold">Dial *126# or *110#</div>
-                <p className="text-[10px] text-slate-400 mt-1">Telecel data balance</p>
-              </div>
-            </div>
-          </div>
-        ),
+        question: 'How do I check my balance?',
+        answer: <p>Open your network’s app or SIM menu and select Data Balance. Check the SIM that received the bundle.</p>,
       },
       {
         id: 'faq-support',
         category: 'support' as const,
-        question: 'What if I enter the wrong phone number or my order is delayed?',
-        answer: (
-          <div className="space-y-2 text-slate-300 text-xs leading-relaxed">
-            <p>
-              Check the recipient number carefully before paying. If you need help:
-            </p>
-            <ul className="space-y-1.5 pl-1">
-              <li className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#00c365] shrink-0 mt-0.5" />
-                <span><strong>Track your order:</strong> Open Orders and enter your order reference or recipient number to check delivery status.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#00c365] shrink-0 mt-0.5" />
-                <span><strong>Check the number:</strong> We check the number format and selected network, but this cannot confirm who owns the number. Review it before paying.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#00c365] shrink-0 mt-0.5" />
-                <span><strong>Contact support:</strong> If your order is delayed or you entered the wrong number, send your order reference to our WhatsApp team. Delivered bundles may not be recoverable.</span>
-              </li>
-            </ul>
-          </div>
-        ),
+        question: 'What if I entered the wrong number?',
+        answer: <p>Contact support immediately with your order reference. Delivered bundles may not be recoverable.</p>,
       },
       {
         id: 'faq-security',
-        category: 'support' as const,
-        question: 'Is paying with Mobile Money safe on Mystery Hub?',
-        answer: (
-          <p className="text-slate-300 text-xs leading-relaxed">
-            Payments are processed securely by Paystack. You authenticate directly on your mobile phone via your network operator's official Mobile Money USSD prompt (MTN MoMo, Telecel Cash, AT Money). Mystery Hub never asks for, views, or stores your secret MoMo PIN.
-          </p>
-        ),
+        category: 'security' as const,
+        question: 'How do I pay safely?',
+        answer: <p>Check the amount on your Mobile Money prompt before approving it. Never share your PIN with anyone, including support.</p>,
       },
     ],
-    []
+    [DATA_BUNDLES, activeNetwork, dataProductMode, serviceStatus]
   );
 
   // Airtime selection with smooth scroll to airtime widget
   const handleSelectAirtime = () => {
     setDataProductMode('airtime');
     setTimeout(() => {
-      revealSection(airtimeSectionRef.current);
+      smoothScrollToElement(airtimeSectionRef.current);
     }, 50);
   };
 
@@ -410,7 +333,7 @@ export const DataPage: React.FC = () => {
         <DataStoreHero mode={dataProductMode} offer={dataProductMode==='data'&&welcomeAdvertShown(welcomeOffer,directCatalogConfirmed())
           ?<WelcomeAdvert variant="line" offer={welcomeOffer} bundles={DATA_BUNDLES} catalogConfirmed onCreateAccount={()=>openAuth('signup')}/>:null} />
 
-        <div className="space-y-2.5 sm:space-y-3">
+        <div ref={chooser} className="space-y-2.5 sm:space-y-3 scroll-mt-4 md:scroll-mt-24">
           {/* 4 Product Mode Navigation Tabs / Discovery Shortcuts: one sliding indicator carries the active service. */}
           <div onFocus={revealFocusedChip} className="mh-chip-scroll items-center gap-2 -mx-4 px-4 sm:mx-0 sm:px-0">
             <div role="group" aria-label="Choose a service" className="mh-ds-modes" style={{ '--mode': MODE_INDEX[dataProductMode], '--modes': dataOnly ? 2 : 3 } as React.CSSProperties}>
@@ -419,10 +342,7 @@ export const DataPage: React.FC = () => {
                 type="button"
                 aria-label="Data Bundles"
                 aria-pressed={dataProductMode === 'data'}
-                onClick={() => {
-                  setDataProductMode('data');
-                  setTimeout(() => revealSection(bundlesSectionRef.current), 50);
-                }}
+                onClick={() => selectCatalogue('data')}
                 className={modeButton}
               >
                 <span><Wifi aria-hidden="true" />Data</span>
@@ -432,10 +352,7 @@ export const DataPage: React.FC = () => {
                 type="button"
                 aria-label="Instant Bundles"
                 aria-pressed={dataProductMode === 'instant'}
-                onClick={() => {
-                  setDataProductMode('instant');
-                  setTimeout(() => revealSection(bundlesSectionRef.current), 50);
-                }}
+                onClick={() => selectCatalogue('instant')}
                 className={modeButton}
               >
                 <span><Zap aria-hidden="true" className={dataProductMode === 'instant' ? 'fill-current' : 'text-amber-300'} />Instant</span>
@@ -470,10 +387,10 @@ export const DataPage: React.FC = () => {
 
         {/* Dynamic Mode: Instant Bundles vs Airtime vs Standard Data */}
         {dataProductMode === 'instant' ? (
-          <div id="instant-bundles-section" ref={bundlesSectionRef} className="scroll-mt-24">
+          <div id="instant-bundles-section" className="scroll-mt-24">
             <div className="mh-ds-swap">
               <InstantBundlesCatalog
-                onSwitchToData={() => setDataProductMode('data')}
+                onSwitchToData={() => selectCatalogue('data')}
                 activeNetwork={activeNetwork}
                 onSelectNetwork={(net) => setActiveNetwork(net)}
               />
@@ -609,7 +526,7 @@ export const DataPage: React.FC = () => {
           </form>
         ) : (
           /* Data Bundles View */
-          <div ref={bundlesSectionRef} className="space-y-3 sm:space-y-4 scroll-mt-24" id="data-bundles-section">
+          <div className="space-y-3 sm:space-y-4 scroll-mt-24" id="data-bundles-section">
             {/* Filter Bar: size chips, with search one tap away */}
             <div className="flex items-center gap-2">
               {searchOpen ? (
@@ -666,7 +583,7 @@ export const DataPage: React.FC = () => {
                   <summary className="cursor-pointer min-h-11 flex flex-wrap items-center gap-x-2 py-2 list-none [&::-webkit-details-marker]:hidden">
                     <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                     <strong className="text-amber-100 font-semibold">MTN delivery</strong>
-                    <span>Most orders arrive within 15–45 minutes.</span>
+                    <span>{mtnNotice.summary}</span>
                     <span className="text-amber-300 underline underline-offset-2">Details</span>
                   </summary>
                   <div className="space-y-2 pb-3 text-slate-300 leading-relaxed"><p>{mtnNotice.message}</p><p>{mtnNotice.duplicatePolicyNote}</p><p>{mtnNotice.trackingNote}</p></div>
@@ -675,25 +592,24 @@ export const DataPage: React.FC = () => {
             )}
 
             {/* AirtelTigo Instant Delivery Highlight Notice */}
-            {atNotice.enabled && activeNetwork === 'airteltigo' && (
+            {atNotice.enabled && !activeControl && activeNetwork === 'airteltigo' && (
               <p className="mh-ds-notice rounded-xl border border-sky-500/20 bg-sky-500/[0.06] px-3.5 py-2.5 text-xs text-sky-100/90 leading-relaxed">
                 <strong className="text-white font-semibold">{atNotice.title}</strong> · {atNotice.message}
               </p>
             )}
 
             {/* Keep MTN first in All even when the catalogue omits paused offers. */}
-            {pausedMtn && <ServiceMaintenanceState control={pausedMtn} onNetwork={setActiveNetwork} onInstant={() => setDataProductMode('instant')} />}
+            {pausedMtn && <ServiceMaintenanceState control={pausedMtn} onNetwork={setActiveNetwork} onInstant={() => selectCatalogue('instant')} />}
             {listNotices.map(control => <ServiceInlineNotice key={control.scope} control={control}>{control.blocksPurchases ? ' Other networks are available below.' : ''}</ServiceInlineNotice>)}
 
             {/* Bundles: tiles grouped by network; the whole tile opens checkout */}
             {activeIncident ? (
-              <ServiceMaintenanceState control={activeIncident} onNetwork={setActiveNetwork} onInstant={() => setDataProductMode('instant')} />
+              <ServiceMaintenanceState control={activeIncident} onNetwork={setActiveNetwork} onInstant={() => selectCatalogue('instant')} />
             ) : filteredBundles.length > 0 ? (
               <>
                 <p className="mh-ds-count-line" aria-live="polite">
                   <span><strong>{filteredBundles.length} {filteredBundles.length === 1 ? 'bundle' : 'bundles'}</strong>
                   {activeNetwork !== 'all' ? ` · ${GHANA_NETWORKS[activeNetwork].name}` : ' · all networks'}</span>
-                  <span>Tap a bundle to review it</span>
                 </p>
                 <div key={catalogView} onPointerMove={followPointer} className={settledViews.has(catalogView) ? 'mh-ds-catalog is-settled' : 'mh-ds-catalog'}>
                   {bundleGroups.map(group => (
@@ -757,8 +673,8 @@ export const DataPage: React.FC = () => {
             <p className="text-sm text-slate-400 mt-1">Validity, delivery, balance codes and what to do if something goes wrong.</p>
           </div>
           <div className="mh-ds-panel divide-y divide-slate-800/80">
-            {faqs.map((faq, index) => (
-              <details key={faq.id} open={index === 0} className="group/faq">
+            {faqs.map((faq) => (
+              <details key={faq.id} className="group/faq">
                 <summary className="list-none [&::-webkit-details-marker]:hidden cursor-pointer min-h-12 px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 text-sm sm:text-base font-semibold text-white hover:text-[#bff5da]">
                   {faq.question}
                   <ChevronDown className="w-4 h-4 text-slate-400 shrink-0 transition-transform group-open/faq:rotate-180 motion-reduce:transition-none" />

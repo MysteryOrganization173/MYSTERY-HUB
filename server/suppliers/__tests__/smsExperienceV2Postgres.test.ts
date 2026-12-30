@@ -71,6 +71,21 @@ test('SMS experience V2 native lifecycle, recipients and release policy',{skip:!
       const [sent]=await count(o.id);
       assert.equal(sent.state,'accepted');
       assert.equal(sent.provider_id,id);
+      const health = (await SmsService.readiness()).deliveryHealth!;
+      assert.equal(health.sandbox, true);
+      const row = health.events.find(x => x.event === 'order_processing');
+      assert.ok(row.accepted >= 1);
+      assert.ok(row.oldest_unconfirmed);
+      assert.ok(!JSON.stringify(health).includes(id));
+      assert.ok(!JSON.stringify(health).includes('233591234567'));
+      assert.ok(!JSON.stringify(health).includes(sent.body));
+      const {automaticDeliveryHealth} = await import('../../sms/deliveryHealth.js');
+      assert.ok((await automaticDeliveryHealth(false))!.events.every(x => x.total === 0));
+      await db.query("UPDATE mysteryhub_sms.messages SET state='delivered' WHERE id=$1",[sent.id]);
+      const next = (await automaticDeliveryHealth(true))!.events.find(x => x.event === 'order_processing');
+      assert.equal(next.accepted, row.accepted - 1);
+      assert.equal(next.delivered, row.delivered + 1);
+      assert.equal(posts,1);
     });
     await t.test('422 details are stored without provider prose or retries',async()=>{
       await clear();

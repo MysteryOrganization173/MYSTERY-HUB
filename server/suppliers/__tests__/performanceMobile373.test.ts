@@ -79,9 +79,10 @@ test('head script: business websites, previews, Greetings and Countdown download
 
 test('head script: the rules are the same ones main.tsx uses to serve those pages without the app', () => {
   const main = read('src/main.tsx');
+  assert.ok(main.includes('if (toolsPath.test(location.pathname))'), 'retired Tools handles old links without loading any app');
   // Every surface main.tsx serves without App.tsx is listed here (both directions), apart from campaign links.
   const surfaces = [...main.matchAll(/import\('\.\/([^']+)'\)/g)].map(m => m[1]).filter(f => !/\.css$/.test(f)).sort();
-  assert.deepEqual(surfaces, ['App.tsx', 'components/common/CampaignRedirect', 'components/website/IsolatedTemplatePreview', 'components/website/PublicPublishedSite', 'countdown/CountdownPage', 'developers/Portal', 'greetings/CreatorPage', 'greetings/RecipientPage', 'tools/ToolsApp'], 'a new surface in main.tsx needs a rule in NO_APP_PATHS');
+  assert.deepEqual(surfaces, ['App.tsx', 'components/common/CampaignRedirect', 'components/website/IsolatedTemplatePreview', 'components/website/PublicPublishedSite', 'countdown/CountdownPage', 'developers/Portal', 'greetings/CreatorPage', 'greetings/RecipientPage'], 'a new surface in main.tsx needs a rule in NO_APP_PATHS');
   for (const rule of [NO_APP_PATHS.greeting, NO_APP_PATHS.creator, NO_APP_PATHS.countdown]) assert.ok(main.includes(String(rule).replace(/\/i$/, '/i.test(window.location.pathname)')), String(rule));
   assert.ok(main.includes("pathname.match(/^\\/sites\\/([^/?#]+)/)"), 'business websites');
   for (const name of ['isolated_template_preview', 'preview_template_id']) { assert.ok(main.includes(`params.get('${name}')`), name); assert.ok(NO_APP_PATHS.templatePreview.source.includes(name), name); }

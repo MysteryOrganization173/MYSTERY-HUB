@@ -306,3 +306,76 @@ test('a disabled published owner cannot initiate a managed payment even with ena
    customerEmail:'receipt@fixture.test',requestId:randomUUID(),expectedMinor:500}));
  assert.equal(initCount,0);assert.equal(OrdersStore.adminDevOrders().length,0);
 });
+
+test('paused networks disappear from stores, remain editable and resume at the saved price',async t=>{
+  await configure();
+  t.mock.method(Business,'checkoutEnabled',()=>true);
+  const blocked=new Set<string>();
+  t.mock.method(ServiceControlService,'blockedNetworks',async()=>blocked);
+  const before=await Business.catalog(site.id);
+  assert.equal(before.checkoutAvailable,true);
+  blocked.add('mtn');
+  const hidden=await Business.catalog(site.id);
+  assert.deepEqual(hidden.products,[]);
+  assert.equal(hidden.checkoutAvailable,false);
+  const owner=await Business.catalog(site.id,'owner');
+  const row=owner.products.find(p=>p.id==='mtn-1gb')!;
+  assert.equal(row.enabled,true);
+  assert.equal(row.eligible,false);
+  assert.equal(row.estimatedMinor,null);
+  assert.equal(owner.checkoutAvailable,false);
+  blocked.clear();
+  assert.deepEqual(await Business.catalog(site.id),before);
+});
+
+test('exact prices require each selected plan once and reject mixed pricing methods',async()=>{
+  await configure();
+  const costs=await FinanceStore.readConfig('store-wholesale');
+  const exact={'mtn-1gb':409,'mtn-2gb':839};
+  for(const pricesMinor of [null,[],{}, {'mtn-2gb':839},{...exact,extra:500},{...exact,'mtn-2gb':839.9},{...exact,'mtn-1gb':'409'}]){
+    await assert.rejects(Business.resellerBulkPreview('admin',bulkProposal({perGbMinor:null,pricesMinor})));
+  }
+  await assert.rejects(Business.resellerBulkPreview('admin',bulkProposal({pricesMinor:exact})));
+  await assert.rejects(Business.resellerBulkPreview('admin',bulkProposal({perGbMinor:null,pricesMinor:exact,discountBps:1})));
+  assert.deepEqual(await FinanceStore.readConfig('store-wholesale'),costs);
+});
+
+test('admin refresh resolves the entire catalogue once and allows pausing during outages',async()=>{
+  await configure();
+  const provider=FulfilmentService.getProvider();
+  let reads=0;
+  provider.getRawCatalog=async fresh=>{assert.equal(fresh,true);reads++;throw Error('offline');};
+  const cfg=await Business.adminConfig();
+  assert.equal(reads,1);
+  assert.ok(cfg.products.every(p=>p.supplierCostMinor===null));
+  const old=cfg.products.find(p=>p.id==='mtn-1gb')!.wholesale!;
+  const proposal={confirmed:true,productId:'mtn-1gb',expectedVersion:old.version,wholesaleMinor:old.wholesaleMinor};
+  await assert.rejects(Business.saveWholesale('admin',{...proposal,enabled:true}),/supplier cost/);
+  const next=await Business.saveWholesale('admin',{...proposal,enabled:false});
+  assert.equal(next.enabled,false);
+  assert.equal(next.supplierCostMinor,old.supplierCostMinor);
+  assert.equal(reads,2);
+});
+
+test('developer targets protect the whole exact batch, never overwrite developer prices or lower cost floors',async()=>{
+  await configure();
+  const pricesMinor={'mtn-1gb':410,'mtn-2gb':830};
+  const developerTargetsMinor={'mtn-1gb':415,'mtn-2gb':830};
+  const plan=bulkProposal({perGbMinor:null,pricesMinor,developerTargetsMinor});
+  const before=await FinanceStore.readConfig('store-wholesale');
+  const blocked=await Business.resellerBulkPreview('admin',plan);
+  assert.equal(blocked.valid,false);
+  assert.equal(blocked.rows[0].minimumWholesaleMinor,415);
+  assert.match(blocked.rows[0].errors.join(' '),/developer/);
+  await assert.rejects(applyBulk(plan),/validation/);
+  assert.deepEqual(await FinanceStore.readConfig('store-wholesale'),before);
+  await assert.rejects(Business.resellerBulkPreview('admin',{...plan,developerTargetsMinor:{'mtn-1gb':410}}));
+  const good={...plan,developerTargetsMinor:{...developerTargetsMinor,'mtn-1gb':410}};
+  const preview=await Business.resellerBulkPreview('admin',good);
+  assert.equal(preview.valid,true);
+  await assert.rejects(Business.resellerBulkApply('admin',{confirmed:true,revision:preview.revision,proposal:plan}),/changed/);
+  cost=425;
+  const moved=await Business.resellerBulkPreview('admin',good);
+  assert.equal(moved.rows[0].minimumWholesaleMinor,425);
+  assert.equal(moved.valid,false);
+});

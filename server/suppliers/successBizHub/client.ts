@@ -1,3 +1,4 @@
+import {failedSupplierEnvelope,instantRows} from './instantCatalogue.js';
 /**
  * Success Biz Hub API v2 Client
  * Handles authenticated communication with Success Biz Hub API v2.
@@ -85,7 +86,7 @@ export class SuccessBizHubClient {
     }
     const observed = !options.diagnostic && (method === 'GET' && ['/services','/catalog','/wallet','/instant-bundles'].includes(endpoint)
       || method === 'POST' && endpoint === '/beneficiary-check');
-    const identity = options.privateAfa ? `${this.getBaseUrl()}:${createHash('sha256').update(this.getApiKey()).digest('hex')}:` : '';
+    const identity = options.cacheTtlMs ? `${this.getBaseUrl()}:${createHash('sha256').update(this.getApiKey()).digest('hex')}:` : '';
     const cacheKey = `${identity}${method}:${endpoint}:${options.cacheTtlMs || 0}`;
 
     // Read cache for GET requests if TTL specified
@@ -165,6 +166,13 @@ export class SuccessBizHubClient {
 
       // Store in cache if configured
       if (method === 'GET' && options.cacheTtlMs) {
+        // Some supplier errors arrive with HTTP 200. Drop prior evidence on a
+        // failed refresh so retry can recover immediately, even after a key change.
+        if (failedSupplierEnvelope(responseJson) ||
+            (endpoint==='/instant-bundles' && !instantRows(responseJson as SbhInstantBundlesResponse))) {
+          this.cache.delete(cacheKey);
+          return responseJson as T;
+        }
         this.cache.set(cacheKey, {
           data: responseJson,
           expiresAt: Date.now() + options.cacheTtlMs,
@@ -354,22 +362,26 @@ export class SuccessBizHubClient {
     permitted: boolean;
     available: boolean;
     productCount: number;
+    retryable?: boolean;
     reason?: string;
   }> {
     try {
       const res = await this.getServices(skipCache);
       const data = res.data as {
         keyPermissions?: Record<string, boolean>;
-        services?: Array<{ id: string; keyGranted?: boolean; available?: boolean; productCount?: number }>;
+        services?: Array<{ id: string; keyGranted?: boolean; available?: boolean; enabled?: boolean; productCount?: number }>;
       } | undefined;
 
       const keyPermitted = data?.keyPermissions?.instant_bundles;
-      const serviceItem = Array.isArray(data?.services)
-        ? data?.services.find((s) => s.id === 'instant_bundles')
-        : undefined;
-
-      const isGranted = Boolean(keyPermitted || serviceItem?.keyGranted);
-      const isAvailable = Boolean(serviceItem?.available);
+      if (failedSupplierEnvelope(res) || !Array.isArray(data?.services)) {
+        return {permitted:false,available:false,productCount:0,retryable:true};
+      }
+      const entries=data.services.filter(s=>s?.id==='instant_bundles');
+      const serviceItem=entries.length===1?entries[0]:undefined;
+      const isGranted = !!serviceItem && (keyPermitted===true || serviceItem.keyGranted===true)
+        && (keyPermitted===undefined || keyPermitted===true)
+        && (serviceItem.keyGranted===undefined || serviceItem.keyGranted===true);
+      const isAvailable = serviceItem?.available===true && serviceItem.enabled!==false;
       const productCount = typeof serviceItem?.productCount === 'number' ? serviceItem.productCount : 0;
 
       if (!isGranted) {
@@ -401,6 +413,7 @@ export class SuccessBizHubClient {
         permitted: false,
         available: false,
         productCount: 0,
+        retryable: true,
         reason: msg,
       };
     }

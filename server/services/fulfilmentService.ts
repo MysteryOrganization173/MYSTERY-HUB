@@ -1,3 +1,4 @@
+import { instantPackages } from '../suppliers/successBizHub/instantCatalogue.js';
 import {directCatalogue} from '../data/directSupplierCatalog.js';
 import {telcoghOffer, dispatchTelcogh, refreshTelcogh, readTelcoghCost} from '../suppliers/telcogh/fulfilment.js';
 import {qualifiedTelcoghMappings} from '../suppliers/telcogh/client.js';
@@ -118,13 +119,14 @@ export class FulfilmentService {
     try { this.resolveRoute({service:'data',network}); } catch { return {allowed:false,code:'SERVICE_TEMPORARILY_UNAVAILABLE',customerMessage:'Supplier service is temporarily unavailable.'}; }
     return observeSalesPreflight('data',()=>this.preflightData(network,bundleSize,recipientPhone));
   }
-  static async observeDataCosts(id:string,network:string,size:string) {
+  static async observeDataCosts(id:string,network:string,size:string,
+    snapshot?: Awaited<ReturnType<SuccessBizHubProvider['getRawCatalog']>>) {
     const entry = directCatalogue.find(e=>e.product.id===id);
     if (!entry) return [];
     const costs:{provider:'success_biz_hub'|'telcogh';costMinor:number}[] = [];
     if (entry.sbh) {
-      const p=(await this.provider.resolvePackage(network,size).catch(()=>null))?.resolved;
-      if (p && p.supplierCostMinor>0 && (entry.sbh===true ||
+      const p=(await this.provider.resolvePackage(network,size,snapshot).catch(()=>null))?.resolved;
+      if (p && Number.isSafeInteger(p.supplierCostMinor) && p.supplierCostMinor>0 && (entry.sbh===true ||
           (p.offerSlug||p.offerId)===entry.sbh.offerRef && p.package.id===entry.sbh.packageId &&
           (p.package.validity??p.offer.validity)===entry.sbh.validity)) costs.push({provider:'success_biz_hub',costMinor:p.supplierCostMinor});
     }
@@ -600,8 +602,7 @@ export class FulfilmentService {
           // Confirm the current authoritative package terms still match the original order.
           const [service, catalog] = await Promise.all([provider.client.checkInstantBundlesService(true), provider.client.getInstantBundles(true)]);
           if (!service.permitted || !service.available) return holdFunding();
-          const data = catalog.data;
-          const packages = Array.isArray(data) ? data : data?.packages || data?.products || [];
+          const packages = instantPackages(catalog);
           const matches = packages.filter(pkg => pkg.id === packageId && pkg.enabled !== false && pkg.available !== false &&
             toPublicInstantBundle(pkg)?.network === claimedOrder.network);
           const pkg = matches.length === 1 ? matches[0] : undefined;

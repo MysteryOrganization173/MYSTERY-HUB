@@ -1,3 +1,4 @@
+import {instantPackages,instantRows} from '../suppliers/successBizHub/instantCatalogue.js';
 import {afaPaystackEnabled} from './paymentScope.js';
 import { createHash } from 'node:crypto';
 import { SuccessBizHubClient } from '../suppliers/successBizHub/client.js';
@@ -28,6 +29,11 @@ const failure = (err: unknown): string => {
   if (e.statusCode === 401 || e.statusCode === 403) return 'Supplier authorization was refused.';
   if (e.statusCode === 429) return 'Supplier request limit reached; wait before refreshing.';
   if (e.code === 'CONFIGURATION') return 'Supplier base configuration requires verification.';
+  const cause = object(object(err)?.cause)?.code;
+  if (['ENOTFOUND','EAI_AGAIN'].includes(cause)) return 'Supplier address could not be resolved.';
+  if (['ECONNRESET','ECONNREFUSED','UND_ERR_SOCKET'].includes(cause)) return 'Supplier connection was closed or refused.';
+  if (['ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT'].includes(cause)) return 'Supplier connection timed out.';
+  if (['CERT_HAS_EXPIRED','UNABLE_TO_VERIFY_LEAF_SIGNATURE','ERR_TLS_CERT_ALTNAME_INVALID'].includes(cause)) return 'Supplier certificate verification failed.';
   return 'Supplier evidence unavailable or malformed.';
 };
 
@@ -99,8 +105,9 @@ export class CommercialReadinessService {
           }
         } else if (service.id === 'instant_bundles') {
           const data = object(result.data);
-          if (Array.isArray(data?.packages) && data.packages.length <= 1000 && typeof data.available === 'boolean') {
-            products = data.packages.filter((p: any) => {
+          const source={data:result.data as any,success:true};
+          if (instantRows(source) && typeof data?.available === 'boolean') {
+            products = instantPackages(source).filter((p: any) => {
               if (!object(p) || !usable(p) || id(p.id) === null || !meaningful(p.name) || !meaningful(p.network)) return false;
               if (p.isFlexi !== undefined && typeof p.isFlexi !== 'boolean' || p.mode !== undefined && !['fixed', 'flexi'].includes(p.mode) || typeof p.isFlexi === 'boolean' && p.mode !== undefined && p.isFlexi !== (p.mode === 'flexi')) return false;
               const flexi = p.isFlexi === true || p.mode === 'flexi';
