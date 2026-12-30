@@ -50,7 +50,17 @@ def run(browser, base, width):
     page.goto(base+"/data/")
     faq = page.locator('section[aria-labelledby="data-faq"]')
     faq.wait_for()
-    assert faq.locator("details").count() > 0 and not faq.locator("details[open]").count()
+    assert faq.locator("details").count() == 5 and not faq.locator("details[open]").count()
+    hero = page.locator(".mh-ds-hero")
+    assert hero.locator("h1").inner_text() == "Stay connected."
+    assert "MTN, AirtelTigo and Telecel" in hero.locator(".mh-ds-lede").inner_text()
+    assert "receipt email" in hero.locator(".mh-ds-journey").inner_text()
+    for selector in [".mh-ds-lede", ".mh-ds-journey", ".mh-ds-offer-default"]:
+        line = hero.locator(selector)
+        assert line.is_visible() and line.evaluate("el => parseFloat(getComputedStyle(el).fontSize) >= 14")
+        assert line.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    assert hero.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    assert 'ask support before you pay' not in faq.text_content().lower()
     assert not page.locator('a[href^="/tools"]').count()
     for tab in ["Telecel","All Networks","AirtelTigo","MTN","Instant Bundles","Data Bundles"]:
         page.evaluate("scrollTo(0,0)")
@@ -63,9 +73,34 @@ def run(browser, base, width):
             page.get_by_role("button",name="Try again").click()
             page.locator("button.mh-ds-instant").first.wait_for()
             assert attempts == 2
+            assert "receipt email" not in hero.locator(".mh-ds-journey").inner_text()
+            validity = faq.locator("details").first.text_content()
+            assert '“Instant”' in validity and "30 Days" not in validity
             assert "private fixture error" not in page.locator("body").inner_text()
     faq.locator("summary").first.click()
     assert faq.locator("details[open]").count() == 1
+    assert faq.locator("details[open] li").count() == 3
+    assert "30 Days" in faq.locator("details[open]").inner_text()
+    faq.locator("summary").nth(2).click()
+    for code in ("*138#", "*504#", "*126#"):
+        assert code in faq.inner_text()
+    # A temporary pause stays in the catalogue. Mixed terms must never turn
+    # into a blanket promise for the whole network, including on a seasonal page.
+    fixtures["service-status"] = dict(version="paused", announcements=[], controls=[
+        dict(scope="data:mtn", service="data", network="mtn", state="suspended",
+             title="MTN fixture pause", message="Temporary supply update", blocksPurchases=True)
+    ])
+    fixtures["products"]["products"].append(dict(bundle("airteltigo", 3), validity="7 Days"))
+    page.goto(base+"/data/?season-preview=christmas-2026&season-date=2026-12-30")
+    page.get_by_role("heading", name="MTN fixture pause").first.wait_for()
+    assert "Temporary supply update" not in faq.text_content()
+    assert "MTN fixture pause" not in faq.text_content()
+    faq.locator("summary").first.click()
+    rows = faq.locator("details[open] li")
+    rows.first.wait_for()
+    assert rows.count() == 1 and "Telecel" in rows.first.inner_text()
+    assert hero.locator(".mh-ds-lede").is_visible()
+    assert hero.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     page.goto(base+"/tools/merge-pdf/")
     page.get_by_text("Free Tools is no longer available.").wait_for()
     assert not errors, errors
