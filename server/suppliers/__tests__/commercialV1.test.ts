@@ -491,3 +491,12 @@ test('admin can see a reseller shortfall without publishing changed prices',asyn
  assert.equal(row.wholesaleSpreadMinor,-3);
  assert.deepEqual(await FinanceStore.readConfig('store-wholesale'),config);
 });
+
+test('delivery report is admin-only and unavailable history is never treated as zero orders',async()=>{
+ const url='admin/commercial/delivery-report';
+ assert.ok([401,403].includes((await request(url,undefined,'')).status));
+ assert.equal((await request(url,undefined,'buyer-token')).status,403);
+ const reply=await request(url,undefined,'admin-token');
+ assert.equal(reply.status,503);
+ assert.equal(reply.headers.get('cache-control'),'no-store');
+});
