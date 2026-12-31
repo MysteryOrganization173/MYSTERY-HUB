@@ -11,7 +11,7 @@ import {WelcomeAdvert,welcomeAdvertShown} from '../offers/WelcomeAdvert';
 import {useWelcomeOffer} from '../../hooks/useWelcomeOffer';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { DATA_BUNDLES, GHANA_NETWORKS, detectGhanaNetwork } from '../../data/bundles';
+import { GHANA_NETWORKS, detectGhanaNetwork } from '../../data/bundles';
 import { NetworkId, DataBundle } from '../../types';
 import { DataBundleTile, TILE_NETWORK_COLOR } from './DataBundleTile';
 import { DataStoreHero } from './DataStoreHero';
@@ -20,7 +20,6 @@ import '../offers/welcomeAdvert.css';
 import { PendingPaymentBanner } from '../checkout/PendingPaymentBanner';
 import { InstantBundlesCatalog } from './InstantBundlesCatalog';
 import { smoothScrollToElement, revealPressedChip, revealFocusedChip } from '../../utils/scroll';
-import { dataValidityLabel } from '../../utils/dataPurchasePresentation';
 import { serviceNotices } from '../../config/serviceNotices';
 import { useServiceStatus, serviceControl } from '../../hooks/useServiceStatus';
 import { ServiceInlineNotice, ServiceMaintenanceState } from '../service/ServiceUpdate';
@@ -32,10 +31,8 @@ import {
   Clock,
   ArrowRight,
   X,
-  ChevronDown,
   MessageSquare,
   Phone,
-  CheckCircle2,
   Check,
   AlertTriangle,
   Wifi,
@@ -164,140 +161,6 @@ export const DataPage: React.FC = () => {
   // Network mismatch check, once the number is complete (number portability means it is only a hint).
   const isNetworkMismatch = Boolean(
     isCompleteGhanaPhone(airtimePhone) && detectedAirtimeNet && detectedAirtimeNet !== airtimeNet
-  );
-
-  const faqs = useMemo(
-    () => [
-      {
-        id: 'faq-validity',
-        question: 'Do Mystery Hub data bundles expire?',
-        answer: (
-          <div className="space-y-2 text-slate-300 text-sm leading-relaxed">
-            <p>It depends on the package. The validity period tells you how long you have to use the data. Look for “No expiry” if you want a bundle without a time limit.</p>
-            {dataProductMode === 'instant' ? (
-              <p>“Instant” refers to delivery speed. A midnight bundle, for example, can only be used during its stated hours.</p>
-            ) : (
-              <ul className="space-y-1.5">
-                {NETWORK_ORDER.map(network => {
-                  const plans = DATA_BUNDLES.filter(bundle => bundle.network === network);
-                  const terms = new Set(plans.map(bundle => dataValidityLabel(bundle.validity)));
-                  const [term] = terms;
-                  if (!directCatalogConfirmed() || terms.size !== 1 || !term) return null;
-                  return (
-                    <li key={network} className="flex items-start gap-2">
-                      <strong className={network === 'mtn' ? 'text-amber-300' : network === 'airteltigo' ? 'text-blue-300' : 'text-red-400'}>{shortNetworkName(network)}</strong>
-                      <span>{term}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        ),
-      },
-      {
-        id: 'faq-delivery',
-        question: 'How long does delivery take?',
-        answer: (
-          <div className="space-y-2 text-slate-300 text-sm leading-relaxed">
-            <p>
-              Delivery starts once we confirm your payment. Some bundles arrive within minutes. If yours takes longer, use the reference on your receipt to track it in Orders.
-            </p>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-1">
-              <div className="p-2.5 rounded-xl bg-[#090d10] border border-slate-800">
-                <div className="text-blue-300 font-bold flex items-center gap-1 text-sm mb-1">
-                  <span>AirtelTigo (AT)</span>
-                </div>
-                <p className="text-sm text-slate-400">
-                  Delivery is usually automatic. If the network is busy, your order may take longer.
-                </p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#090d10] border border-slate-800">
-                <div className="text-amber-400 font-bold flex items-center gap-1 text-sm mb-1">
-                  <Clock className="w-3 h-3" />
-                  <span>MTN Ghana</span>
-                </div>
-                <p className="text-sm text-slate-400">
-                  Let the first order finish before buying another bundle for the same number.
-                </p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#090d10] border border-slate-800">
-                <div className="text-red-400 font-bold flex items-center gap-1 text-sm mb-1">
-                  <Zap className="w-3 h-3" />
-                  <span>Telecel Ghana</span>
-                </div>
-                <p className="text-sm text-slate-400">
-                  Check the data balance on the receiving SIM once your order shows Delivered.
-                </p>
-              </div>
-            </div>
-          </div>
-        ),
-      },
-      {
-        id: 'faq-balance',
-        question: 'How do I check my remaining data balance on my phone?',
-        answer: (
-          <div className="space-y-2 text-slate-300 text-sm leading-relaxed">
-            <p>
-              Use the SIM that received the bundle. If you bought it for someone else, ask them to check on their phone.
-            </p>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-1">
-              <div className="p-2.5 rounded-xl bg-[#090d10] border border-slate-800">
-                <div className="text-amber-400 font-bold text-sm mb-0.5">MTN Ghana</div>
-                <div className="font-mono text-white text-sm font-semibold">Dial *138#</div>
-                <p className="text-sm text-slate-400 mt-1">Choose Check Bundle Balance or open Data in the MyMTN app.</p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#090d10] border border-slate-800">
-                <div className="text-blue-300 font-bold text-sm mb-0.5">AirtelTigo (AT)</div>
-                <div className="font-mono text-white text-sm font-semibold">Dial *504#</div>
-                <p className="text-sm text-slate-400 mt-1">You can also check in the AT Mobile app.</p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-[#090d10] border border-slate-800">
-                <div className="text-red-400 font-bold text-sm mb-0.5">Telecel Ghana</div>
-                <div className="font-mono text-white text-sm font-semibold">Dial *126#</div>
-                <p className="text-sm text-slate-400 mt-1">You can also check in Telecel Play.</p>
-              </div>
-            </div>
-          </div>
-        ),
-      },
-      {
-        id: 'faq-support',
-        question: 'What if I enter the wrong phone number or my order is delayed?',
-        answer: (
-          <div className="space-y-2 text-slate-300 text-sm leading-relaxed">
-            <p>
-              If the number is wrong, contact WhatsApp support immediately with your order reference. {dataProductMode === 'airtime' ? 'We may be unable to reverse a completed top-up.' : 'Delivered bundles may not be recoverable.'}
-            </p>
-            <ul className="space-y-1.5 pl-1">
-              <li className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#00c365] shrink-0 mt-0.5" />
-                <span>Open <strong>Orders</strong> and enter the reference on your receipt.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#00c365] shrink-0 mt-0.5" />
-                <span>If you’ve paid and the order is still pending, <strong>don’t pay again.</strong></span>
-              </li>
-              <li className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#00c365] shrink-0 mt-0.5" />
-                <span>If the delay continues, share your reference with <strong>WhatsApp support</strong> so we can check the order.</span>
-              </li>
-            </ul>
-          </div>
-        ),
-      },
-      {
-        id: 'faq-security',
-        question: 'Is paying with Mobile Money safe on Mystery Hub?',
-        answer: (
-          <p className="text-slate-300 text-sm leading-relaxed">
-            Paystack processes Mobile Money payments. Check that the amount on your phone matches your checkout total before you approve it. Enter your PIN only in the official MoMo prompt. Mystery Hub support will never ask for it.
-          </p>
-        ),
-      },
-    ].filter(faq => dataProductMode !== 'airtime' || faq.id === 'faq-support' || faq.id === 'faq-security'),
-    [DATA_BUNDLES, dataProductMode]
   );
 
   // Airtime selection with smooth scroll to airtime widget
@@ -745,24 +608,7 @@ export const DataPage: React.FC = () => {
           </div>
         )}
 
-        {/* Questions: plain disclosures, one open at a time is up to the customer. */}
-        <section aria-labelledby="data-faq" className="mh-ds-faq pt-8 border-t border-slate-800/80 space-y-4">
-          <div>
-            <h2 id="data-faq" className="text-lg sm:text-xl font-bold text-white tracking-tight">Questions before you buy</h2>
-            <p className="text-sm text-slate-400 mt-1">{dataProductMode === 'airtime' ? 'Check the recipient and pay safely.' : 'Validity, delivery, balance codes and what to do if something goes wrong.'}</p>
-          </div>
-          <div className="mh-ds-panel divide-y divide-slate-800/80">
-            {faqs.map((faq) => (
-              <details key={faq.id} className="group/faq">
-                <summary className="list-none [&::-webkit-details-marker]:hidden cursor-pointer min-h-12 px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 text-sm sm:text-base font-semibold text-white hover:text-[#bff5da]">
-                  {faq.question}
-                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0 transition-transform group-open/faq:rotate-180 motion-reduce:transition-none" />
-                </summary>
-                <div className="px-4 sm:px-5 pb-4">{faq.answer}</div>
-              </details>
-            ))}
-          </div>
-
+        <section aria-labelledby="order-support" className="pt-8 border-t border-slate-800/80">
           {/* Customer Support Banner */}
           <div className="mh-ds-panel p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-3 text-left w-full sm:w-auto">
@@ -770,7 +616,7 @@ export const DataPage: React.FC = () => {
                 <MessageSquare className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-sm text-white">Still have questions about an order?</h3>
+                <h2 id="order-support" className="font-bold text-sm text-white">Need help with an order?</h2>
                 <p className="text-xs text-slate-400">
                   Track your purchase in Orders, or contact our WhatsApp support team.{!dataOnly && ' Mystery AI can help with general service questions.'}
                 </p>

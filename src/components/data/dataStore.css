@@ -101,6 +101,15 @@
   .mh-ds .mh-ds-hero-art { width: 260px; margin: -14px 0 -20px; }
 }
 
+/* Keep the default type scale. When large text leaves too little room for
+   the title and illustration together, give the title the full row. */
+.mh-ds .mh-ds-hero { container: data-hero / inline-size; }
+@container data-hero (width < 15rem) {
+  .mh-ds .mh-ds-hero-copy { grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .mh-ds .mh-ds-hero-art { display: none; }
+  .mh-ds .mh-ds-journey, .mh-ds .mh-ds-hero-body { overflow-wrap: anywhere; }
+}
+
 /* ───────── Service switcher: Data, Instant, Airtime (one sliding indicator) and AFA ───────── */
 .mh-ds .mh-ds-modes {
   position: relative; display: grid; grid-template-columns: repeat(var(--modes, 3), minmax(0, 1fr)); flex: 1 0 auto; min-width: 0;
@@ -200,6 +209,12 @@
 @media (min-width: 640px) { .mh-ds .mh-ds-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } }
 @media (min-width: 1024px) { .mh-ds .mh-ds-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; } }
 
+/* Reserve enough room for a complete price as browser text grows. */
+.mh-ds .mh-ds-group { container: data-plans / inline-size; }
+@container data-plans (width < 17rem) {
+  .mh-ds .mh-ds-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 .mh-ds .mh-ds-tile {
   position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; min-width: 0;
   padding: 14px 12px 12px; border-radius: var(--ds-radius); border: 1px solid var(--ds-line);
@@ -280,8 +295,6 @@
 .mh-ds .mh-ds-use-mine { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid #00c3654d; background: #00c36514; color: var(--ds-accent-text); font-size: .8125rem; font-weight: 650; cursor: pointer; }
 .mh-ds .mh-ds-use-mine:hover { background: #00c36526; }
 .mh-ds .mh-ds-use-mine:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }
-.mh-ds .mh-ds-faq summary { transition: color .2s; }
-.mh-ds .mh-ds-faq details[open] > div { animation: mh-ds-swap .3s var(--ds-ease) both; }
 
 /* Instant cards share the tile's surface and light. */
 .mh-ds .mh-ds-instant { border-radius: var(--ds-radius); border-color: var(--ds-line); background: linear-gradient(170deg, var(--ds-tile-a), var(--ds-tile-b)); box-shadow: inset 0 1px 0 #ffffff0a; animation: mh-ds-rise .45s var(--ds-ease) backwards; animation-delay: calc(var(--i, 0) * 34ms); transition: transform .26s var(--ds-ease), border-color .2s ease; }
