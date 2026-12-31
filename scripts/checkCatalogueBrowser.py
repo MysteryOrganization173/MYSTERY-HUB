@@ -19,6 +19,7 @@ def run(browser, base, width):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     attempts = 0
+    payments = []
     fixtures = {
         "operating-mode": dict(mode="DATA_ONLY",revision="fixture",newPaystackPayments=True,
                                presentation="DATA_ONLY_WEBSITE",databaseAvailable=True),
@@ -36,6 +37,11 @@ def run(browser, base, width):
         if not path.startswith("/api/"):
             return request.continue_()
         key = path.split("/")[-1]
+        if "/commercial/quote/" in path:
+            return request.fulfill(json=dict(regularMinor=1000,discountMinor=0,totalMinor=1000,offer=dict(state="inactive",enabled=False),version="fixture"))
+        if path == "/api/payments/initialize":
+            payments.append(request.request.post_data_json)
+            return request.fulfill(status=400,json=dict(success=False,error="Synthetic payment stopped"))
         if key == "instant-bundles":
             attempts += 1
             if attempts == 1:
@@ -96,6 +102,47 @@ def run(browser, base, width):
             assert "receipt email" not in hero.locator(".mh-ds-journey").inner_text()
             check_support()
             assert "private fixture error" not in page.locator("body").inner_text()
+    # The header has one Orders destination. Guests can still track a receipt there.
+    mobile = width < 1024
+    if mobile:
+        page.locator('[aria-controls="mobile-menu"]').click()
+    nav = page.locator('#mobile-menu' if mobile else 'nav[aria-label="Main"]')
+    orders = nav.get_by_role('link',name="My Orders",exact=True)
+    assert orders.count() == 1 and not nav.locator('a[href*="#mh-track-order"]').count()
+    orders.click()
+    page.locator('#mh-track-order input').first.wait_for()
+    page.goto(base+'/data/')
+    page.locator('button[aria-label^="AirtelTigo"]').first.click()
+    tile = page.locator('.mh-ds-tile[data-net="airteltigo"]').first
+    tile.click()
+    phone = page.locator('#checkout-phone')
+    phone.fill("+233 24 123 4567")
+    page.locator('#checkout-form input[type="email"]').first.fill("fixture@example.com")
+    check = page.get_by_role("checkbox",name="This number uses AirtelTigo")
+    submit = page.locator('button[form="checkout-form"]')
+    assert check.is_visible() and not check.is_checked()
+    submit.click()
+    assert check.evaluate('el=>el===document.activeElement') and not payments
+    phone.press("Enter")
+    assert check.evaluate('el=>el===document.activeElement') and not payments
+    check.check()
+    assert "Pay GH" in submit.inner_text()
+    phone.fill("0241234568")
+    assert not check.is_checked()
+    phone.fill("0271234567")
+    assert check.count()==0 and "Pay GH" in submit.inner_text()
+    phone.fill("0241234567")
+    check.check()
+    page.get_by_role("button",name="Close checkout").click()
+    tile.click()
+    phone.fill("0241234567")
+    assert not check.is_checked() and not payments
+    page.locator('#checkout-form input[type="email"]').first.fill("fixture@example.com")
+    check.check()
+    # Only the local interceptor can receive this request. Never open a payment gateway.
+    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/payments/initialize"):
+        submit.click()
+    assert len(payments) == 1 and payments[0]["productId"] == "airteltigo-2gb"
     # The live service controls remain visible even without a FAQ.
     fixtures["service-status"] = dict(version="paused", announcements=[], controls=[
         dict(scope="data:mtn", service="data", network="mtn", state="suspended",
