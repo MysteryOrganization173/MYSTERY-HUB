@@ -28,3 +28,16 @@ Existing Paystack and Wallet payment facts, current direct Data order state and 
 The optional `server/db/staffOperationalAlertsV1.sql` is a manual installation after Notifications V2, with a backup and the runtime role verified. The service stays dormant until a separately approved activation sets `STAFF_OPERATIONAL_PUSH_ENABLED=true` and a fresh UTC `STAFF_OPERATIONAL_PUSH_START_AT`. Enroll the browser from Admin → Notifications → Staff Alerts. Use the controlled test and verify the notification on the device. The global push pause remains authoritative.
 
 Critical SMS additionally requires `server/db/staffOperationalSmsV1.sql`, a dedicated Admin ID and consenting number in `STAFF_OPERATIONAL_SMS_ADMIN_ID` and `STAFF_OPERATIONAL_SMS_RECIPIENT`, and explicit opt-in to the masked destination. The isolated channel defaults off. `STAFF_OPERATIONAL_SMS_ACK_MINUTES` defaults to 30 and `STAFF_OPERATIONAL_SMS_DAILY_SEGMENTS` defaults to 2. Enable `STAFF_OPERATIONAL_SMS_ENABLED` only after separate authorization and verified Arkesel readiness. Escalation applies to an unresolved qualifying alert after the acknowledgement deadline and uses the existing SMS budget, credit reserve, suppression, report and uncertain-send controls. No historical replay or test SMS is part of this rollout. The two SQL files are absent from startup migrations.
+
+## Check missing standard bundles
+
+In Admin → Commercial Pricing → Supplier Routing, expand **Standard bundle availability** and select **Check suppliers**. This explicit action reads the current public standard catalogue and requests SBH service permission and catalogue data and the TELCOGH catalogue using server credentials. Opening the page alone makes no supplier discovery request. The check does not submit a beneficiary, place an order or change stock, prices, funding or permissions.
+
+The network counts compare listed products with the configured catalogue. A paused network can have zero listed products even when its supplier has stock. Review Service Control before assuming an outage. Instant Bundles have a separate catalogue.
+
+The comparison includes MTN 7, 9, 12, 50 and 100 GB, Telecel 5 GB and additional sizes found outside the configured catalogue. The December 4 observations of MTN 50 GB (48), MTN 100 GB (49) and Telecel 5 GB (8, size selector 5) identify changes since that check. They carry no current price or stock guarantee.
+
+- **Unchecked** means the result could not establish coverage. Check credentials, permission or rejected rows. The TELCOGH check uses Bearer authentication with no automatic retries.
+- **Observed** means the product appeared in a supplier response. Check stock and validity separately.
+- **Selector changed** or **ambiguous** requires a fresh mapping review.
+- **Pending qualification** means a product has no approved entry in the direct catalogue. Publishing still requires the supplier evidence, price approval and funded checkout checks above.

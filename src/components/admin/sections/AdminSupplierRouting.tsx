@@ -1,3 +1,4 @@
+import {BundleCoverage} from './BundleCoverage';
 import {AdminDeliveryReport} from './AdminDeliveryReport';
 import {AdminDirectRoutePolicy} from './AdminDirectRoutePolicy';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
@@ -45,6 +46,7 @@ export function AdminSupplierRouting({token}: {token: string}) {
           <p className="text-sm text-slate-400">Configured: {provider.configured ? 'Yes' : 'No'} · Qualified adapter: {provider.qualified ? 'Yes' : 'No'}</p>
           <p className="text-sm text-amber-200">{provider.restriction}</p>
         </section>)}</div>
+        <BundleCoverage key={token} token={token}/>
         {!!snapshot.proposedExpansions?.length&&<details className="rounded-xl border border-slate-800 p-3 text-sm">
           <summary className="min-h-11 content-center font-semibold">Proposed Data additions</summary>
           <p className="text-slate-400">These prices are proposals. Supplier qualification, funding and commercial approval are pending.</p>

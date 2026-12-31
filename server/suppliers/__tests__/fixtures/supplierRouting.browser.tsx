@@ -5,6 +5,12 @@ import {defaultDirectRoutePolicy} from '../../../../shared/directRoutePolicy';
 import {SUPPLIER_SERVICES, SUPPLIER_NETWORKS} from '../../../../shared/supplierRouting';
 Object.assign(window,{__routingCalls:0,__routingMode:'success',__routingPending:[]});
 window.fetch=async(input:any,options:any)=>{
+  if(String(input).endsWith('/supplier-routing/bundles')&&options.method==='GET') {
+    return Response.json({checkedAt:'2026-12-30T12:00:00Z',fundingEnabled:false,sbhStatus:'checked',telcoStatus:'checked',
+      networks:[{network:'mtn',listed:0,configured:13}],
+      rows:[{id:'telecel-5gb',qualified:false,listed:false,sbh:'not_listed',sbhIssues:[],telco:'observed',
+        telcoId:8,telcoCostMinor:1950,stock:'unspecified',validity:null}]});
+  }
   if(!String(input).endsWith('/api/admin/commercial/supplier-routing')||options.method!=='GET')throw Error('Only synthetic routing GET permitted');
   (window as any).__routingCalls++;
   if((window as any).__routingMode==='hold')await new Promise(r=>(window as any).__routingPending.push(r));
