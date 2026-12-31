@@ -1,3 +1,4 @@
+import { checkBundleCoverage } from '../services/bundleCoverage.js';
 import {deliveryReport} from '../services/deliveryReport.js';
 import {proposedDirectExpansionPrices} from '../data/directSupplierCatalog.js';
 import {directRoutePolicy,saveDirectRoutePolicy} from '../services/directRoutePolicy.js';
@@ -28,6 +29,8 @@ export const adminCommercialRouter=Router();
 adminCommercialRouter.use(requireAdmin);
 adminCommercialRouter.get('/delivery-report',createRateLimiter({windowMs:60_000,max:6}),handle(()=>deliveryReport()));
 adminCommercialRouter.get('/supplier-routing',handle(async()=>({ ...FulfilmentService.routingOverview(), policy:await directRoutePolicy(), funding: await SupplierFundingStore.snapshot(), proposedExpansions:proposedDirectExpansionPrices })));
+adminCommercialRouter.get('/supplier-routing/bundles',createRateLimiter({windowMs:60_000,max:2}),
+  handle(()=>checkBundleCoverage()));
 adminCommercialRouter.get('/supplier-routing/economics/:productId',createRateLimiter({windowMs:60_000,max:6}),
   handle(req=>CommercialService.routeEconomics(req.params.productId)));
 adminCommercialRouter.post('/supplier-routing/policy',createRateLimiter({windowMs:60_000,max:8}),

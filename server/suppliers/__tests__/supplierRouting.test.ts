@@ -116,11 +116,24 @@ test('Admin overview authorization, no-store, no activation endpoint and no supp
   const supplierRequest=mock.method(provider.client as any,'request',async()=>{throw Error('No supplier requests allowed');});
   try {
     for(const role of ['customer','admin'] as const){await AuthStore.createUser({id:`routing-${role}`,name:'Synthetic',email:null,phone:null,passwordHash:'fixture',role});await AuthStore.createSession(`routing-${role}`,`routing-token-${role}`);}
+    const coverage=base+'/bundles';
+    assert.equal((await fetch(coverage)).status,401);
+    assert.equal((await fetch(coverage,{headers:{Authorization:'Bearer routing-token-customer'}})).status,403);
     assert.equal((await fetch(base)).status,401);
     assert.equal((await fetch(base,{headers:{Authorization:'Bearer routing-token-customer'}})).status,403);
     const response=await fetch(base,{headers:{Authorization:'Bearer routing-token-admin'}});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
     const value=await response.json();assert.equal(value.mode,'read_only');assert.equal(value.routes.length,9);assert.ok(value.routes.every((r:any)=>r.providerId==='success_biz_hub'));
     const telco=value.providers.find((p:any)=>p.id==='telcogh');assert.equal(telco.acceptsNewOrders,false);assert.deepEqual(telco.networks,[]);assert.equal(JSON.stringify(value).includes('synthetic-only'),false);
     assert.equal((await fetch(base,{method:'POST',headers:{Authorization:'Bearer routing-token-admin'}})).status,404);assert.equal(supplierRequest.mock.callCount(),0);
+    delete process.env.SUCCESS_BIZ_HUB_API_KEY;
+    delete process.env.SUCCESSBASE_API_KEY;
+    delete process.env.TELCOGH_API_KEY;
+    const check=await fetch(coverage,{headers:{Authorization:'Bearer routing-token-admin'}});
+    assert.equal(check.status,200);
+    assert.equal(check.headers.get('cache-control'),'no-store');
+    const report=await check.json();
+    assert.equal(report.telcoStatus,'not_configured');
+    assert.equal(report.sbhStatus,'not_configured');
+    assert.equal(report.rows.length,6);
   } finally {await new Promise<void>(r=>server.close(()=>r()));}
 });

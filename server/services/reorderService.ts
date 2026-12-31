@@ -9,7 +9,7 @@ import { ServiceControlService } from './serviceControlService.js';
  * Only public catalogue facts leave this module: no supplier cost, payable ratio, margin, route or internal note.
  */
 import type { OrderRecord } from '../types/orders.js';
-import { getAuthoritativeProduct } from '../data/productCatalog.js';
+import { getDirectCanonicalProduct } from '../data/directSupplierCatalog.js';
 import { CommercialService } from './commercialService.js';
 import { calculateAirtimeOrder, validateAirtimeAmount } from '../data/airtimePricing.js';
 import { toPublicInstantBundle, type PublicInstantBundle } from '../data/instantBundlePricing.js';
@@ -82,7 +82,7 @@ export async function resolveReorder(order: OrderRecord, deps: ReorderDependenci
 
   if (kind === 'data') {
     // Legacy ids map through the catalogue's own alias table; an unknown or retired id is never guessed from a name.
-    const product = getAuthoritativeProduct(order.product_id);
+    const product = getDirectCanonicalProduct(order.product_id);
     if (!product) return no('discontinued');
     const current = (await deps.dataCatalogue()).products.find(p => p.id === product.id);
     const network = asNetwork(current?.network ?? product.network);

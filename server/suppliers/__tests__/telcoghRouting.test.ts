@@ -173,3 +173,20 @@ test('withdrawn product rejects new payment initialization and preserves verific
   assert.equal(isSharedMerchantOrder({...order,supplier_provider:'success_biz_hub'}),false);
   assert.equal(isSharedMerchantOrder({...order,bundle_size_snapshot:'50GB'}),false);
 });
+
+test('expansion requires a known term and Buy Again honours the currently published list',async t=>{
+  const {directCatalogue}=await import('../../data/directSupplierCatalog.js');
+  const {resolveReorder}=await import('../../services/reorderService.js');
+  const id='telecel-5gb';
+  const approvals=[{id,approvedRetailMinor:2299}];
+  const offer={...mapping,network:'telecel' as const,hubProductId:id,size:'5GB',validity:null};
+  assert.ok(!buildDirectSupplierCatalog(approvals,[offer]).some(e=>e.product.id===id));
+  const entry=buildDirectSupplierCatalog(approvals,[{...offer,supplierStatedValidityDays:90}]).find(e=>e.product.id===id)!;
+  assert.equal(entry.product.validity,'90 Days');
+  directCatalogue.push(entry);
+  t.after(()=>{directCatalogue.splice(directCatalogue.indexOf(entry),1);});
+  const order=routingOrder({network:'telecel',bundle_size_snapshot:'5GB',product_id:id,status:'delivered'});
+  const deps={dataCatalogue:async()=>({products:[entry.product]}),instantCatalogue:async()=>{throw Error();}};
+  assert.equal((await resolveReorder(order,deps)).available,true);
+  assert.equal((await resolveReorder(order,{...deps,dataCatalogue:async()=>({products:[]})})).available,false);
+});
