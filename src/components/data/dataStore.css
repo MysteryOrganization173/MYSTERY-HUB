@@ -81,7 +81,7 @@
 .mh-ds .mh-ds-journey {
   grid-area: journey; display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; padding: 8px 11px;
   min-height: 2.25rem; border-radius: 12px; border: 1px solid #ffffff12; background: #00000033;
-  font-size: .8125rem; line-height: 1.45; color: var(--ds-soft);
+  font-size: .875rem; line-height: 1.45; color: var(--ds-soft);
 }
 .mh-ds .mh-ds-journey svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--ds-accent-text); }
 .mh-ds .mh-ds-journey strong { color: var(--ds-ink); font-weight: 650; }
@@ -90,7 +90,7 @@
 @media (min-width: 640px) {
   .mh-ds .mh-ds-hero { grid-template-columns: minmax(0, 1fr) 190px; grid-template-areas: "copy art" "offer art" "body art" "journey art"; align-items: start; padding: 26px 26px 20px; }
   .mh-ds .mh-ds-hero-art { width: 190px; margin: 0; align-self: center; }
-  .mh-ds .mh-ds-lede { font-size: .9375rem; }
+  .mh-ds .mh-ds-lede { font-size: 1rem; }
   .mh-ds .mh-ds-assure { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 14px 0 0; padding: 0; list-style: none; font-size: .8125rem; color: var(--ds-soft); }
   .mh-ds .mh-ds-assure li { display: inline-flex; align-items: center; gap: 6px; }
   .mh-ds .mh-ds-assure svg { width: 15px; height: 15px; color: var(--ds-accent-text); }
@@ -309,13 +309,12 @@
 /* A catalogue view already shown in this visit appears settled. */
 .mh-ds .mh-ds-catalog.is-settled .mh-ds-tile { animation: none; }
 
-/* Small phones: the paragraph steps aside and the panel tightens, so the first bundles and their prices are on the
-   first screen (checked at 360×740 with the tab bar). The journey line, the switchers and every touch target stay. */
+/* Keep the service description visible on small phones. Tighten the surrounding padding. */
 @media (max-width: 399px) {
-  .mh-ds .mh-ds-lede { display: none; }
+  .mh-ds .mh-ds-lede { margin-top: 4px; }
   .mh-ds .mh-ds-hero { padding: 12px 14px 10px; }
   .mh-ds .mh-ds-tile { padding-top: 12px; }
-  .mh-ds .mh-ds-journey { margin-top: 8px; padding: 7px 10px; font-size: .75rem; line-height: 1.4; }
+  .mh-ds .mh-ds-journey { margin-top: 8px; padding: 7px 10px; font-size: .875rem; line-height: 1.4; }
   .mh-ds .mh-ds-journey svg { width: 14px; height: 14px; }
   .mh-ds :is(.mh-ds-modes, .mh-ds-nets) { padding: 3px; }
   .mh-ds .mh-ds-modes-thumb, .mh-ds .mh-ds-nets-thumb { top: 3px; bottom: 3px; left: 3px; }
@@ -328,7 +327,7 @@
 /* 3.7 closeout · the line under the store title: a fixed height (the Welcome Offer pill's), holding the offer or a
    plain reassurance, so the server's answer never moves the page (replaces the 3.6.2 note above the panel). */
 .mh-ds .mh-ds-offer-slot { grid-area: offer; display: flex; align-items: center; min-width: 0; height: 28px; margin-top: 8px; }
-.mh-ds .mh-ds-offer-default { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: .8125rem; line-height: 1.3; color: var(--ds-soft); white-space: nowrap; }
+.mh-ds .mh-ds-offer-default { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: .875rem; line-height: 1.3; color: var(--ds-soft); }
 .mh-ds .mh-ds-offer-default svg { width: 15px; height: 15px; flex: none; color: var(--ds-accent-text); }
 
 /* 3.6.3 · a network under maintenance: a small amber marker on its chip (the chip stays selectable and explains itself). */
