@@ -8,6 +8,7 @@ import { FinanceError } from '../db/financeStore.js';
 import { MoneyValidationError } from '../../shared/money.js';
 import { WebsiteOperationError } from '../services/websiteCloudinary.js';
 import { WebsiteBusinessService as Business } from '../services/websiteBusinessService.js';
+import { previewChannelMargins } from '../services/channelMarginPreview.js';
 import { WebsiteAnalyticsStore } from '../db/websiteAnalyticsStore.js';
 import { WebsiteStore } from '../db/websiteStore.js';
 import {CheckoutFailure,checkoutFailureBody} from '../services/checkoutFailure.js';
@@ -42,6 +43,7 @@ websiteBusinessRouter.post('/:id/store-checkout',optionalAuth,publicWrite,(_req,
 websiteBusinessRouter.post('/:id/public-events',publicWrite,handler(async req=>{await WebsiteAnalyticsStore.ingestPublic(req.params.id,req.body);return {accepted:true};}));
 export const adminWebsiteBusinessRouter=Router();
 adminWebsiteBusinessRouter.use(requireAdmin);
+adminWebsiteBusinessRouter.post('/reseller-wholesale/margins',sensitive,handler(async req=>previewChannelMargins(req.body)));
 adminWebsiteBusinessRouter.get('/reseller-config',handler(()=>Business.adminConfig()));
 adminWebsiteBusinessRouter.put('/reseller-policy',sensitive,handler(req=>Business.savePolicy(req.user.id,req.body)));
 adminWebsiteBusinessRouter.put('/reseller-wholesale',sensitive,handler(req=>Business.saveWholesale(req.user.id,req.body)));

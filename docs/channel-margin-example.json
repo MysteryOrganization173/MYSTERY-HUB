@@ -1,0 +1,27 @@
+{
+  "productId": "mtn-1gb",
+  "developer": {
+    "priceMinor": 399,
+    "supplierMinor": 390,
+    "otherCostMinor": 0,
+    "targetMinor": 1,
+    "depositMinor": 10000,
+    "method": "mobile_money",
+    "passMomoFee": false,
+    "processorBps": 195,
+    "processorFixedMinor": 0
+  },
+  "store": {
+    "wholesaleMinor": 409,
+    "supplierMinor": 395,
+    "otherCostMinor": 0,
+    "targetMinor": 1,
+    "subAgentCostMinor": 429,
+    "retailMinor": 550,
+    "sellerTargetMinor": 1,
+    "processorBps": 195,
+    "processorFixedMinor": 0,
+    "reserveBps": 200,
+    "reserveFixedMinor": 0
+  }
+}

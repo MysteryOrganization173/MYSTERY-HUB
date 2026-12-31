@@ -379,3 +379,32 @@ test('developer targets protect the whole exact batch, never overwrite developer
   assert.equal(moved.rows[0].minimumWholesaleMinor,425);
   assert.equal(moved.valid,false);
 });
+
+test('channel margins are admin-only, read-only and cannot be applied as a wholesale change', async () => {
+  const path = '/api/admin/website-builder/reseller-wholesale/margins';
+  const costs = {otherCostMinor:0,targetMinor:1,processorBps:195,processorFixedMinor:0};
+  const model = {
+    productId:'mtn-1gb',
+    developer:{...costs,supplierMinor:390,priceMinor:399,depositMinor:10000,method:'mobile_money',passMomoFee:false},
+    store:{...costs,supplierMinor:395,wholesaleMinor:409,subAgentCostMinor:429,retailMinor:550,
+      reserveBps:200,reserveFixedMinor:0,sellerTargetMinor:1},
+  };
+  await configure();
+  const before = await Business.adminConfig();
+  for(const token of ['', 'owner-token']) {
+    assert.equal((await request(path,'POST',model,token)).status,token ? 403 : 401);
+  }
+  const adminPost = (input:unknown) => request(path,'POST',input,'admin-token');
+  assert.equal((await adminPost({...model,confirmed:true})).status,400);
+  const response = await adminPost(model);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  const result = (await response.json()).data;
+  assert.equal(result.simulationOnly,true);
+  assert.equal(result.store.parentSpreadMinor,20);
+  assert.equal(result.revision,undefined);
+  assert.equal(result.valid,undefined);
+  await assert.rejects(() => Business.resellerBulkApply('admin',{confirmed:true,proposal:result}),/Preview and confirm/);
+  assert.deepEqual(await Business.adminConfig(),before);
+  assert.equal(initCount,0);
+});
