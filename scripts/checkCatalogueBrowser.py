@@ -107,8 +107,8 @@ def run(browser, base, width):
     if mobile:
         page.locator('[aria-controls="mobile-menu"]').click()
     nav = page.locator('#mobile-menu' if mobile else 'nav[aria-label="Main"]')
-    orders = nav.get_by_role('link',name="My Orders",exact=True)
-    assert orders.count() == 1 and not nav.locator('a[href*="#mh-track-order"]').count()
+    orders = nav.get_by_role('link',name="Track Order",exact=True)
+    assert orders.count() == 1 and not nav.get_by_role('link',name="My Orders",exact=True).count()
     orders.click()
     page.locator('#mh-track-order input').first.wait_for()
     page.goto(base+'/data/')
