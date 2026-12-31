@@ -100,8 +100,16 @@ function SmsWorkspace({token,seed,onContacts}:{token:string;seed?:SmsAudienceSee
    ['Manual sending',ready.sendReady?'Configured':'Unavailable'],
    ['Automatic updates',ready.paused||!ready.autoEnabled?'Off':ready.automaticActivationReady?'Enabled':'Blocked'],
    ['Daily credits remaining',allowance.remaining===null?'Unknown':allowance.remaining+' of '+ready.limits.dailyCredits],
-   ['Delivery issues · '+(ready.sandbox?'sandbox':'live'),ready.usage?allowance.issues:'Unknown']
+   [(ready.sandbox?'Sandbox':'Live')+' SMS issues · all dates',ready.usage?allowance.issues:'Unknown']
   ].map(([k,v])=><div className="min-w-0 rounded-xl border border-slate-800 bg-slate-900/50 p-3" key={k}><p className="text-xs text-slate-400">{k}</p><p className="mt-1 text-sm font-semibold break-words">{v}</p></div>)}</div>
+  {ready.usage && allowance.issues > 0 && <details className="text-sm text-slate-300">
+    <summary className="cursor-pointer py-2">What’s included in {allowance.issues} SMS {allowance.issues===1?'issue':'issues'}?</summary>
+    <p>All saved {ready.sandbox?'sandbox':'live'} messages, including manual and automatic sends. For the last 7 days, open Automatic Messages.</p>
+    <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+      {['not_delivered','failed','expired','prohibited','uncertain'].map(state=>
+        <li key={state}>{label(state)} · {ready.counts?.[(ready.sandbox?'sandbox:':'live:')+state]??0}</li>)}
+    </ul>
+  </details>}
   <p className="text-xs text-slate-400">SMS cost is estimated in credits. Main Balance is separate. {ready.balanceAt?'Last checked '+new Date(ready.balanceAt).toLocaleString()+'. ':'No balance check recorded. '}Daily allowance resets at midnight UTC. {ready.limits.lowCreditThreshold} credits stay in reserve.</p>
   <div className="flex flex-wrap gap-2">
    <AdminButton disabled={busy||!canCheck} onClick={creditCheck}>Refresh SMS credits</AdminButton>
