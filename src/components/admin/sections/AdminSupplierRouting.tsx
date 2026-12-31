@@ -1,6 +1,7 @@
 import {AdminDeliveryReport} from './AdminDeliveryReport';
 import {AdminDirectRoutePolicy} from './AdminDirectRoutePolicy';
 import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {AdminSupplierBalanceCheck} from './AdminSupplierBalanceCheck';
 import {commercialRequest} from '../../../services/commercialApi';
 import {AdminPanel, AdminButton, StatusPill} from '../ui/AdminUi';
 import {isSupplierRoutingOverview, type SupplierRoutingOverview} from '../../../../shared/supplierRouting';
@@ -34,6 +35,7 @@ export function AdminSupplierRouting({token}: {token: string}) {
   return <AdminPanel title="Supplier Routing" description="Effective routes and funded checkout preferences" actions={<AdminButton disabled={loading} onClick={() => void refresh()}>{loading ? 'Loading…' : 'Refresh routing'}</AdminButton>}>
     <div className="min-w-0 space-y-4">
       <p className="text-sm text-slate-300">These are configured routes. Check Service readiness for current availability.</p>
+      <AdminSupplierBalanceCheck key={`balance-${token}`} token={token}/>
       <AdminDeliveryReport key={token} token={token}/>
       {loading && <p role="status">Loading supplier routes…</p>}
       {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}

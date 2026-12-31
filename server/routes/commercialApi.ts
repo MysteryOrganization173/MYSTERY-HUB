@@ -6,6 +6,7 @@ import {FulfilmentService} from '../services/fulfilmentService.js';
 import { Router } from 'express';
 import { optionalAuth,requireAdmin } from '../middleware/authMiddleware.js';
 import { createRateLimiter } from '../middleware/rateLimiter.js';
+import { supplierBalanceCheck } from '../services/supplierBalanceCheck.js';
 import { CommercialReadinessService } from '../services/commercialReadinessService.js';
 import { CommercialService } from '../services/commercialService.js';
 import { FinanceError } from '../db/financeStore.js';
@@ -32,6 +33,7 @@ adminCommercialRouter.get('/supplier-routing/economics/:productId',createRateLim
   handle(req=>CommercialService.routeEconomics(req.params.productId)));
 adminCommercialRouter.post('/supplier-routing/policy',createRateLimiter({windowMs:60_000,max:8}),
   handle(req=>saveDirectRoutePolicy(req.user.id,req.body)));
+adminCommercialRouter.get('/supplier-balance-check',createRateLimiter({windowMs:60_000,max:3}),handle(()=>supplierBalanceCheck()));
 adminCommercialRouter.get('/readiness',createRateLimiter({windowMs:60_000,max:6}),handle(()=>CommercialReadinessService.snapshot()));
 adminCommercialRouter.get('/',handle(()=>CommercialService.admin()));
 adminCommercialRouter.post('/',createRateLimiter({windowMs:60_000,max:10}),handle(req=>CommercialService.save(req.user.id,req.body)));

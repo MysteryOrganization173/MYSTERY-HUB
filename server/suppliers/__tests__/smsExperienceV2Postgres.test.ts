@@ -85,6 +85,19 @@ test('SMS experience V2 native lifecycle, recipients and release policy',{skip:!
       const next = (await automaticDeliveryHealth(true))!.events.find(x => x.event === 'order_processing');
       assert.equal(next.accepted, row.accepted - 1);
       assert.equal(next.delivered, row.delivered + 1);
+      await db.query("UPDATE mysteryhub_sms.messages SET state='not_delivered',created_at=now()-interval '25 hours',updated_at=now() WHERE id=$1",[sent.id]);
+      const late = (await automaticDeliveryHealth(true))!;
+      assert.equal(late.events.find(x => x.event === 'order_processing').total, row.total-1);
+      assert.equal(late.week.undelivered, health.week.undelivered+1);
+      assert.equal(late.week.failed, health.week.failed);
+      assert.equal(late.week.total, health.week.total);
+      assert.equal(late.week.accepted, health.week.accepted-1);
+      assert.equal((await automaticDeliveryHealth(false))!.week.total,0);
+      await db.query("UPDATE mysteryhub_sms.messages SET created_at=now()-interval '169 hours' WHERE id=$1",[sent.id]);
+      const aged = (await automaticDeliveryHealth(true))!;
+      assert.equal(aged.week.undelivered, health.week.undelivered);
+      assert.equal(aged.week.total, health.week.total-1);
+      await db.query("UPDATE mysteryhub_sms.messages SET state='delivered',created_at=$2 WHERE id=$1",[sent.id,sent.created_at]);
       assert.equal(posts,1);
     });
     await t.test('422 details are stored without provider prose or retries',async()=>{
@@ -241,6 +254,7 @@ test('SMS experience V2 native lifecycle, recipients and release policy',{skip:!
       assert.equal((await SmsService.readiness()).sendReady,false);
       await db.query('SELECT pg_sleep(0.01)');
       const order=await fresh();
+      assert.equal((await orderSmsVisibility(order.id)).reason,null);
       const providerId=randomUUID();
       let posts=0;
       await smsTick({...api,send:async(_body:string,phones:string[],_personalized:unknown,route:ReturnType<typeof arkeselConfig>)=>{

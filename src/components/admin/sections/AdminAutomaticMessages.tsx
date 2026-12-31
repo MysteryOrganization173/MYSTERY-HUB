@@ -4,7 +4,7 @@ import {smsAllowances} from '../../../utils/smsReadiness';
 import {smsRequest} from '../../../services/smsCommunications';
 import {SMS_ACCOUNT_EVENTS,SMS_AUTO_EVENTS,SMS_DEFAULT_AUTO_EVENTS,SMS_EVENT_LABELS,SMS_SELECTABLE_EVENTS} from '../../../../shared/smsTransactional';
 
-export function AdminAutomaticMessages({token,ready,onRefresh}:{token:string;ready:any;onRefresh:()=>void}) {
+export function AdminAutomaticMessages({token,ready,onRefresh,onReports}:{token:string;ready:any;onRefresh:()=>void;onReports:(sandbox:boolean)=>void}) {
   const [types,setTypes]=useState<string[]>([]),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
   const [error,setError]=useState('');
   const [versions,setVersions]=useState<Record<string,string>>({});
@@ -25,6 +25,7 @@ export function AdminAutomaticMessages({token,ready,onRefresh}:{token:string;rea
     autoTypes:types,expectedRevision:ready.settingsRevision,confirmed:true});
   const canActivate=ready.automaticActivationReady;
   const allowance=smsAllowances(ready);
+  const week=ready.deliveryHealth?.week;
   const active=ready.autoEnabled&&!ready.paused;
   const enable=()=>{
     const action=ready.paused?'Resume SMS for the whole account, including queued manual messages, and enable selected automatic updates?':
@@ -33,6 +34,17 @@ export function AdminAutomaticMessages({token,ready,onRefresh}:{token:string;rea
   };
   const renderChoice=(kind:string)=><label key={kind} className="flex min-h-12 items-center gap-3 rounded-xl border border-slate-700 px-3 py-2"><input type="checkbox" checked={types.includes(kind)} onChange={e=>setTypes(e.target.checked?[...types,kind]:types.filter(t=>t!==kind))}/><span>{SMS_EVENT_LABELS[kind]}</span></label>;
   return <div className="space-y-4">
+    {week && <section aria-label="Automatic SMS delivery over seven days" className="space-y-1 text-sm text-slate-300">
+      <h3 className="font-semibold">{ready.deliveryHealth.sandbox ? 'Sandbox' : 'Live'} automatic SMS · Last 7 days</h3>
+      {week.total === 0 ? <p>No automatic messages created.</p> : <>
+        <p>{week.total} created · {week.delivered} delivered · {week.accepted} awaiting confirmation · {week.pending} queued or sending</p>
+        <p className={week.undelivered || week.failed || week.uncertain ? 'text-amber-200' : undefined}>
+          {week.undelivered} undelivered · {week.failed} failed to send · {week.uncertain} uncertain · {week.cancelled} cancelled
+        </p>
+        {!!(week.undelivered || week.failed || week.uncertain) && <p>Check the delivery report before resending.</p>}
+        <button type="button" className="min-h-11 text-emerald-300" onClick={()=>onReports(ready.deliveryHealth.sandbox)}>View all automatic delivery reports</button>
+      </>}
+    </section>}
     <details className="text-sm text-slate-300">
       <summary className="cursor-pointer py-2">Automatic SMS delivery · Last 24 hours</summary>
       {!ready.deliveryHealth ? <p>Delivery history unavailable. Refresh to try again.</p> : <>
