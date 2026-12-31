@@ -51,7 +51,7 @@ test('an inconsistent or incomplete quote is never shown as confirmed',()=>{
 test('checkout shows nothing as a total or Pay amount until the quote is confirmed',()=>{
  const checkout=readFileSync('src/components/checkout/CheckoutModal.tsx','utf8');
  assert.match(checkout,/quotePending \? <span className="text-base font-semibold text-slate-400">\{quoteError \? 'Not confirmed' : 'Checking price…'\}<\/span>/);
- assert.match(checkout,/quotePending \? \(quoteError \? 'Price not confirmed' : 'Checking price…'\) : `Pay GH₵/);
+ assert.match(checkout,/quotePending \? \(quoteError \? 'Price not confirmed' : 'Checking price…'\) : needsNetworkCheck \? 'Check network' : `Pay GH₵/);
  assert.match(checkout,/\{quoteError \? 'Not confirmed' : 'Checking…'\}/,'the summary card has no price before the quote');
  assert.match(checkout,/<dt>First-order welcome benefit<\/dt>/);assert.match(checkout,/<del aria-label=\{`Regular price/);
  assert.match(checkout,/The total changed from \$\{formatGhs\(previous.total\)\} to \$\{formatGhs\(commercial.totalMinor\)\}. Review it before paying./);

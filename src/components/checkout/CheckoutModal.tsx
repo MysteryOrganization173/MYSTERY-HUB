@@ -120,7 +120,9 @@ export const CheckoutModal: React.FC = () => {
   const paymentsPaused = !newPaystackPayments && (dataOnly || paymentMethod === 'paystack');
   const [walletBusy,setWalletBusy]=useState(false);
   const walletRequest=useRef<{fingerprint:string;id:string}|null>(null);
-  const [detectedNet, setDetectedNet] = useState<string | null>(null);
+  const detectedNet = detectGhanaNetwork(phone);
+  const [confirmedNetworkFor, setConfirmedNetworkFor] = useState('');
+  const networkCheckRef = useRef<HTMLInputElement>(null);
   const [phoneError, setPhoneError] = useState('');
   // Where the prefilled recipient came from (presentation only): the account's own number, or a number the customer
   // chose before opening checkout. Cleared the moment the number is changed; never assumed when nothing was prefilled.
@@ -184,6 +186,7 @@ export const CheckoutModal: React.FC = () => {
       walletRequest.current=null;
       const initial = checkoutInitialPhone !== undefined ? checkoutInitialPhone : (user?.phone || '');
       setPhone(formatGhanaPhone(initial));
+      setConfirmedNetworkFor('');
       const accountNumber = user?.phone ? formatGhanaPhone(user.phone) : '';
       setRecipientOrigin(!initial ? null : accountNumber && formatGhanaPhone(initial) === accountNumber ? 'account' : checkoutInitialPhone !== undefined ? 'chosen' : null);
       setPhoneError('');
@@ -206,8 +209,6 @@ export const CheckoutModal: React.FC = () => {
   }, [isCheckoutOpen,checkoutBundle, checkoutInitialPhone, user?.phone,sessionToken,directScope]);
 
   useEffect(() => {
-    const net = detectGhanaNetwork(phone);
-    setDetectedNet(net);
     if (phone.replace(/\D/g, '').length >= 10) {
       setPhoneError('');
     }
@@ -279,6 +280,9 @@ export const CheckoutModal: React.FC = () => {
   const validity = isRegularData ? dataValidityLabel(checkoutBundle.validity) : '';
   const phoneComplete = isCompleteGhanaPhone(phone);
   const networkMismatch = Boolean(phoneComplete && detectedNet && detectedNet !== checkoutBundle.network);
+  // Prefixes are hints. Customers who kept their number after switching can confirm the selected network.
+  const networkCheckKey = JSON.stringify([checkoutBundle.id, checkoutBundle.network, ghanaPhoneDigits(phone)]);
+  const needsNetworkCheck = !isAirtime && networkMismatch && confirmedNetworkFor !== networkCheckKey;
   const busy = walletBusy || isInitializing;
   // Paystack's window is open: the customer approves on their phone or in the window.
   const awaitingPayment = isInitializing && loadingPhase === 'opening';
@@ -332,6 +336,7 @@ export const CheckoutModal: React.FC = () => {
     if(identity(clean)===identity(phone)){setPhone(clean);return;}
     ++attemptGeneration.current;
     setPhone(clean);
+    setConfirmedNetworkFor('');
     setRecipientOrigin(null);
     directRequest.current=crypto.randomUUID();
     if (activeMtnConflict) setActiveMtnConflict(null);
@@ -519,6 +524,11 @@ export const CheckoutModal: React.FC = () => {
     if (!isCompleteGhanaPhone(phone)) {
       setPhoneError(ghanaPhoneDigits(phone).length ? 'Enter all 10 digits of the Ghana number, like 024 123 4567.' : 'Enter the recipient’s Ghana phone number before paying.');
       phoneInputRef.current?.focus(); return;
+    }
+    if (needsNetworkCheck) {
+      networkCheckRef.current?.focus({preventScroll:true});
+      networkCheckRef.current?.scrollIntoView({block:'center'});
+      return;
     }
     if(isRegularData&&!RECEIPT_EMAIL_PATTERN.test(receiptEmail.trim())){setServerError('Enter a valid receipt email before paying.');return;}
     rememberOnOrder.current=rememberChoice();
@@ -917,6 +927,17 @@ export const CheckoutModal: React.FC = () => {
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                 <span>{phoneError}</span>
               </p>
+            ) : networkMismatch && !isAirtime ? (
+              <div className="text-sm leading-relaxed text-amber-200">
+                <p id="checkout-phone-help">This number looks like <strong>{detectedName.replace(' Ghana', '')}</strong>. You selected <strong>{currentNetwork.name.replace(' Ghana', '')}</strong>.</p>
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold">
+                  <input ref={networkCheckRef} type="checkbox" className="size-5 shrink-0 accent-[#00c365]"
+                    aria-describedby="checkout-phone-help" checked={!needsNetworkCheck}
+                    disabled={busy || recoveryOnly || !!attemptRef}
+                    onChange={event => setConfirmedNetworkFor(event.target.checked ? networkCheckKey : '')} />
+                  This number uses {currentNetwork.name.replace(' Ghana', '')}
+                </label>
+              </div>
             ) : networkMismatch ? (
               <p id="checkout-phone-help" className="text-xs text-amber-200/90 leading-relaxed">
                 This number usually belongs to <strong>{detectedName}</strong>, but this is a <strong>{currentNetwork.name}</strong> {isAirtime ? 'top-up' : 'bundle'}. Continue only if the number was moved to {currentNetwork.name}.
@@ -942,7 +963,7 @@ export const CheckoutModal: React.FC = () => {
                 <span>Remember this email for future receipts<span className="block text-xs text-slate-400 mt-0.5">Saved to your account for receipts only. It doesn’t change how you sign in.</span></span>
               </label>}
             </div> : <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 px-3"><span className="min-w-0 break-all">Receipt to <span className="text-slate-200">{receiptEmail}</span></span><button type="button" disabled={walletBusy||isInitializing||recoveryOnly||!!attemptRef} onClick={()=>setEditingReceipt(true)} className="shrink-0 min-h-11 px-1 text-emerald-400 font-semibold">Change</button></div>}
-            {commercial?.offer.state==='phone_required'&&<p className="mt-2">Add your phone in Account to check your Welcome Offer.</p>}
+            {commercial?.offer?.state==='phone_required'&&<p className="mt-2">Add your phone in Account to check your Welcome Offer.</p>}
             {!commercial&&<div role="status" className="mt-2 flex flex-wrap items-center gap-2">{quoteError?<span className="text-amber-300">{quoteError}</span>:<span className="inline-flex items-center gap-1.5"><RefreshCw className="w-3.5 h-3.5 animate-spin" />Loading current price…</span>}{quoteError&&<button type="button" onClick={()=>setQuoteRefresh(x=>x+1)} className="rounded-lg border border-slate-600 px-3 min-h-11 text-emerald-400">Retry</button>}</div>}
           </div>}
 
@@ -1029,7 +1050,7 @@ export const CheckoutModal: React.FC = () => {
               </span>
             ) : (
               <span className="flex items-center gap-2">
-                {paymentsPaused ? 'Payments temporarily unavailable' : flexiPending ? (flexiError ? 'Price not confirmed' : 'Confirming price…') : quotePending ? (quoteError ? 'Price not confirmed' : 'Checking price…') : `Pay GH₵${totalAmount.toFixed(2)}`}
+                {paymentsPaused ? 'Payments temporarily unavailable' : flexiPending ? (flexiError ? 'Price not confirmed' : 'Confirming price…') : quotePending ? (quoteError ? 'Price not confirmed' : 'Checking price…') : needsNetworkCheck ? 'Check network' : `Pay GH₵${totalAmount.toFixed(2)}`}
                 <ArrowRight className="w-4 h-4" />
               </span>
             )}

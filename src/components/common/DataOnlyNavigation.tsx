@@ -30,9 +30,13 @@ const DESTINATIONS: Destination[] = [
   { key: 'app', label: 'Get the app', Icon: Download, page: 'app', href: ROUTE_PATH_MAP.app },
 ];
 
+// The Orders page includes tracking. Keep the direct tracking shortcut in the footer.
+
+
 /** `page` is the page App renders (a suspended address shows Home), so the current-page mark always matches it. */
 export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
   const { setActivePage, user, openAuth, openAccount, logoutUser } = useApp();
+  const headerDestinations = DESTINATIONS.filter(destination => user ? !destination.track : destination.key !== 'orders');
   const databaseAvailable = useDatabaseAvailable();
   const [menuOpen, setMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -89,8 +93,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
     event.preventDefault();
     go(destination);
   };
-  // "Track Order" is an action on the Orders page, so the page link (My Orders) carries the current-page mark.
-  const isCurrent = (destination: Destination) => !destination.track && activePage === destination.page;
+  const isCurrent = (destination: Destination) => activePage === destination.page;
   const isAdmin = user?.role === 'admin';
   const firstName = user?.name ? user.name.split(' ')[0] : 'Member';
   const initial = user?.name ? user.name.charAt(0).toUpperCase() : 'M';
@@ -111,7 +114,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
         </a>
 
         <nav aria-label="Main" className="hidden items-center gap-2 text-xs xl:text-sm xl:gap-5 font-medium text-slate-300 lg:flex">
-          {DESTINATIONS.map(destination => {
+          {headerDestinations.map(destination => {
             const current = isCurrent(destination);
             return (
               <a key={destination.key} href={destination.href} onClick={event => follow(event, destination)} aria-current={current ? 'page' : undefined}
@@ -184,7 +187,7 @@ export function DataOnlyNavigation({ page: activePage }: { page: ActivePage }) {
                   <h2 id="data-menu-site" className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Data and orders</h2>
                   <ul className="space-y-0.5">
                     <li><a href="/developers" className="mh-menu-link flex min-h-11 items-center gap-3 px-3 text-sm text-emerald-300"><CodeXml size={16}/>Developers</a></li>
-                    {DESTINATIONS.map(destination => {
+                    {headerDestinations.map(destination => {
                       const current = isCurrent(destination);
                       return <li key={destination.key}>
                         <a href={destination.href} onClick={event => follow(event, destination)} aria-current={current ? 'page' : undefined}
