@@ -24,7 +24,7 @@ def run(browser, base, width):
                                presentation="DATA_ONLY_WEBSITE",databaseAvailable=True),
         "status": dict(active=False,pack=None,phase="off",source="server"),
         "service-status": dict(version="fixture",controls=[],announcements=[]),
-        "products": dict(version="fixture",products=[bundle("mtn",1),bundle("airteltigo",2),bundle("telecel",10)]),
+        "products": dict(version="fixture",products=[bundle("mtn",1),bundle("airteltigo",2),bundle("telecel",100)]),
     }
 
     def route(request):
@@ -48,9 +48,14 @@ def run(browser, base, width):
 
     page.route("**/*",route)
     page.goto(base+"/data/")
-    faq = page.locator('section[aria-labelledby="data-faq"]')
-    faq.wait_for()
-    assert faq.locator("details").count() == 5 and not faq.locator("details[open]").count()
+    def check_support():
+        support = page.locator('section[aria-labelledby="order-support"]')
+        support.wait_for()
+        assert not page.locator("#data-faq, .mh-ds-faq").count()
+        assert "Questions before you buy" not in page.locator("body").inner_text()
+        link = support.get_by_role("link", name="WhatsApp Customer Support")
+        assert link.is_visible() and link.get_attribute("href").startswith("https://")
+    check_support()
     hero = page.locator(".mh-ds-hero")
     assert hero.locator("h1").inner_text() == "Stay connected."
     assert "MTN, AirtelTigo and Telecel" in hero.locator(".mh-ds-lede").inner_text()
@@ -60,8 +65,23 @@ def run(browser, base, width):
         assert line.is_visible() and line.evaluate("el => parseFloat(getComputedStyle(el).fontSize) >= 14")
         assert line.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     assert hero.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-    assert 'ask support before you pay' not in faq.text_content().lower()
     assert not page.locator('a[href^="/tools"]').count()
+    # Simulate larger browser defaults. Check actual prices and buttons, since
+    # the tile itself clips overflow and a page width check cannot detect it.
+    page.locator(".mh-ds-tile").filter(has_text="100GB").first.wait_for()
+    override = page.add_style_tag(content="* {transition:none!important; animation:none!important}")
+    for percent in (100, 125, 150, 200):
+        page.evaluate("n=>document.documentElement.style.fontSize=n+'%'",percent)
+        assert hero.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), (width,percent,"banner")
+        assert page.locator(".mh-ds-tile").evaluate_all("""tiles=>tiles.every(tile=>{
+          const box=tile.getBoundingClientRect();
+          return [...tile.querySelectorAll('.mh-ds-tile-price > *, .mh-ds-tile-buy, .mh-ds-tile-size')].every(part=>{
+            const rect=part.getBoundingClientRect();
+            return rect.left >= box.left && rect.right <= box.right + 1 && rect.bottom <= box.bottom + 1;
+          });
+        })"""), (width,percent,"price or button")
+    page.evaluate("document.documentElement.style.removeProperty('font-size')")
+    override.evaluate("node=>node.remove()")
     for tab in ["Telecel","All Networks","AirtelTigo","MTN","Instant Bundles","Data Bundles"]:
         page.evaluate("scrollTo(0,0)")
         page.locator('button[aria-label^="'+tab+'"]').first.click()
@@ -74,18 +94,9 @@ def run(browser, base, width):
             page.locator("button.mh-ds-instant").first.wait_for()
             assert attempts == 2
             assert "receipt email" not in hero.locator(".mh-ds-journey").inner_text()
-            validity = faq.locator("details").first.text_content()
-            assert '“Instant”' in validity and "30 Days" not in validity
+            check_support()
             assert "private fixture error" not in page.locator("body").inner_text()
-    faq.locator("summary").first.click()
-    assert faq.locator("details[open]").count() == 1
-    assert faq.locator("details[open] li").count() == 3
-    assert "30 Days" in faq.locator("details[open]").inner_text()
-    faq.locator("summary").nth(2).click()
-    for code in ("*138#", "*504#", "*126#"):
-        assert code in faq.inner_text()
-    # A temporary pause stays in the catalogue. Mixed terms must never turn
-    # into a blanket promise for the whole network, including on a seasonal page.
+    # The live service controls remain visible even without a FAQ.
     fixtures["service-status"] = dict(version="paused", announcements=[], controls=[
         dict(scope="data:mtn", service="data", network="mtn", state="suspended",
              title="MTN fixture pause", message="Temporary supply update", blocksPurchases=True)
@@ -93,12 +104,8 @@ def run(browser, base, width):
     fixtures["products"]["products"].append(dict(bundle("airteltigo", 3), validity="7 Days"))
     page.goto(base+"/data/?season-preview=christmas-2026&season-date=2026-12-30")
     page.get_by_role("heading", name="MTN fixture pause").first.wait_for()
-    assert "Temporary supply update" not in faq.text_content()
-    assert "MTN fixture pause" not in faq.text_content()
-    faq.locator("summary").first.click()
-    rows = faq.locator("details[open] li")
-    rows.first.wait_for()
-    assert rows.count() == 1 and "Telecel" in rows.first.inner_text()
+    check_support()
+    assert page.get_by_text("Temporary supply update", exact=False).first.is_visible()
     assert hero.locator(".mh-ds-lede").is_visible()
     assert hero.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     page.goto(base+"/tools/merge-pdf/")
@@ -121,7 +128,7 @@ if __name__ == "__main__":
         threading.Thread(target=server.serve_forever,daemon=True).start()
         browser = p.chromium.launch(executable_path=os.getenv("CHROME_BIN"))
         try:
-            for width in (360,390,430,768,1280):
+            for width in (320,360,390,430,768,1280):
                 run(browser, f"http://127.0.0.1:{server.server_port}",width)
         finally:
             browser.close()

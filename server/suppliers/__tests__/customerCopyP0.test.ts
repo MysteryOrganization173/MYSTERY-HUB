@@ -33,7 +33,9 @@ test('delivery and support copy avoids guarantees while keeping MTN processing w
   assert.match(serviceNotices.mtn.duplicatePolicyNote, /wait/);
   const data = source('src/components/data/DataPage.tsx');
   assert.ok(!data.includes('24/7 Support')); assert.ok(!data.includes('immediate resolution'));
-  assert.match(data, /Delivered bundles may not be recoverable/);
+  assert.doesNotMatch(data, /Questions before you buy|id="data-faq"/);
+  assert.match(data, /WhatsApp Customer Support/);
+  assert.match(source('src/components/checkout/CheckoutModal.tsx'), /Data sent to a wrong number may not be recoverable/);
   const status = source('src/components/checkout/OrderStatusModal.tsx');
   // 3.6.2: the caution is chosen per service by the receipt helper and shown by the receipt (view.notYetDone).
   assert.match(source('src/utils/orderReceiptPresentation.ts'), /Payment confirmation does not mean it has been delivered/);
