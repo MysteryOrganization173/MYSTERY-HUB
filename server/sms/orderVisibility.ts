@@ -4,7 +4,7 @@ import {canonicalGhanaPhone} from '../utils/phone.js';
 import {OrdersStore} from '../db/ordersStore.js';
 import {isMainTelecomOrder} from '../services/paymentScope.js';
 import {assistedBuyer,assistedSmsStart} from './assistedEvidence.js';
-import {arkeselConfig,signingFingerprint,senderBlocked} from './arkesel.js';
+import {arkeselConfig,signingFingerprint,sendingRoutes} from './arkesel.js';
 import {suppressed} from './policy.js';
 import {smsInstalled} from './store.js';
 
@@ -24,13 +24,13 @@ export async function orderSmsVisibility(id:string) {
       ORDER BY created_at DESC,id DESC LIMIT 12`,[order.id])).rows;
     const config=arkeselConfig();
     const settings=(await client.query(`SELECT paused,auto_enabled,auto_types,cutoff,signing_fingerprint,
-      balance->'_providerSender' AS sender_evidence FROM mysteryhub_sms.settings WHERE id=true`)).rows[0];
+      balance FROM mysteryhub_sms.settings WHERE id=true`)).rows[0];
     let reason:string|null=null;
     if(order.payment_provider==='complimentary')reason='Complimentary orders do not qualify for automatic transactional updates.';
     else if(order.payment_provider==='admin_external'&&!assistedSmsStart())reason='Automatic SMS for assisted orders is disabled.';
     else if(!settings||!config.sendAllowed||!config.auto||!config.worker||settings.paused||!settings.auto_enabled||!settings.cutoff)
       reason='Automatic transactional SMS is paused or disabled.';
-    else if(senderBlocked(settings.sender_evidence,config)||!config.sandbox&&settings.signing_fingerprint!==signingFingerprint(config))
+    else if(!sendingRoutes(config,settings.balance).automaticReady||!config.sandbox&&settings.signing_fingerprint!==signingFingerprint(config))
       reason='Sender or callback verification is incomplete.';
     else if(+new Date(order.created_at)<+new Date(settings.cutoff))reason='Order predates the automatic SMS rollout.';
     else if(order.payment_provider==='admin_external'){
