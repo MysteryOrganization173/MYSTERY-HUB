@@ -94,6 +94,14 @@ export function normalizeCampaign(stored: unknown): DirectCampaignConfig {
   };
 }
 
+/** Public wording only. The existing schedule still decides whether a special applies. */
+export function campaignDisplayName(config: Pick<DirectCampaignConfig, 'startDate' | 'label'>, now: Date) {
+  const today = accraDate(now);
+  const crossedYear = config.startDate && today.slice(0, 4) > config.startDate.slice(0, 4);
+  const label = crossedYear || today.slice(5, 7) === '01' ? 'New Year Special' : config.label;
+  return { label, title: `${label}s` };
+}
+
 /** Where the campaign stands on the server's clock, by Accra calendar date. */
 export function campaignState(config: Pick<DirectCampaignConfig, 'enabled' | 'startDate' | 'endDate'>, now: Date = new Date()): CampaignState {
   if (!config.enabled) return 'disabled';

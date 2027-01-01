@@ -1,4 +1,4 @@
-import { campaignState, isCampaignDate, DECEMBER_2026_CAMPAIGN_ID, type CampaignState } from './directCampaign.js';
+import { campaignDisplayName, campaignState, isCampaignDate, DECEMBER_2026_CAMPAIGN_ID, type CampaignState } from './directCampaign.js';
 
 /**
  * AFA Registration pricing: one commercial quote over the existing AFA service.
@@ -91,7 +91,7 @@ export function afaPriceFor(config: AfaPricingConfig, standardMinor: number | nu
     standardMinor, totalMinor,
     // The standard price is part of the revision, so a changed server price is a changed quote too.
     pricingRevision: promo ? `afa:${standardMinor}~${config.version}` : `afa:${standardMinor}`,
-    ...(promo ? { campaign: { id: config.campaignId, label: config.label, endDate: config.endDate, revision: config.version }, savingMinor: standardMinor - totalMinor } : {}),
+    ...(promo ? { campaign: { id: config.campaignId, label: campaignDisplayName(config, now).label, endDate: config.endDate, revision: config.version }, savingMinor: standardMinor - totalMinor } : {}),
   };
 }
 

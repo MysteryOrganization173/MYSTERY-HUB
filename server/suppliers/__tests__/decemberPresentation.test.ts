@@ -113,10 +113,12 @@ test('after the boundary refresh every December price, badge and headline disapp
  try{
   C.now=()=>new Date('2027-01-04T23:59:00Z');await refreshDirectCatalog();
   const five=DATA_BUNDLES.find(b=>b.id==='mtn-5gb')!;assert.equal(five.priceGhc,21.99);assert.equal(five.standardPriceGhc,23.99);assert.equal(directCampaign()?.maxSavingPercent,14);
+  assert.equal(five.priceCampaign?.label,'New Year Special');
+  assert.equal(directCampaign()?.title,'New Year Specials');
   C.now=()=>new Date('2027-01-05T00:00:01Z');await refreshDirectCatalog();
   assert.equal(directCampaign(),null,'no campaign headline');
   for(const id of ['mtn-1gb','mtn-2gb','mtn-3gb','mtn-4gb','mtn-5gb']){const b=DATA_BUNDLES.find(x=>x.id===id)!;assert.equal(b.priceCampaign,undefined,id);assert.equal(b.standardPriceGhc,undefined,id);assert.equal(campaignPriceForBundle(b),null,id);}
   assert.equal(DATA_BUNDLES.find(b=>b.id==='mtn-5gb')!.priceGhc,23.99);
-  const html=renderToStaticMarkup(React.createElement(CompactBundleRow,{bundle:DATA_BUNDLES.find(b=>b.id==='mtn-1gb')!,onBuy(){}}));assert.doesNotMatch(html,/December|<del>/);
+  const html=renderToStaticMarkup(React.createElement(CompactBundleRow,{bundle:DATA_BUNDLES.find(b=>b.id==='mtn-1gb')!,onBuy(){}}));assert.doesNotMatch(html,/December|New Year|<del>/);
  }finally{C.now=clock;globalThis.fetch=fetch0;}
 });
