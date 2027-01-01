@@ -1,0 +1,67 @@
+/* Respect the existing visualViewport box. A short keyboard viewport needs
+   one scroll surface so the header and payment bar cannot consume the form. */
+.mh-checkout {
+  container: checkout-viewport / size;
+  overflow-wrap: anywhere;
+}
+.mh-checkout .mh-sheet {
+  max-width: min(calc(100vw - 16px), max(448px, 28rem));
+  max-height: min(100%, 92dvh);
+  border-radius: 24px;
+}
+@media (max-width: 639px) {
+  .mh-checkout .mh-sheet { max-width: calc(100vw - 16px); max-height: calc(100% - 12px); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+}
+.mh-checkout .mh-sheet > :first-child, .mh-checkout #checkout-form,
+.mh-checkout #checkout-form + div { padding-inline: 16px; }
+@media (min-width: 640px) {
+  .mh-checkout .mh-sheet > :first-child, .mh-checkout #checkout-form,
+  .mh-checkout #checkout-form + div { padding-inline: 20px; }
+}
+.mh-checkout .mh-sheet > :first-child button { width: 44px; height: 44px; flex: none; }
+.mh-checkout .mh-sheet > :first-child svg { width: 20px; height: 20px; }
+.mh-checkout #checkout-form {
+  container: review / inline-size;
+  scroll-padding-block: 12px;
+}
+.mh-checkout :is(input, button, a):focus-visible { outline: 2px solid #5ae6a0; outline-offset: 2px; }
+.mh-checkout .mh-checkout-product { padding: 14px; gap: 12px; }
+.mh-checkout .mh-checkout-product > div:last-child { max-width: 100%; }
+.mh-checkout #checkout-form + div { padding-top: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+@container checkout-viewport (width < 20rem) {
+  .mh-checkout #checkout-form + div svg { width: 16px; height: 16px; flex: none; }
+  .mh-checkout #checkout-form + div :is(div, span) { gap: 6px; }
+}
+.mh-checkout .mh-checkout-product > div:first-child { gap: 12px; }
+.mh-checkout .mh-checkout-product .select-none { padding-inline: 14px; height: auto; min-height: 40px; }
+.mh-checkout .mh-recipient > span { position: absolute; right: .75rem; top: 50%; transform: translateY(-50%); }
+.mh-checkout .mh-recipient input { min-height: max(56px, 1.8em); }
+.mh-checkout #checkout-form dl > div { flex-wrap: wrap; row-gap: 4px; }
+.mh-checkout #checkout-form dd { margin-left: auto; word-break: normal; }
+.mh-checkout #checkout-form + div a { flex: none; }
+.mh-checkout [form="checkout-form"] { padding-inline: 12px; min-height: max(48px, 1.7rem); }
+@container review (width < 16.5rem) {
+  .mh-checkout .mh-checkout-product { flex-wrap: wrap; }
+  .mh-checkout .mh-checkout-product > div:last-child { margin-left: auto; }
+  .mh-checkout .mh-recipient > span {
+    position: static; transform: none;
+    display: flex; justify-content: flex-end; padding-top: 8px; line-height: 1.4;
+  }
+  .mh-checkout .mh-recipient input { padding-inline: 36px 8px; }
+  .mh-checkout .mh-recipient > svg { width: 16px; height: 16px; left: 12px; top: max(28px, .9rem); }
+  .mh-checkout [aria-labelledby="checkout-confirm"] { padding: 14px; }
+}
+@container review (width < 14rem) {
+  .mh-checkout .mh-checkout-product > div:first-child { flex-wrap: wrap; }
+  .mh-checkout .mh-checkout-product h4 { text-wrap: balance; }
+  .mh-checkout .mh-recipient > svg { display: none; }
+  .mh-checkout .mh-recipient input { padding-inline: 8px; letter-spacing: normal; }
+}
+@container checkout-viewport (width < 16rem) {
+  .mh-checkout .mh-sheet > :first-child { padding-block: 12px 8px; }
+  .mh-checkout [form="checkout-form"] { padding-inline: 6px; }
+}
+@container checkout-viewport (height < 22rem) {
+  .mh-checkout .mh-sheet { overflow-y: auto; overscroll-behavior: contain; display: block; }
+  .mh-checkout #checkout-form, .mh-checkout .mh-sheet > .overflow-y-auto { overflow: visible; }
+}

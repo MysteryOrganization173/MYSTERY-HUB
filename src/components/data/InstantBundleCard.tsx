@@ -65,7 +65,7 @@ export const InstantBundleCard: React.FC<InstantBundleCardProps> = ({ product, o
   const conditions = (
     <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 mt-1">
       {info.categoryKey === 'data' ? <span className="text-xs font-semibold text-slate-300">Standard data</span> : (
-        <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-semibold ${tone.chip}`}>
+        <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[0.6875rem] font-semibold ${tone.chip}`}>
           <CategoryIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
           {info.restrictionNote || info.categoryLabel}
         </span>
@@ -148,8 +148,8 @@ export const InstantBundleCard: React.FC<InstantBundleCardProps> = ({ product, o
       <span className="shrink-0 flex flex-col items-end gap-2">
         <span className="text-right">
           <Money ghc={product.retailPriceGhc} text="text-lg min-[360px]:text-xl" />
-          {fee ? <span className="block text-[11px] text-slate-400 mt-1 tabular-nums">+ {ghs(fee)} fee</span> : null}
-          {hasReferencePrice && <span className="block text-[11px] text-slate-400 tabular-nums">Network price {ghs(product.networkReferencePriceGhc!)}</span>}
+          {fee ? <span className="block text-[0.6875rem] text-slate-400 mt-1 tabular-nums">+ {ghs(fee)} fee</span> : null}
+          {hasReferencePrice && <span className="block text-[0.6875rem] text-slate-400 tabular-nums">Network price {ghs(product.networkReferencePriceGhc!)}</span>}
         </span>
         <span aria-hidden="true" className={`mh-buy min-h-11 px-3.5 rounded-xl border font-bold text-sm flex items-center gap-1 ${isOutOfStock
           ? 'border-slate-700 bg-slate-800 text-slate-500'

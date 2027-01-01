@@ -296,7 +296,7 @@ export const CheckoutModal: React.FC = () => {
     return (
       <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Purchases paused"
         style={{ top: viewport.top, height: viewport.height || undefined }}
-        className="mh-sheet-backdrop fixed inset-x-0 top-0 h-dvh z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/75 backdrop-blur-sm">
+        className="mh-sheet-backdrop mh-checkout fixed inset-x-0 top-0 h-dvh z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/75 backdrop-blur-sm">
         <div data-sheet-mood="serious" className="mh-sheet relative w-full max-w-[calc(100vw-1rem)] mx-auto sm:max-w-md bg-[#0f151b] border border-slate-700/70 border-b-0 sm:border-b rounded-t-[1.5rem] sm:rounded-[1.5rem] shadow-2xl overflow-hidden text-slate-100 max-h-[calc(100%-0.75rem)] sm:max-h-[92dvh] flex flex-col">
           <div className="relative flex items-center justify-between gap-3 px-4 sm:px-5 pt-3 pb-2 shrink-0">
             <span aria-hidden="true" className="sm:hidden absolute left-1/2 top-1.5 -translate-x-1/2 h-1 w-10 rounded-full bg-slate-700" />
@@ -306,7 +306,7 @@ export const CheckoutModal: React.FC = () => {
             </button>
           </div>
           <div className="overflow-y-auto px-4 sm:px-5 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3">
-            <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center gap-3">
+            <div className="mh-checkout-product p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center gap-3">
               <NetworkBrandBadge network={checkoutBundle.network} size="lg" />
               <div className="min-w-0">
                 <p className="font-bold text-white leading-tight">{productLabel}</p>
@@ -593,14 +593,14 @@ export const CheckoutModal: React.FC = () => {
       aria-modal="true"
       aria-label="Review your purchase"
       style={{ top: viewport.top, height: viewport.height || undefined }}
-      className="mh-sheet-backdrop fixed inset-x-0 top-0 h-dvh z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/75 backdrop-blur-sm"
+      className="mh-sheet-backdrop mh-checkout fixed inset-x-0 top-0 h-dvh z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/75 backdrop-blur-sm"
     >
       <div data-sheet-mood={preflightIssue || serverError || paymentClosed || recoveryOnly || activeMtnConflict || quoteError || flexiError ? 'serious' : undefined} className="mh-sheet relative w-full max-w-[calc(100vw-1rem)] mx-auto sm:max-w-md bg-[#0f151b] border border-slate-700/70 border-b-0 sm:border-b rounded-t-[1.5rem] sm:rounded-[1.5rem] shadow-2xl overflow-hidden text-slate-100 max-h-[calc(100%-0.75rem)] sm:max-h-[92dvh] flex flex-col">
         {/* Header */}
         <div className="relative flex items-center justify-between gap-3 px-4 sm:px-5 pt-3 pb-2 shrink-0">
           <span aria-hidden="true" className="sm:hidden absolute left-1/2 top-1.5 -translate-x-1/2 h-1 w-10 rounded-full bg-slate-700" />
           <div className="min-w-0 pt-1">
-            <h3 className="font-semibold text-base text-white truncate">
+            <h3 className="font-semibold text-base text-white">
               {awaitingPayment ? 'Complete your payment' : paymentClosed ? 'Payment not completed' : 'Review your purchase'}
             </h3>
           </div>
@@ -619,7 +619,7 @@ export const CheckoutModal: React.FC = () => {
         <form id="checkout-form" onSubmit={handleSubmit} noValidate className="overflow-y-auto px-4 sm:px-5 pb-4 space-y-4 flex-1 overscroll-contain">
           {walletBusy&&<p role="status" className="text-sm text-[#00c365]">Placing your order…</p>}
           {/* 1. Bundle / Airtime Summary Card */}
-          <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-3">
+          <div className="mh-checkout-product p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <NetworkBrandBadge network={checkoutBundle.network} size="lg" />
               <div className="min-w-0">
@@ -627,7 +627,7 @@ export const CheckoutModal: React.FC = () => {
                   {isRegularData ? <>{checkoutBundle.dataAmount} Data Bundle</> : productLabel}
                   {isInstantBundle && <Zap aria-hidden="true" className="inline w-3.5 h-3.5 ml-1 text-amber-400 fill-amber-400 align-[-2px]" />}
                 </h4>
-                <p className="text-xs text-slate-400 mt-0.5 truncate">
+                <p className="text-xs text-slate-400 mt-0.5">
                   {currentNetwork.name}
                   {validity ? ` · ${validity}` : isInstantBundle && instantInfo?.restrictionNote ? ` · ${instantInfo.restrictionNote}` : isAirtime ? ' · Airtime credit' : ''}
                 </p>
@@ -714,7 +714,7 @@ export const CheckoutModal: React.FC = () => {
                   {instantInfo.badgeEmoji && <span>{instantInfo.badgeEmoji}</span>}
                   <span>{instantInfo.categoryLabel} Notice</span>
                 </div>
-                <p className="text-[11px] leading-relaxed opacity-90">
+                <p className="text-[0.6875rem] leading-relaxed opacity-90">
                   {instantInfo.isMidnight
                     ? 'Midnight-only data. This bundle is valid exclusively during network midnight hours and is not intended for regular daytime browsing.'
                     : instantInfo.isVideo
@@ -788,7 +788,7 @@ export const CheckoutModal: React.FC = () => {
 
                   {instantAlternative && <p className="text-sm text-slate-300">Instant Bundles may use a different fulfillment process. Availability does not guarantee this recipient will qualify; their own checkout checks still apply.</p>}
                   {preflightIssue.supportingNote && (
-                    <p className="text-[11px] text-slate-400 pt-1 leading-relaxed">
+                    <p className="text-[0.6875rem] text-slate-400 pt-1 leading-relaxed">
                       {preflightIssue.supportingNote}
                     </p>
                   )}
@@ -885,7 +885,7 @@ export const CheckoutModal: React.FC = () => {
           {!awaitingPayment && <>
           {/* 2. Recipient Phone Input */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2 min-h-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 min-h-6">
               <label htmlFor="checkout-phone" className="block text-sm font-semibold text-slate-100">
                 {isAirtime ? 'Send airtime to' : 'Send data to'}
                 {recipientOrigin && phoneComplete && <span className="ml-1.5 text-xs font-normal text-slate-400">· {recipientOrigin === 'account' ? 'your account number' : 'the number you chose'}</span>}
@@ -896,7 +896,7 @@ export const CheckoutModal: React.FC = () => {
                   className="shrink-0 min-h-9 px-2 -mr-2 rounded-lg text-xs font-semibold text-[#44df95] hover:text-white cursor-pointer">Change number</button>
               )}
             </div>
-            <div className="relative">
+            <div className="mh-recipient relative">
               <PhoneIcon aria-hidden="true" className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 ref={phoneInputRef}
@@ -915,7 +915,7 @@ export const CheckoutModal: React.FC = () => {
                 className={`w-full bg-[#0a0e12] border rounded-2xl pl-10 pr-24 min-h-14 text-white text-lg font-semibold tracking-wide tabular-nums placeholder:font-normal placeholder:text-slate-600 focus:outline-none focus:ring-2 transition-colors ${phoneError ? 'border-rose-500/70 focus:ring-rose-500/40' : networkMismatch ? 'border-amber-500/60 focus:ring-amber-500/30' : 'border-slate-700 focus:border-[#00c365] focus:ring-[#00c365]/30'}`}
               />
               {phoneComplete && detectedNet && (
-                <span className={`absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 text-xs font-semibold ${networkMismatch ? 'text-amber-300' : 'text-emerald-400'}`}>
+                <span className={`inline-flex items-center gap-1 text-xs font-semibold ${networkMismatch ? 'text-amber-300' : 'text-emerald-400'}`}>
                   {networkMismatch ? <AlertTriangle className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
                   {detectedNet === 'airteltigo' ? 'AT' : detectedName.replace(' Ghana', '')}
                 </span>
@@ -1057,7 +1057,7 @@ export const CheckoutModal: React.FC = () => {
           </button>
           )}
           {isInitializing && !awaitingPayment && <p role="status" className="text-xs text-center text-slate-400">{isSlowPreparation ? 'Your connection seems slow. Please wait and avoid starting another payment.' : 'Your checkout is being prepared. Please wait and avoid starting another payment.'}</p>}
-          <div className="flex items-center justify-between gap-3 text-[11px] text-slate-500">
+          <div className="flex items-center justify-between gap-3 text-[0.6875rem] text-slate-500">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
               {paymentsPaused ? paymentPausedMessage : paymentMethod==='wallet'?'Pay from your Mystery Wallet.':'Secure checkout powered by Paystack.'}

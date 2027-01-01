@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./components/checkout/checkoutReading.css";
 
 @layer base {
   :root {
@@ -303,3 +304,47 @@ html.mh-isolated-preview, html.mh-isolated-preview body { overscroll-behavior-y:
 .mh-season-home-wait { min-height: 100vh; min-height: 100svh; background: radial-gradient(60% 50% at 70% 30%, #1d3b2c, transparent 70%), radial-gradient(50% 40% at 20% 90%, #3a1420, transparent 70%), #07110d; }
 /* The signed-in variant (and a returning customer's session check): their page leads with compact cards. */
 .mh-season-home-wait.is-member { background: radial-gradient(58% 44% at 86% 0%, #164a35, transparent 70%), radial-gradient(42% 40% at 0% 6%, #4c132440, transparent 70%), #050d0a; }
+
+/* Responsive reading tokens. Opt in at the surface, never change the root. */
+:is(.mh-ds, .mh-checkout) {
+  --mh-caption: .75rem;
+  --mh-body: .875rem;
+  --mh-input: max(16px, 1rem);
+  --mh-control: max(44px, 1.7rem);
+}
+@media (max-width: 639px) {
+  .mh-app :is(.mh-ds, .mh-checkout) input:is([type=tel], [type=email], [type=search], [type=text], [type=number]) {
+    font-size: var(--mh-input);
+  }
+}
+
+/* Only the Data journey opts into compact navigation. A container query
+   responds to the actual root size, including browser text preferences. */
+.mh-app:has(.mh-ds) > header { container: shop-header / inline-size; }
+.mh-app:has(.mh-ds) > header > .max-w-7xl { height: auto; min-height: 64px; }
+.mh-app:has(.mh-ds) .mh-mobile-menu { height: calc(100dvh - 100%); }
+.mh-app:has(.mh-ds) .mh-menu-link span { white-space: normal; overflow-wrap: anywhere; }
+.mh-app:has(.mh-ds) .mh-menu-auth { flex-wrap: wrap; }
+.mh-app:has(.mh-ds) .mh-menu-auth button { flex-basis: max-content; }
+@container shop-header (width < 64rem) {
+  header > div nav[aria-label="Main"], header .relative:has(> [aria-controls="data-account-navigation"]) { display: none; }
+  header .mh-menu-trigger { display: flex; }
+  header .mh-mobile-menu { display: flex; }
+}
+@container shop-header (width < 28rem) {
+  header > .max-w-7xl { padding-inline: 12px; gap: 4px; }
+  header > .max-w-7xl .mh-login { display: none; }
+  header > .max-w-7xl .mh-signup { white-space: normal; }
+}
+@container shop-header (width < 20rem) {
+  header .mh-menu-trigger { min-width: 44px; min-height: 44px; padding: 6px; }
+  header .mh-menu-trigger svg { width: 20px; height: 20px; }
+  header > .max-w-7xl .mh-signup { display: none; }
+}
+.mh-app:has(.mh-ds) .mh-bottom-nav-row { height: auto; min-height: 64px; }
+.mh-app:has(.mh-ds) .mh-bottom-nav-label { white-space: normal; overflow-wrap: anywhere; text-align: center; }
+.mh-app:has(.mh-ds) :is(footer, .mh-season-preview) { overflow-wrap: anywhere; }
+.mh-app:has(.mh-ds) .xs-footer .xs-footer-whatsapp .xs-nowrap { white-space: normal; }
+@media (max-width: 767px) {
+  .mh-app:has(.mh-ds) > footer { padding-bottom: calc(max(80px, 4.5rem) + env(safe-area-inset-bottom, 0px)); }
+}
