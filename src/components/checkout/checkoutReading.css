@@ -40,6 +40,10 @@
 .mh-checkout #checkout-form dd { margin-left: auto; word-break: normal; }
 .mh-checkout #checkout-form + div a { flex: none; }
 .mh-checkout [form="checkout-form"] { padding-inline: 12px; min-height: max(48px, 1.7rem); }
+/* Leave space for extra letter and word spacing before the badge moves below. */
+@container review (16.5rem <= width < 18rem) {
+  .mh-checkout .mh-recipient input { padding-right: 5.5rem; }
+}
 @container review (width < 16.5rem) {
   .mh-checkout .mh-checkout-product { flex-wrap: wrap; }
   .mh-checkout .mh-checkout-product > div:last-child { margin-left: auto; }
