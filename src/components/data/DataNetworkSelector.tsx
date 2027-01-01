@@ -28,7 +28,7 @@ export function DataNetworkSelector({ value, onChange, counts, paused, delayed }
         className="mh-ds-net min-h-11 min-w-0 px-1.5 sm:px-3 text-xs sm:text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         style={on ? { color: network.ink } : undefined}>
         <span className="hidden min-[360px]:inline-block mh-ds-net-dot" aria-hidden="true" style={{ backgroundColor: on ? network.ink : network.color }} />
-        <span className="truncate">{network.label}</span>
+        <span>{network.label}</span>
         {isPaused || isDelayed ? <span className={isPaused ? 'mh-ds-net-paused' : 'mh-ds-net-paused is-delayed'} aria-hidden="true" title={isPaused ? 'Under maintenance' : 'May be slower than usual'} />
           : counts?.[network.id] !== undefined && <span className="mh-ds-net-count hidden sm:inline" aria-hidden="true">{counts[network.id]}</span>}
       </button>;

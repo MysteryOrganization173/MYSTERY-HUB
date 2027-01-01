@@ -35,6 +35,7 @@
   --ds-radius: 18px;
   --ds-ease: cubic-bezier(.2, .8, .2, 1);
   --ds-spring: cubic-bezier(.34, 1.3, .5, 1);
+  overflow-wrap: anywhere;
   --ds-heading: var(--font-heading, 'Outfit', sans-serif);
   position: relative;
   isolation: isolate;
@@ -61,7 +62,7 @@
 .mh-ds .mh-ds-hero-body { grid-area: body; min-width: 0; }
 .mh-ds .mh-ds-eyebrow { margin: 0 0 4px; font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ds-accent-text); }
 .mh-ds .mh-ds-title { margin: 0; font-family: var(--ds-heading); font-size: clamp(1.6rem, 7.4vw, 2.6rem); font-weight: 800; line-height: 1.02; letter-spacing: -.03em; color: var(--ds-ink); }
-.mh-ds .mh-ds-lede { margin: 8px 0 0; max-width: 36rem; font-size: .875rem; line-height: 1.5; color: var(--ds-soft); }
+.mh-ds .mh-ds-lede { margin: 8px 0 0; max-width: 36rem; font-size: var(--mh-body); line-height: 1.5; color: var(--ds-soft); }
 .mh-ds .mh-ds-assure { display: none; }
 .mh-ds .mh-ds-wide { display: none; }
 @media (min-width: 640px) { .mh-ds .mh-ds-narrow { display: none; } }
@@ -85,7 +86,7 @@
 }
 .mh-ds .mh-ds-journey svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--ds-accent-text); }
 .mh-ds .mh-ds-journey strong { color: var(--ds-ink); font-weight: 650; }
-.mh-ds .mh-ds-journey-phone { color: var(--ds-ink); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mh-ds .mh-ds-journey-phone { color: var(--ds-ink); font-weight: 650; font-variant-numeric: tabular-nums; }
 
 @media (min-width: 640px) {
   .mh-ds .mh-ds-hero { grid-template-columns: minmax(0, 1fr) 190px; grid-template-areas: "copy art" "offer art" "body art" "journey art"; align-items: start; padding: 26px 26px 20px; }
@@ -135,8 +136,8 @@
 .mh-ds .mh-ds-mode small { display: none; }
 @media (max-width: 399px) { .mh-ds .mh-ds-mode svg { display: none; } .mh-ds .mh-ds-mode { padding: 0 6px; } }
 @media (min-width: 768px) {
-  .mh-ds .mh-ds-modes { flex: 0 0 auto; width: 34rem; }
-  .mh-ds .mh-ds-mode { flex-direction: column; gap: 0; min-height: 52px; line-height: 1.15; }
+  .mh-ds .mh-ds-modes { flex: 0 0 auto; width: min(100%, 34rem); }
+  .mh-ds .mh-ds-mode { flex-direction: column; gap: 0; min-height: 52px; line-height: 1.15; white-space: normal; }
   .mh-ds .mh-ds-mode small { display: block; font-size: .6875rem; font-weight: 500; opacity: .72; }
 }
 .mh-ds .mh-ds-afa {
@@ -239,11 +240,11 @@
   background: radial-gradient(180px circle at var(--mx, 50%) var(--my, 0%), color-mix(in srgb, var(--net) 16%, transparent), transparent 70%);
 }
 @media (hover: hover) { .mh-ds .mh-ds-tile:hover .mh-ds-tile-light { opacity: 1; } }
-.mh-ds .mh-ds-tile-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 20px; }
+.mh-ds .mh-ds-tile-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 20px; flex-wrap: wrap; }
 .mh-ds .mh-ds-tile-net { display: inline-flex; align-items: center; gap: 5px; font-size: .6875rem; font-weight: 800; letter-spacing: .04em; color: var(--ds-soft); }
 .mh-ds .mh-ds-tile-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--net); box-shadow: 0 0 8px -1px var(--net); }
 .mh-ds .mh-ds-tile-flag {
-  max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 7px; border-radius: 999px;
+  max-width: 100%; padding: 2px 7px; border-radius: 999px;
   font-size: .625rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
   color: #ffd76a; background: #ffcc0014; border: 1px solid #ffcc0040;
 }
@@ -252,13 +253,13 @@
 .mh-ds .mh-ds-tile-meta.is-campaign { color: var(--ds-campaign); font-weight: 700; }
 .mh-ds .mh-ds-tile-size { display: flex; align-items: baseline; gap: 2px; margin-top: 10px; font-family: var(--ds-heading); font-size: clamp(1.9rem, 9vw, 2.35rem); font-weight: 800; line-height: .95; letter-spacing: -.035em; color: var(--ds-ink); font-variant-numeric: tabular-nums; }
 .mh-ds .mh-ds-tile-unit { font-size: .5em; font-weight: 700; letter-spacing: 0; color: var(--ds-soft); }
-.mh-ds .mh-ds-tile-meta { margin-top: 4px; font-size: .75rem; color: var(--ds-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mh-ds .mh-ds-tile-meta { margin-top: 4px; font-size: var(--mh-caption); color: var(--ds-muted); }
 .mh-ds .mh-ds-tile-foot { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px; margin-top: auto; padding-top: 12px; }
 /* A price is never clipped: when a long price and Buy do not fit side by side, Buy moves under it. */
 .mh-ds .mh-ds-tile-price { display: flex; flex-direction: column; flex: 1 1 auto; min-width: max-content; line-height: 1.1; }
 .mh-ds .mh-ds-tile-buy { margin-left: auto; }
 .mh-ds .mh-ds-tile-price del { font-size: .6875rem; color: var(--ds-muted); font-variant-numeric: tabular-nums; }
-.mh-ds .mh-ds-tile-price strong { font-size: 1.05rem; font-weight: 800; letter-spacing: -.02em; color: var(--ds-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mh-ds .mh-ds-tile-price strong { font-size: 1.05rem; font-weight: 800; letter-spacing: -.02em; color: var(--ds-ink); font-variant-numeric: tabular-nums; }
 .mh-ds .mh-ds-tile-price strong.is-offer { color: var(--ds-offer); }
 .mh-ds .mh-ds-tile-price small { margin-top: 2px; font-size: .6875rem; line-height: 1.25; }
 .mh-ds .mh-ds-tile-price small.is-offer { color: #a7f3d0; }
@@ -270,7 +271,7 @@
 .mh-ds .mh-ds-tile-buy-word { display: none; }
 .mh-ds .mh-ds-tile-buy svg { transition: transform .3s var(--ds-spring); }
 @media (min-width: 360px) { .mh-ds .mh-ds-tile-buy { width: 40px; height: 40px; border-radius: 13px; } .mh-ds .mh-ds-tile-price strong { font-size: 1.2rem; } }
-@media (min-width: 1024px) { .mh-ds .mh-ds-tile-buy { width: auto; padding: 0 11px; } .mh-ds .mh-ds-tile-buy-word { display: inline; } }
+@media (min-width: 1024px) { .mh-ds .mh-ds-tile-buy { width: auto; height: auto; min-height: 40px; padding: 0 11px; } .mh-ds .mh-ds-tile-buy-word { display: inline; } }
 @media (hover: hover) {
   .mh-ds .mh-ds-tile:hover .mh-ds-tile-buy { background: var(--ds-accent); border-color: var(--ds-accent); color: var(--ds-accent-ink); box-shadow: 0 8px 18px -10px var(--ds-thumb-shadow); }
   .mh-ds .mh-ds-tile:hover .mh-ds-tile-buy svg { transform: translateX(2px); }
@@ -339,10 +340,74 @@
 
 /* 3.7 closeout · the line under the store title: a fixed height (the Welcome Offer pill's), holding the offer or a
    plain reassurance, so the server's answer never moves the page (replaces the 3.6.2 note above the panel). */
-.mh-ds .mh-ds-offer-slot { grid-area: offer; display: flex; align-items: center; min-width: 0; height: 28px; margin-top: 8px; }
+.mh-ds .mh-ds-offer-slot { grid-area: offer; display: flex; align-items: center; min-width: 0; height: 28px; min-height: min-content; margin-top: 8px; }
 .mh-ds .mh-ds-offer-default { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: .875rem; line-height: 1.3; color: var(--ds-soft); }
 .mh-ds .mh-ds-offer-default svg { width: 15px; height: 15px; flex: none; color: var(--ds-accent-text); }
 
 /* 3.6.3 · a network under maintenance: a small amber marker on its chip (the chip stays selectable and explains itself). */
 .mh-ds .mh-ds-net-paused { display: inline-block; flex-shrink: 0; width: 7px; height: 7px; margin-left: 4px; border-radius: 99px; background: #f2c46d; box-shadow: 0 0 0 2px #f2c46d33; }
 .mh-ds .mh-ds-net-paused.is-delayed { background: #7cc8ff; box-shadow: 0 0 0 2px #7cc8ff33; }
+
+/* Keep the original gutters and tile count until the price and quantity need
+   more space. The thresholds refer to usable group width at the reader's size. */
+.mh-ds > .max-w-7xl {
+  container: catalogue / inline-size;
+  padding-inline: 16px;
+  max-width: 1280px;
+}
+@media (min-width: 640px) { .mh-ds > .max-w-7xl { padding-inline: 24px; } }
+@media (min-width: 1024px) { .mh-ds > .max-w-7xl { padding-inline: 32px; } }
+.mh-ds .mh-wa-line { white-space: normal; }
+.mh-ds .mh-wa-line .mh-wa-text { overflow: visible; }
+.mh-ds .mh-ds-group-head { flex-wrap: wrap; }
+.mh-ds .mh-ds-tile-net { flex-shrink: 0; }
+/* Cap intrinsic content at the tile width, so even a long promotion
+   can wrap once the Buy action has moved to a separate row. */
+.mh-ds .mh-ds-tile { container: tile / inline-size; }
+.mh-ds .mh-ds-tile-price > * { max-width: 100cqi; }
+.mh-ds .mh-ds-tile-price .whitespace-nowrap { flex-wrap: wrap; }
+.mh-ds .mh-ds-net { min-height: var(--mh-control); }
+@media (max-width: 639px) {
+  .mh-ds .mh-chip-scroll { margin-left: -16px; padding-left: 16px; }
+  .mh-ds .mh-chip-scroll:has(.mh-ds-modes) { margin-right: -16px; padding-right: 16px; }
+}
+/* A larger browser default can move the framework's rem-based sm breakpoint.
+   Keep the chip strip in sync with this page's physical gutters. */
+@media (min-width: 640px) {
+  .mh-ds .mh-chip-scroll { margin-inline: 0; padding-inline: 0; }
+}
+@container data-plans (17rem <= width < 26rem) {
+  .mh-ds .mh-ds-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container data-plans (26rem <= width < 35rem) {
+  @media (min-width: 1024px) {
+    .mh-ds .mh-ds-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  }
+}
+@container catalogue (width < 27rem) {
+  .mh-ds .mh-ds-net-count { display: none; }
+  .mh-ds .mh-ds-panel { flex-wrap: wrap; }
+  .mh-ds .mh-ds-panel > * { max-width: 100%; }
+}
+@container catalogue (width < 20rem) {
+  .mh-ds .mh-ds-net { column-gap: 4px; padding-inline: 4px; }
+}
+@container catalogue (width < 18rem) {
+  .mh-ds .mh-chip-scroll[role="group"] { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); overflow: visible; mask-image: none; }
+  .mh-ds .mh-ds-chip { white-space: normal; max-width: 100%; padding-inline: 4px; }
+  .mh-ds .mh-ds-instant { padding: 14px; }
+  .mh-ds .mh-ds-instant [aria-label="Quick amounts"] { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .mh-ds .mh-ds-instant [aria-label="Close amount"] { margin-right: 0; }
+  .mh-ds .mh-ds-instant .whitespace-nowrap { flex-wrap: wrap; }
+  .mh-ds .mh-ds-nets { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .mh-ds .mh-ds-nets-thumb { display: none; }
+  .mh-ds .mh-ds-net[aria-pressed="true"] { background: var(--net-color); }
+  .mh-ds .mh-ds-mode { white-space: normal; }
+  .mh-ds .mh-ds-mode svg { display: none; }
+  .mh-ds .mh-ds-hero { grid-template-columns: minmax(0,1fr); grid-template-areas: "copy" "offer" "body" "journey"; }
+  .mh-ds .mh-ds-hero-art { display: none; }
+}
+.mh-ds .mh-ds-instant { flex-wrap: wrap; }
+.mh-ds button.mh-ds-instant > :nth-child(2) { flex-basis: 6rem; }
+.mh-ds button.mh-ds-instant > :last-child { max-width: 100%; margin-left: auto; }
+.mh-ds [aria-label="Quick amounts"], .mh-ds .mh-ds-total { flex-wrap: wrap; }
