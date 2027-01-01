@@ -375,8 +375,18 @@ test('approved expansion updates all 39 in one validated save, preserving the ac
   assert.equal(guest.totalMinor,p.amountPesewas);
   assert.equal(member.totalMinor,p.amountPesewas-100);
  }
- const {campaign}=await C.catalog();
- assert.equal(campaign?.maxSavingPercent,14);
+ at('2026-12-31T23:59:59Z');
+ const december=await C.catalog();
+ assert.equal(december.campaign?.maxSavingPercent,14);
+ assert.equal(december.campaign?.label,'December Special');
+ for(const time of ['2027-01-01T00:00:00Z','2027-01-04T23:59:59Z']) {
+  at(time);
+  const january=await C.catalog();
+  assert.equal(january.version,december.version);
+  assert.deepEqual(january.campaign,{...december.campaign,label:'New Year Special',title:'New Year Specials',serverTime:new Date(time).toISOString()});
+  assert.deepEqual(january.products,december.products.map(p=>({...p,campaign:{...p.campaign,label:'New Year Special'}})));
+  assert.equal((await C.quote('mtn-1gb')).campaign?.label,'New Year Special');
+ }
  at('2027-01-05T00:00:00Z');
  assert.ok((await C.catalog()).products.every(p=>p.amountPesewas===DIRECT_RETAIL_MINOR[p.id] && !p.campaign));
 });

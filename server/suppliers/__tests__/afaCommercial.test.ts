@@ -147,6 +147,10 @@ test('"Up to 33%" only while the AFA December price applies and AFA can be bough
  available=false;assert.equal((await C.withAfaHeadline(await C.catalog())).campaign!.maxSavingPercent,14,'AFA unavailable: back to 14%');
  available=true;await FinanceStore.transaction('admin',tx=>tx.saveConfig('direct-campaign',{...DIRECT_CAMPAIGN_DEFAULT,enabled:false,version:'data-off'}));
  const afaOnly=(await C.withAfaHeadline(await C.catalog())).campaign!;assert.equal(afaOnly.maxSavingPercent,33);assert.equal(afaOnly.title,'December Specials');
+ at('2027-01-01T00:00:00Z');
+ await activeConfig({cost:confirmedCost(1500,'2026-12-31T12:00:00Z')});
+ const january=(await C.withAfaHeadline(await C.catalog())).campaign!;
+ assert.equal(january.label,'New Year Special');assert.equal(january.title,'New Year Specials');
  const json=await (await request('/commercial/products','GET',undefined,'')).json();assert.equal(json.campaign?.maxSavingPercent,33,'the gate plus verified AFA availability permits the public headline');
 });
 

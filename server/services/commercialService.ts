@@ -24,7 +24,7 @@ import type { OrderRecord } from '../types/orders.js';
 import { PaystackServerService } from './paystackService.js';
 import { FinanceService, operationKey } from './financeService.js';
 import { FulfilmentService } from './fulfilmentService.js';
-import { normalizeCampaign, campaignPriceFor, campaignState, campaignHeadlinePercent, isCampaignDate, DECEMBER_2026_APPROVED_PLAN, campaignPlanDifferences, campaignEndsAt, campaignValueWarnings, type DirectCampaignConfig } from '../../shared/directCampaign.js';
+import { normalizeCampaign, campaignDisplayName, campaignPriceFor, campaignState, campaignHeadlinePercent, isCampaignDate, DECEMBER_2026_APPROVED_PLAN, campaignPlanDifferences, campaignEndsAt, campaignValueWarnings, type DirectCampaignConfig } from '../../shared/directCampaign.js';
 import { accraDate } from '../../shared/seasonal.js';
 import { ServiceControlService } from './serviceControlService.js';
 import { AfaService } from './afaService.js';
@@ -53,6 +53,7 @@ export class CommercialService {
   static now=()=>new Date();
   static async catalog(tx?:FinanceTx) {
     const prices=await config('direct-pricing',tx),campaign=await campaignConfig(tx),now=CommercialService.now(),paused=await ServiceControlService.blockedNetworks('data',tx);
+    const {label,title}=campaignDisplayName(campaign,now);
     const products=directCatalogue.filter(entry=>!entry.requiresFunding || supplierFundingEnabled()).map(({product:p})=>{
       const setting=prices.products[p.id],standardMinor=setting?.retailMinor??p.amountPesewas;
       // A campaign price applies only while the campaign is enabled and today (Accra) is inside its dates; otherwise
@@ -61,13 +62,13 @@ export class CommercialService {
       // 3.6.3: a network whose Data is paused in the Service Control Center leaves the catalogue exactly like a product
       // switched off in Admin, so quotes, payment starts, reorders and the assistant refuse it; existing orders are untouched.
       return {...p,amountPesewas,priceGhc:amountPesewas/100,isActive:p.isActive&&(setting?.enabled??true)&&!paused.has(p.network),
-        ...(campaignMinor!==null?{standardPesewas:standardMinor,campaign:{id:campaign.id,label:campaign.label,endDate:campaign.endDate,stacksWithWelcome:campaign.stacksWithWelcome,revision:campaign.version}}:{})};
+        ...(campaignMinor!==null?{standardPesewas:standardMinor,campaign:{id:campaign.id,label,endDate:campaign.endDate,stacksWithWelcome:campaign.stacksWithWelcome,revision:campaign.version}}:{})};
     }).filter(p=>p.isActive);
     const applied=products.some(p=>p.standardPesewas!==undefined);
     // The campaign revision joins the pricing revision while it applies, so a quote from before a start, end or
     // campaign change is refused at payment and the customer reviews the new total.
     return {version:applied?`${prices.version}~${campaign.version}`:prices.version,products,
-      ...(applied?{campaign:{id:campaign.id,label:campaign.label,title:campaign.title,endDate:campaign.endDate,endsAt:campaignEndsAt(campaign),serverTime:now.toISOString(),maxSavingPercent:campaignHeadlinePercent(products)}}:{})};
+      ...(applied?{campaign:{id:campaign.id,label,title,endDate:campaign.endDate,endsAt:campaignEndsAt(campaign),serverTime:now.toISOString(),maxSavingPercent:campaignHeadlinePercent(products)}}:{})};
   }
   static async eligibility(tx:FinanceTx) {
     // Re-read and lock identity: middleware/cached profiles never establish eligibility.
@@ -259,7 +260,7 @@ export class CommercialService {
     const price=await CommercialService.afaCheckoutQuote().catch(()=>null);
     if (!price?.available || !price.campaign || price.standardMinor===null || price.totalMinor===null) return catalog;
     const percent=savingPercent(price.standardMinor,price.totalMinor),now=CommercialService.now(),c=catalog.campaign;
-    return {...catalog,campaign:c?{...c,maxSavingPercent:Math.max(c.maxSavingPercent??0,percent)}:{id:price.campaign.id,label:price.campaign.label,title:'December Specials',endDate:price.campaign.endDate,endsAt:campaignEndsAt({endDate:price.campaign.endDate}),serverTime:now.toISOString(),maxSavingPercent:percent}};
+    return {...catalog,campaign:c?{...c,maxSavingPercent:Math.max(c.maxSavingPercent??0,percent)}:{id:price.campaign.id,label:price.campaign.label,title:`${price.campaign.label}s`,endDate:price.campaign.endDate,endsAt:campaignEndsAt({endDate:price.campaign.endDate}),serverTime:now.toISOString(),maxSavingPercent:percent}};
   }
   static async afaAdmin(prices:any) {
     const cfg=await afaConfig(),now=CommercialService.now(),standard=AfaService.standardPriceMinor();
