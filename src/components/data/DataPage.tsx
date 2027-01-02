@@ -46,7 +46,8 @@ import { dataStoreSeasonAttributes } from '../../seasonal/Seasonal';
 const shortNetworkName = (id: NetworkId) => DATA_NETWORK_CHOICES.find(choice => choice.id === id)?.name || id;
 
 const NETWORK_ORDER: NetworkId[] = ['mtn', 'airteltigo', 'telecel'];
-const MODE_INDEX = { data: 0, instant: 1, airtime: 2 } as const;
+const MashupCatalogue=React.lazy(()=>import('./MashupCatalogue'));
+const MODE_INDEX = { data: 0, mashup:1, instant: 1, airtime: 2 } as const;
 /** Catalogue views already shown in this visit: returning to the page does not replay their entrance. */
 const seenCatalogViews = new Set<string>();
 
@@ -67,7 +68,11 @@ export const DataPage: React.FC = () => {
   const season = useSeason();
   const {mode} = useOperatingMode();
   const dataOnly = useWebsitePresentation() === "DATA_ONLY_WEBSITE" || mode === "DATA_ONLY";
-  const dataProductMode = dataOnly && requestedMode === "airtime" ? "data" : requestedMode;
+  const [preview]=useState(()=>typeof window!=='undefined'&&new URLSearchParams(location.search).get('service')==='mashup');
+  const [mashup,setMashup]=useState(preview);
+  const replacement=serviceStatus.mashupRelease==='public'||(preview&&serviceStatus.mashupRelease!=='off');
+  const dataProductMode = mashup&&replacement?'mashup':
+    (dataOnly&&requestedMode==='airtime'||replacement&&requestedMode==='instant')?'data':requestedMode;
 
   const [sizeFilter, setSizeFilter] = useState<'all' | 'small' | 'medium' | 'large'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -93,8 +98,15 @@ export const DataPage: React.FC = () => {
     setDataNetwork(network);
     revealCatalogue();
   };
-  const selectCatalogue = (next: 'instant' | 'data') => {
-    setDataProductMode(next);
+  const selectCatalogue = (next: 'instant' | 'data' | 'mashup') => {
+    setMashup(next==='mashup');
+    setDataProductMode(next==='mashup'?'data':next);
+    if(replacement){
+      const url=new URL(location.href);
+      if(next==='mashup')url.searchParams.set('service','mashup');
+      else {url.searchParams.delete('service');url.searchParams.delete('package');}
+      history.replaceState(history.state,'',url);
+    }
     revealCatalogue();
   };
 
@@ -151,6 +163,7 @@ export const DataPage: React.FC = () => {
 
   // Airtime selection with smooth scroll to airtime widget
   const handleSelectAirtime = () => {
+    setMashup(false);
     setDataProductMode('airtime');
     setTimeout(() => {
       smoothScrollToElement(airtimeSectionRef.current);
@@ -254,23 +267,23 @@ export const DataPage: React.FC = () => {
   const modeButton = 'mh-ds-mode';
 
   return (
-    <div className="mh-ds py-4 sm:py-8 text-slate-100" {...dataStoreSeasonAttributes(season)}>
+    <div className="mh-ds py-4 sm:py-8 text-slate-100" {...(dataProductMode==='mashup'?{}:dataStoreSeasonAttributes(season))}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
         <PendingPaymentBanner />
-        {sessionToken&&user?.role==='customer'&&<RecipientWatchPanel token={sessionToken} key={sessionToken}
+        {dataProductMode!=='mashup'&&sessionToken&&user?.role==='customer'&&<RecipientWatchPanel token={sessionToken} key={sessionToken}
           listedProducts={DATA_BUNDLES.map(item=>item.id)} purchase={id=>{
             const bundle=DATA_BUNDLES.find(item=>item.id===id);
             if(bundle)openCheckout(bundle);
           }}/>}
         {/* 3.7 closeout: the Welcome Offer sits in the title panel's own line under the store title (a slot that keeps
             its height whatever it holds), after payment recovery, so its server answer never moves the page. */}
-        <DataStoreHero mode={dataProductMode} offer={dataProductMode==='data'&&welcomeAdvertShown(welcomeOffer,directCatalogConfirmed())
-          ?<WelcomeAdvert variant="line" offer={welcomeOffer} bundles={DATA_BUNDLES} catalogConfirmed onCreateAccount={()=>openAuth('signup')}/>:null} />
+        {dataProductMode!=='mashup'&&<DataStoreHero mode={dataProductMode} offer={dataProductMode==='data'&&welcomeAdvertShown(welcomeOffer,directCatalogConfirmed())
+          ?<WelcomeAdvert variant="line" offer={welcomeOffer} bundles={DATA_BUNDLES} catalogConfirmed onCreateAccount={()=>openAuth('signup')}/>:null} replacement={replacement}/>}
 
         <div ref={chooser} className="space-y-2.5 sm:space-y-3 scroll-mt-4 md:scroll-mt-24">
           {/* 4 Product Mode Navigation Tabs / Discovery Shortcuts: one sliding indicator carries the active service. */}
           <div onFocus={revealFocusedChip} className="mh-chip-scroll items-center gap-2 -mx-4 px-4 sm:mx-0 sm:px-0">
-            <div role="group" aria-label="Choose a service" className="mh-ds-modes" style={{ '--mode': MODE_INDEX[dataProductMode], '--modes': dataOnly ? 2 : 3 } as React.CSSProperties}>
+            <div role="group" aria-label="Choose a service" className="mh-ds-modes" data-mashup={replacement||undefined} style={{ '--mode': MODE_INDEX[dataProductMode], '--modes': dataOnly ? 2 : 3 } as React.CSSProperties}>
               <span className="mh-ds-modes-thumb" aria-hidden="true" />
               <button
                 type="button"
@@ -282,7 +295,8 @@ export const DataPage: React.FC = () => {
                 <span><Wifi aria-hidden="true" />Data</span>
                 <small>Bundles</small>
               </button>
-              <button
+              {replacement?<button type="button" aria-pressed={dataProductMode==='mashup'} onClick={() => selectCatalogue('mashup')}
+                className={modeButton}><span>MTN Mashup</span></button>:<button
                 type="button"
                 aria-label="Instant Bundles"
                 aria-pressed={dataProductMode === 'instant'}
@@ -291,7 +305,7 @@ export const DataPage: React.FC = () => {
               >
                 <span><Zap aria-hidden="true" className={dataProductMode === 'instant' ? 'fill-current' : 'text-amber-300'} />Instant</span>
                 <small>Network packages</small>
-              </button>
+              </button>}
               {!dataOnly && <button
                 type="button"
                 aria-label="Airtime"
@@ -320,7 +334,7 @@ export const DataPage: React.FC = () => {
         </div>
 
         {/* Dynamic Mode: Instant Bundles vs Airtime vs Standard Data */}
-        {dataProductMode === 'instant' ? (
+        {dataProductMode==='mashup'?<React.Suspense fallback={<div role="status" className="min-h-48">Loading packages…</div>}><MashupCatalogue/></React.Suspense>:dataProductMode === 'instant' ? (
           <div id="instant-bundles-section" className="scroll-mt-24">
             <div className="mh-ds-swap">
               <InstantBundlesCatalog
@@ -533,12 +547,12 @@ export const DataPage: React.FC = () => {
             )}
 
             {/* Keep MTN first in All even when the catalogue omits paused offers. */}
-            {pausedMtn && <ServiceMaintenanceState control={pausedMtn} onNetwork={setActiveNetwork} onInstant={() => selectCatalogue('instant')} />}
+            {pausedMtn && <ServiceMaintenanceState control={pausedMtn} onNetwork={setActiveNetwork} onInstant={replacement?undefined:() => selectCatalogue('instant')} />}
             {listNotices.map(control => <ServiceInlineNotice key={control.scope} control={control}>{control.blocksPurchases ? ' Other networks are available below.' : ''}</ServiceInlineNotice>)}
 
             {/* Bundles: tiles grouped by network; the whole tile opens checkout */}
             {activeIncident ? (
-              <ServiceMaintenanceState control={activeIncident} onNetwork={setActiveNetwork} onInstant={() => selectCatalogue('instant')} />
+              <ServiceMaintenanceState control={activeIncident} onNetwork={setActiveNetwork} onInstant={replacement?undefined:() => selectCatalogue('instant')} />
             ) : filteredBundles.length > 0 ? (
               <>
                 <div className="mh-ds-count-line" aria-live="polite">

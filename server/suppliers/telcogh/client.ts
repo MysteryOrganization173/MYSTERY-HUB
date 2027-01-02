@@ -1,3 +1,4 @@
+import {mashupPlans,type MashupPlan,type MashupMapping,mappingFor,readiness,matchesMashupOrder} from '../../data/mashup.js';
 import { SupplierFundingStore, supplierFundingEnabled } from '../../db/supplierFundingStore.js';
 import type {OrderRecord} from '../../types/orders.js';
 import { parseGhs } from '../../../shared/money.js';
@@ -189,6 +190,52 @@ export class TelcoghClient {
       if (payload) throw new TelcoghError('uncertain_submission');
       throw err instanceof TelcoghError ? err : new TelcoghError('unavailable');
     }
+  }
+
+  /** A portal number and a data size are never sufficient evidence for a combined product. */
+  async checkMashup(plan:MashupPlan, mapping:MashupMapping) {
+    const result=await this.call('products');
+    if(!Array.isArray(result.data)||result.data.length>500||result.count!==result.data.length||
+       ('currency' in result&&result.currency!=='GHS'))return invalid();
+    const hits=result.data.map(row).filter(p=>String(p.product_id)===String(mapping.apiId));
+    const p=hits[0];
+    if(hits.length!==1||p.product_id!==mapping.apiId||p.network!==mapping.network||p.name!==mapping.name||
+       p.package_size!==mapping.size||p.validity!==(mapping.validity??'')||
+       ('currency' in p&&p.currency!=='GHS')||('available' in p&&p.available!==true)||('enabled' in p&&p.enabled!==true)||
+       minor(p.price)!==plan.costMinor||mapping.auth!==this.auth||mapping.id!==plan.id||
+       ['minutes','sms','mb'].some(k=>k in p&&p[k]!==plan[k as 'minutes'|'sms'|'mb']))
+      throw new TelcoghError('unqualified_product');
+  }
+
+  async submitMashup(order:OrderRecord, plan:MashupPlan, m:MashupMapping) {
+    const phone=phoneOf(order.recipient_phone);
+    if(!phone||!mashupPlans.includes(plan)||m.auth!==this.auth||mappingFor(plan)!==m||readiness(plan)!=='qualified'||
+      !matchesMashupOrder(order,plan,m)||order.status!=='queued'||order.manual_review||!order.paid_at||
+      order.payment_status!=='success'||order.supplier_order_id||order.submitted_at||!supplierFundingEnabled())
+      throw new TelcoghError('unqualified_product');
+    await this.checkMashup(plan,m);
+    if(!await SupplierFundingStore.beginAttempt(order,plan.costMinor,String(m.apiId),undefined,true))
+      throw new TelcoghError('uncertain_submission');
+    const receipt=await this.call('data',{product_id:m.apiId,phone,quantity:1});
+    if(!referenceOk(receipt.order_reference)||receipt.network!==m.network||receipt.package!==m.size||
+       phoneOf(receipt.recipient)!==phone||minor(receipt.amount)!==plan.costMinor||
+       ('currency' in receipt&&receipt.currency!=='GHS')||('product_id' in receipt&&receipt.product_id!==m.apiId))
+      throw new TelcoghError('uncertain_submission');
+    return {reference:receipt.order_reference,status:telcoghStatus(receipt.order_status)};
+  }
+
+  async mashupStatus(order:OrderRecord,m:MashupMapping) {
+    const ref=order.supplier_order_id;
+    if(!referenceOk(ref)||this.auth!==m.auth||order.supplier_offer_ref!==String(m.apiId))return invalid();
+    const data=row((await this.call('status?'+m.statusParameter+'='+encodeURIComponent(ref))).data);
+    if(data.order_reference!==ref||!phoneOf(data.customer_phone)||phoneOf(data.customer_phone)!==phoneOf(order.recipient_phone)||
+       data.package_size!==m.size||data.package_name!==m.name||('network' in data&&data.network!==m.network)||
+       ('product_id' in data&&data.product_id!==m.apiId)||('currency' in data&&data.currency!=='GHS')||
+       ('total_amount' in data&&minor(data.total_amount)!==order.supplier_cost_minor))return invalid();
+    const state=telcoghStatus(data.order_status,m.statuses,data.completed_at);
+    if((state==='delivered'||state==='failed')&&(!happenedSince(data.completed_at,order.created_at)||
+       !happenedSince(data.created_at,order.created_at)))return 'unknown';
+    return state;
   }
 
   async balance() {

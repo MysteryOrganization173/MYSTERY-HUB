@@ -40,6 +40,8 @@ declare global {
 }
 
 export interface ServerPaystackOptions {
+  mashupTotalMinor?:number;
+  mashupConfirmed?:boolean;
   supplierFundingRequestId?: string;
   // Storefront lifecycle guard; other checkout callers keep their existing behavior.
   isActive?: () => boolean;
@@ -123,6 +125,8 @@ export function usePaystack(scope?:string) {
       const sessionToken = getActiveSessionToken();
       const initRes = options.store ? await waitForStoreInitialization(initializeStorePayment(options.store.siteId,options.store.requestId,options.productId,options.recipientPhone,options.customerEmail||'',options.store.expectedMinor,sessionToken||undefined),ref=>options.onOrderCreated?.(ref)) : await initializePaymentOnServer(
         {
+          mashupTotalMinor:options.mashupTotalMinor,
+          mashupConfirmed:options.mashupConfirmed,
           supplierFundingRequestId: options.supplierFundingRequestId,
           ...options.commercial,
           productId: options.productId,
@@ -144,6 +148,9 @@ export function usePaystack(scope?:string) {
       options.onOrderCreated?.(orderRef);
       // Preserve the reference for recovery, but never open a popup after leaving.
       if(!active()){idle();return;}
+      if(options.mashupTotalMinor!==undefined&&(options.mashupTotalMinor!==initRes.amountPesewas||
+        initRes.currency!=='GHS'||isSimulated||!accessCode||accessCode.startsWith('dev_access_')))
+        throw new Error('Could not confirm your MTN Mashup total. Track your order before trying again.');
       if(options.store&&!import.meta.env.DEV&&(isSimulated||accessCode?.startsWith('dev_access_')))throw new Error('A production payment cannot use a simulated authorization. Track this order or contact the business.');
       if(options.commercial&&initRes.amountPesewas!==options.commercial.expectedTotalMinor)throw new Error('Price changed. Refresh and review before paying.');
       if(options.store&&initRes.amountPesewas!==options.store.expectedMinor)throw new Error('This bundle price changed. Refresh the storefront and review the current total before paying. No payment was opened.');

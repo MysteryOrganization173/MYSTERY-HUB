@@ -26,7 +26,7 @@ interface ScopeView extends ServiceScope { restorationAvailable?: boolean; contr
 interface AdminView { serverDate: string; controls: { version: string; source: 'saved' | 'shipped-default'; unreadable?: boolean }; announcements: { version: string; source: 'saved' | 'shipped-default'; items: Announcement[] }; scopes: ScopeView[]; audit: { id: string; admin_user_id: string; action: string; entity_id: string; metadata_safe_json: string | null; created_at: string }[] }
 
 const NETWORK_NAME: Record<string, string> = { mtn: 'MTN', telecel: 'Telecel', airteltigo: 'AirtelTigo' };
-const SERVICE_NAME: Record<string, string> = { data: 'Data', instant_bundle: 'Instant Bundles', airtime: 'Airtime' };
+const SERVICE_NAME: Record<string, string> = { mashup:'Mashup', data: 'Data', instant_bundle: 'Instant Bundles', airtime: 'Airtime' };
 const STATE_TEXT: Record<OperatingState, { label: string; tone: AdminTone; effect: string }> = {
   operational: { label: 'Operational', tone: 'success', effect: 'Open for new purchases, subject to supplier, product and payment checks.' },
   delayed: { label: 'Experiencing delays', tone: 'info', effect: 'Open for new purchases, with a delay notice for customers.' },
@@ -170,7 +170,7 @@ export function AdminServiceControlCenter({ token }: { token: string }) {
                       <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold text-slate-100">{SERVICE_NAME[scope.service]}</h4><StatusPill tone={t.tone}>{t.label}</StatusPill></div>
                       <p className="text-sm text-slate-300">{t.effect}</p>
                       <ul className="space-y-1 text-xs text-slate-400">
-                        {scope.products && <li>Products available for sale: {scope.products.enabled} of {scope.products.total} (Commercial pricing)</li>}
+                        {scope.products && <li>{scope.service==='mashup'?'Qualified packages':'Products available for sale'}: {scope.products.enabled} of {scope.products.total}</li>}
                         {scope.id==='data:mtn' && <li>Automatic restoration: {scope.control.autoRestore ? 'Armed for delays' : 'Disarmed'}</li>}
                         <li>Supplier route: {scope.route === 'configured' ? 'configured (readiness is checked on demand below)' : 'unavailable, so purchases are refused anyway'}</li>
                         <li>Online payment: {scope.paymentPermitted ? 'permitted' : 'restricted'}</li>

@@ -1,3 +1,6 @@
+import {instantRetired} from '../data/mashup.js';
+import {isMashup} from '../../shared/mashup.js';
+import {initializeMashup,mashupCatalogue} from '../services/mashupCheckout.js';
 import { instantPackages, instantRows, instantNetwork } from '../suppliers/successBizHub/instantCatalogue.js';
 import { randomUUID } from 'node:crypto';
 import {assistanceStatus,requestAssistance} from '../services/checkoutAssistance.js';
@@ -114,6 +117,12 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
   });
 });
 
+apiRouter.get('/mashup', async (_req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try {res.json({tickets:await mashupCatalogue()});}
+  catch {res.status(503).json({error:'Please try again shortly.'});}
+});
+
 /**
  * 0a. GET /api/instant-bundles/:productKey/quote?amount=
  * Read-only price for a Flexi amount the customer typed, computed by the same
@@ -121,6 +130,7 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
  * so checkout shows the real charge before Paystack opens. Creates nothing.
  */
 apiRouter.get('/instant-bundles/:productKey/quote', async (req: Request, res: Response) => {
+  if(instantRetired()){res.status(410).json(PAYMENT_UNAVAILABLE);return;}
   try {
     const amount = Number(req.query.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -185,6 +195,7 @@ apiRouter.get('/instant-bundles/:productKey/quote', async (req: Request, res: Re
  * Wholesale supplier costs, API keys, and accounting internals are NEVER returned.
  */
 apiRouter.get('/instant-bundles', async (_req: Request, res: Response) => {
+  if(instantRetired()){res.json({success:true,available:false,products:[]});return;}
   res.set('Cache-Control', 'no-store');
   try {
     const provider = FulfilmentService.getProvider();
@@ -286,6 +297,10 @@ apiRouter.post('/payments/initialize', async (req,res,next) => {
       return;
     }
 
+    if(isMashup(productId)){await initializeMashup(req,res);return;}
+    if(instantRetired()&&(productId.startsWith('instant-')||serviceType==='instant_bundle')){
+      res.status(410).json(PAYMENT_UNAVAILABLE);return;
+    }
     if (req.body.paymentMethod === 'wallet') {
       if (!req.user) {res.status(401).json({error:'Sign in to use Mystery Wallet.'});return;}
       if (isMarketplace || serviceType === 'instant_bundle' || productId.startsWith('instant-')) {res.status(400).json({error:'Wallet supports regular Data and Airtime purchases.'});return;}
@@ -1186,7 +1201,7 @@ export async function handlePaystackWebhook(req: Request, res: Response): Promis
         }
         const order = await OrdersStore.findOrder(paymentRef);
         if (order) {
-          if((order.store_context || order.commercial_context?.afaCostConfirmed) && !isValidSignature){res.status(401).json({error:'Invalid signature.'});return;}
+          if((order.store_context || order.commercial_context?.afaCostConfirmed || isMashup(order.product_id)) && !isValidSignature){res.status(401).json({error:'Invalid signature.'});return;}
           // Idempotent update & centralized fulfillment
           const validationError = validateOrderPayment(order, {
             isVerified: data.status === 'success', status: data.status,
@@ -1208,6 +1223,10 @@ export async function handlePaystackWebhook(req: Request, res: Response): Promis
     // Webhooks must return 200 OK promptly
     res.status(200).json({ status: 'success' });
   } catch (err) {
+    if (req.body?.event==='charge.success' && isMashup(req.body?.data?.metadata?.product_id)) {
+      res.status(503).json({error:'Payment reconciliation pending.'});
+      return;
+    }
     if ((req.body?.event==='charge.success' && String(req.body?.data?.reference||'').startsWith('MH-DEP-')) ||
         (req.body?.event==='charge.dispute.create' && String(req.body?.data?.transaction?.reference||'').startsWith('MH-DEP-'))) {
       // Do not acknowledge a developer callback until its verification or risk signal is durable.

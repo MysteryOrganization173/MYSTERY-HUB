@@ -132,12 +132,12 @@ test('mode tabs share one style and both reveal the same controls on deliberate 
   // 3.6: one sliding indicator carries the active service, so every tab shares exactly one active style.
   assert.equal((data.match(/className="mh-ds-modes-thumb"/g) || []).length, 1);
   assert.match(data, /'--mode': MODE_INDEX\[dataProductMode\]/);
-  assert.equal((data.match(/className=\{modeButton\}/g) || []).length, 3);
+  assert.equal((data.match(/className=\{modeButton\}/g) || []).length, 4);
   assert.match(source('src/components/data/dataStore.css'), /\.mh-ds \.mh-ds-mode\[aria-pressed="true"\] \{ color: var\(--ds-accent-ink\); \}/);
   assert.doesNotMatch(data, /bg-amber-400 text-black/);
   assert.match(data, /requestAnimationFrame\(\(\) => smoothScrollToElement\(chooser.current\)\)/);
-  for (const mode of ['data','instant']) assert.ok(data.includes(`onClick={() => selectCatalogue('${mode}')}`));
-  assert.match(data, /setDataProductMode\(next\);\s+revealCatalogue\(\)/);
+  for (const mode of ['data','instant','mashup']) assert.ok(data.includes(`onClick={() => selectCatalogue('${mode}')}`));
+  assert.match(data, /setDataProductMode\(next==='mashup'\?'data':next\);[\s\S]*?revealCatalogue\(\)/);
   assert.match(data, /setDataNetwork\(network\);\s+revealCatalogue\(\)/);
   assert.match(data, /id="instant-bundles-section"/);
   assert.match(data, /aria-label="AFA Registration"/);

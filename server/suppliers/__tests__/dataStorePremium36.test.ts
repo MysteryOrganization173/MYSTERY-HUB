@@ -182,7 +182,7 @@ test('one season for both audiences: the Data page follows the shared shell rule
   assert.match(seasonal, /export function SeasonalDataStore[\s\S]*?if \(!season\.shellActive \|\| season\.status\.pack !== 'christmas-2026'\) return <>\{fallback\}<\/>;/);
   assert.match(seasonal, /<SeasonalBoundary fallback=\{fallback\}>/);
   assert.match(seasonal, /if \(season\.shellActive && page === 'data'\) void loadDataStore\(\)/);
-  assert.match(page, /\{\.\.\.dataStoreSeasonAttributes\(season\)\}/);
+  assert.match(page, /dataProductMode==='mashup'\?\{\}:dataStoreSeasonAttributes\(season\)/);
   assert.doesNotMatch(page, /<Seasonal slot="page" page="data"/, 'the guest-only page accent is replaced by the shared Data look');
   // The seasonal chunk is never imported eagerly by ordinary code.
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);

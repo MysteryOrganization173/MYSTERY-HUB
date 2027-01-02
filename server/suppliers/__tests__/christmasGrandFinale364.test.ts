@@ -308,7 +308,7 @@ test('a serious sheet is never dressed: paused, refused, closed or recovering ch
   assert.match(read('src/seasonal/christmas/christmas.css'), /^\.mh-app\[data-season="christmas"\] \.mh-sheet:not/m);
   const checkout = code('src/components/checkout/CheckoutModal.tsx');
   assert.match(checkout, /aria-label="Purchases paused"[\s\S]{0,400}<div data-sheet-mood="serious" className="mh-sheet/);
-  assert.match(checkout, /data-sheet-mood=\{preflightIssue \|\| serverError \|\| paymentClosed \|\| recoveryOnly \|\| activeMtnConflict \|\| quoteError \|\| flexiError \? 'serious' : undefined\}/, 'including "Price not confirmed"');
+  assert.match(checkout, /data-sheet-mood=\{preflightIssue \|\| serverError \|\| paymentClosed \|\| recoveryOnly \|\| activeMtnConflict \|\| quoteError \|\| flexiError \|\| mashup \? 'serious' : undefined\}/, 'including "Price not confirmed"');
   assert.match(code('src/components/checkout/OrderStatusModal.tsx'), /data-rc-mood=\{view\.festive \? 'bright' : 'serious'\}/);
 });
 

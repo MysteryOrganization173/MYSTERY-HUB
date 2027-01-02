@@ -1,3 +1,4 @@
+import {isMashup} from '../../shared/mashup.js';
 import type { OrderRecord } from '../types/orders.js';
 import type { PaystackVerifyResult } from './paystackService.js';
 
@@ -20,6 +21,9 @@ export function validateOrderPayment(
     || payment.amountPesewas <= 0 || payment.amountPesewas !== order.amount)) {
     return 'payment_amount_mismatch';
   }
+  if(isMashup(order.product_id)&&(payment.isSimulated||payment.isTestMode||payment.metadata?.product_id!==order.product_id||
+    payment.metadata?.public_reference!==order.public_reference||payment.metadata?.service_type!=='data'||
+    payment.metadata?.purpose!==undefined))return 'mashup_payment_identity_mismatch';
   if (order.service_type==='afa' && order.commercial_context?.afaCostConfirmed) {
     const metadata=payment.metadata;
     if (payment.isSimulated || payment.isTestMode || metadata?.service_type!=='afa' || metadata.product_id!=='afa-registration' ||

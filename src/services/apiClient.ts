@@ -28,6 +28,8 @@ const rawBaseUrl =
 export const API_BASE_URL = typeof rawBaseUrl === 'string' ? rawBaseUrl.replace(/\/$/, '') : '';
 
 export interface InitializePaymentRequest {
+  mashupTotalMinor?:number;
+  mashupConfirmed?:boolean;
   supplierFundingRequestId?: string;
   requestId?:string;
   expectedTotalMinor?:number;

@@ -119,6 +119,7 @@ export function isMarketplaceOrder(order: OrderRecord): boolean {
 
 /** What was bought, without network or reference; the card shows those separately. */
 export function customerOrderTitle(order: OrderRecord): string {
+  if (order.bundle.dataAmount?.startsWith('Mashup · ')) return order.bundle.dataAmount;
   if (order.serviceType === 'afa') return 'MTN AFA Registration';
   if (isMarketplaceOrder(order)) return order.bundle.description || order.bundle.dataAmount || 'Marketplace item';
   const instant = order.serviceType === 'instant_bundle' || order.bundle.id?.startsWith('instant-') || Boolean(order.bundle.packageId);

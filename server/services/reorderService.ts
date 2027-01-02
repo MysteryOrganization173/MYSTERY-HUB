@@ -12,6 +12,7 @@ import type { OrderRecord } from '../types/orders.js';
 import { getAuthoritativeProduct } from '../data/productCatalog.js';
 import { CommercialService } from './commercialService.js';
 import { calculateAirtimeOrder, validateAirtimeAmount } from '../data/airtimePricing.js';
+import {instantRetired} from '../data/mashup.js';
 import { toPublicInstantBundle, type PublicInstantBundle } from '../data/instantBundlePricing.js';
 import type { SbhInstantBundlePackage } from '../suppliers/successBizHub/types.js';
 import { FulfilmentService } from './fulfilmentService.js';
@@ -102,6 +103,7 @@ export async function resolveReorder(order: OrderRecord, deps: ReorderDependenci
   }
 
   // Instant Bundles: the stored product id is `instant-<package id>`, as payment initialization writes it.
+  if (instantRetired()) return no('service_unavailable');
   if (!/^instant-[\w.-]+$/.test(order.product_id || '')) return no('unidentifiable');
   let catalogue: InstantCatalogue;
   try { catalogue = await deps.instantCatalogue(); } catch { return no('service_unavailable'); }

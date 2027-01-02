@@ -1,3 +1,4 @@
+import {isMashup} from '../../shared/mashup.js';
 import type {PoolClient} from 'pg';
 import {FinanceError} from '../db/financeStore.js';
 import {canonicalGhanaPhone} from '../utils/phone.js';
@@ -25,10 +26,20 @@ export async function transactionalMessage(c:PoolClient,o:any,stage:Transactiona
   const network=({mtn:'MTN',telecel:'Telecel',airteltigo:'AirtelTigo',at:'AirtelTigo'} as Record<string,string>)[String(o.network).toLowerCase()];
   const bundle=String(o.bundle_size_snapshot||'').replace(/\s/g,'').toUpperCase();
   const destination=canonicalGhanaPhone(o.recipient_phone||o.customer_phone);
-  if(o.service_type!=='data'||!network||!/^\d{1,5}(?:\.\d{1,2})?(?:MB|GB|TB)$/.test(bundle)||!destination)
+  const mashup=isMashup(o.product_id)&&o.network==='mtn'&&o.commercial_context?.mashup;
+  if(o.service_type!=='data'||!network||!mashup&&!/^\d{1,5}(?:\.\d{1,2})?(?:MB|GB|TB)$/.test(bundle)||!destination)
     throw new FinanceError('An approved bundle message requires valid order facts.',409);
   const saved=(await c.query('SELECT body,version,enabled FROM mysteryhub_sms.templates WHERE id=$1',[stage])).rows[0];
   if(saved?.enabled===false)throw new FinanceError('This automatic template is disabled.',409);
+  if(mashup){
+    const {minutes,mb,sms}=mashup;
+    if(![minutes,mb,sms].every(v=>Number.isSafeInteger(v)&&v>0)||!/^MH-[A-Za-z0-9-]+$/.test(o.public_reference))
+      throw new FinanceError('Mashup order details need review.',409);
+    const state=stage==='order_delivered'?'has been delivered':stage==='order_processing'?'is processing':'is under review';
+    const body=`Mystery Hub: ${guest?'An':'Your'} MTN Mashup order (${minutes} mins, ${mb}MB, ${sms} SMS) ${state}. Ref: ${o.public_reference}`;
+    if(smsEstimate(body).segments!==1)throw new FinanceError('Message exceeds one segment.',409);
+    return body;
+  }
   const approved=SMS_TRANSACTIONAL_COPY[stage];
   const published=Object.values(approved).includes(saved?.body)?saved.body:approved.standard;
   const facts={subject:guest?'A':'Your',bundle,network,destination:'0'+destination.slice(4,6)+'XXXX'+destination.slice(-3),
