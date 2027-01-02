@@ -1,3 +1,5 @@
+import {isMashup} from '../../shared/mashup.js';
+import {dispatchMashup,refreshMashup} from '../suppliers/telcogh/mashup.js';
 import { instantPackages } from '../suppliers/successBizHub/instantCatalogue.js';
 import {directCatalogue} from '../data/directSupplierCatalog.js';
 import {telcoghOffer, dispatchTelcogh, refreshTelcogh, readTelcoghCost} from '../suppliers/telcogh/fulfilment.js';
@@ -489,6 +491,7 @@ export class FulfilmentService {
         throw new FinanceError('Assisted dispatch requires its exact durable operator authorization.',409);
     }
 
+    if(isMashup(claimedOrder.product_id))return {order:await dispatchMashup(claimedOrder),alreadyHandled:false};
     if (claimedOrder.supplier_provider === 'telcogh' && qualifiedTelcoghMappings.some(m => m.hubProductId === claimedOrder.product_id)) {
       if (!supplierFundingEnabled() || claimedOrder.payment_provider==='paystack'&&this.isTestPaymentEnvironment() || assisted || claimedOrder.store_context ||
           claimedOrder.marketplace_context || claimedOrder.service_type !== 'data') throw new FinanceError('Original supplier execution is unavailable.',503);
@@ -937,6 +940,10 @@ export class FulfilmentService {
       return order;
     }
     if (order.service_type === 'marketplace') return order;
+    if(isMashup(order.product_id)){
+      try {return await refreshMashup(order,force);}
+      catch {if(force)throw new FinanceError('Mashup status could not be confirmed.',503);return order;}
+    }
     if (order.supplier_provider === 'telcogh' && qualifiedTelcoghMappings.some(m => m.hubProductId === order.product_id)) {
       try { return await refreshTelcogh(order,force); }
       catch { if (force) throw new FinanceError('The original supplier status could not be verified.',503); return order; }

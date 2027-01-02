@@ -45,6 +45,7 @@ const config=async(id:string,tx?:FinanceTx)=>{
   return {...PRICE_DEFAULT,...stored,...(!stored?.reserveConfigured?fallback:{})};
 };
 const lock=async(tx:FinanceTx,exclusive=false)=>{if(tx.client&&!tx.readOnly)await tx.client.query(`SELECT pg_advisory_xact_lock${exclusive?'':'_shared'}(hashtextextended('commercial-policy',0))`);};
+export const directProcessingConfig=()=>config("direct-pricing");
 const direct=(order:OrderRecord)=>!order.store_context&&(!order.service_type||order.service_type==='data');
 const campaignConfig=(tx?:FinanceTx)=>config('direct-campaign',tx) as Promise<DirectCampaignConfig>;
 const afaConfig=(tx?:FinanceTx)=>config('afa-pricing',tx) as Promise<AfaPricingConfig>;

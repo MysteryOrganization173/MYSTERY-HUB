@@ -33,7 +33,7 @@ function addKey(storageKey: string, key: string): string[] {
 }
 
 const NETWORK_NAME: Record<string, string> = { mtn: 'MTN', telecel: 'Telecel', airteltigo: 'AirtelTigo' };
-const SERVICE_NAME: Record<string, string> = { data: 'Data', instant_bundle: 'Instant Bundles', airtime: 'Airtime' };
+const SERVICE_NAME: Record<string, string> = { mashup:'Mashup', data: 'Data', instant_bundle: 'Instant Bundles', airtime: 'Airtime' };
 export const stateChip = (state: PublicServiceControl['state']) => state === 'delayed' ? 'Delays' : state === 'suspended' ? 'Paused' : 'Maintenance';
 
 /**
@@ -189,7 +189,7 @@ export function ServiceInlineNotice({ control, children }: { control: PublicServ
   return (
     <div className="mh-svc-inline" role="note" data-svc-state={control.state}>
       <span className="mh-svc-inline-icon" aria-hidden="true">{control.blocksPurchases ? <Wrench /> : <Info />}</span>
-      <p><strong>{short}</strong> {control.blocksPurchases ? '' : `${control.message} `}{restoration ? restoration.label : ''}{children}</p>
+      <p><strong>{short}</strong> {control.blocksPurchases && control.service!=='mashup' ? '' : `${control.message} `}{restoration ? restoration.label : ''}{children}</p>
     </div>
   );
 }

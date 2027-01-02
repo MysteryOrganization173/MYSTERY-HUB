@@ -13,7 +13,7 @@ import { underNodeTest } from '../../shared/testRuntime';
  * failed request never reopens a paused service on screen. The server remains the authority: it refuses paused
  * purchases however stale this page is.
  */
-export interface ServiceStatus { version: string; serverDate: string; controls: PublicServiceControl[]; announcements: PublicAnnouncement[]; confirmed: boolean }
+export interface ServiceStatus { mashupRelease?:"off"|"preview"|"public"; version: string; serverDate: string; controls: PublicServiceControl[]; announcements: PublicAnnouncement[]; confirmed: boolean }
 
 const STORAGE_KEY = 'mh_service_status_v1';
 const shipped = (): ServiceStatus => underNodeTest
@@ -26,7 +26,7 @@ export function parseServiceStatus(raw: any): ServiceStatus | null {
   const controls = raw.controls.filter((c: any) => c && SERVICE_SCOPES.some((s) => s.id === c.scope) && CONTROL_SERVICES.includes(c.service) && OPERATING_STATES.includes(c.state) && c.state !== 'operational' && typeof c.blocksPurchases === 'boolean' && typeof c.title === 'string' && typeof c.message === 'string');
   const announcements = raw.announcements.filter((a: any) => a && typeof a.id === 'string' && Number.isSafeInteger(a.revision) && typeof a.title === 'string' && typeof a.summary === 'string' && ANNOUNCEMENT_PLACEMENTS.includes(a.placement) && Array.isArray(a.pages) && a.pages.every((p: any) => ANNOUNCEMENT_PAGES.includes(p)))
     .map((a: any) => ({ ...a, cta: isAnnouncementCta(a.cta) ? a.cta : null }));
-  return { version: raw.version, serverDate: /^\d{4}-\d{2}-\d{2}$/.test(raw.serverDate) ? raw.serverDate : accraDate(), controls, announcements, confirmed: true };
+  return { mashupRelease:raw.mashupRelease, version: raw.version, serverDate: /^\d{4}-\d{2}-\d{2}$/.test(raw.serverDate) ? raw.serverDate : accraDate(), controls, announcements, confirmed: true };
 }
 function readStored(): ServiceStatus | null {
   if (underNodeTest) return null;
@@ -53,7 +53,7 @@ export function refreshServiceStatus(force = false): Promise<void> {
     .then((json) => {
       const next = parseServiceStatus(json);
       if (!next) return;
-      const changed = next.version !== current.version || !current.confirmed;
+      const changed = next.mashupRelease !== current.mashupRelease || next.version !== current.version || !current.confirmed;
       current = next;
       try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { /* storage is optional */ }
       if (changed) notify();

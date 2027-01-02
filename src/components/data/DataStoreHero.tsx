@@ -76,7 +76,7 @@ function JourneyLine({ mode }: { mode: DataStoreMode }) {
 /** The title panel settles in once per visit; coming back to the page (or a re-render) never replays it. */
 let heroShown = false;
 
-export function DataStoreHero({ mode = 'data', offer = null, readOnly = false }: { mode?: DataStoreMode; offer?: React.ReactNode; readOnly?: boolean }) {
+export function DataStoreHero({ replacement=false,mode = 'data', offer = null, readOnly = false }: { replacement?:boolean;mode?: DataStoreMode; offer?: React.ReactNode; readOnly?: boolean }) {
   const { mode: operatingMode, newPaystackPayments } = useOperatingMode();
   const dataOnly = useWebsitePresentation() === 'DATA_ONLY_WEBSITE' || operatingMode === 'DATA_ONLY';
   // Read once on mount (a pure initializer, safe under StrictMode); remembered after the panel has been shown.
@@ -103,7 +103,7 @@ export function DataStoreHero({ mode = 'data', offer = null, readOnly = false }:
           nobody sees an empty gap. */}
       <div className="mh-ds-offer-slot">{readOnly ? <p className="mh-ds-offer-default"><Receipt aria-hidden="true" />Reference catalogue</p> : offer || <p className="mh-ds-offer-default"><Receipt aria-hidden="true" />Total shown before you pay</p>}</div>
       <div className="mh-ds-hero-body">
-        <p className="mh-ds-lede">{dataOnly?'Data and Instant Bundles for MTN, AirtelTigo and Telecel.':'Data, Instant Bundles and airtime for MTN, AirtelTigo and Telecel.'}</p>
+        <p className="mh-ds-lede">{replacement?'Data bundles for MTN, AirtelTigo and Telecel.':dataOnly?'Data and Instant Bundles for MTN, AirtelTigo and Telecel.':'Data, Instant Bundles and airtime for MTN, AirtelTigo and Telecel.'}</p>
         <ul className="mh-ds-assure" aria-label="How buying works">
           {!readOnly && newPaystackPayments && <li><Smartphone aria-hidden="true" />Mobile Money via Paystack</li>}
           <li><ShieldCheck aria-hidden="true" />{readOnly ? 'Online support available' : 'Track every order'}</li>

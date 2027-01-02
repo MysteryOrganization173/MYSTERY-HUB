@@ -1,3 +1,4 @@
+import {mashupPlans,readiness,releaseMode} from '../data/mashup.js';
 import {directCatalogue} from '../data/directSupplierCatalog.js';
 import {qualifiedRestorationReader, coversMtnRestoration, type RestorationReader} from './mtnRestoration.js';
 import {supplierFundingEnabled, SupplierFundingStore} from '../db/supplierFundingStore.js';
@@ -156,7 +157,7 @@ export class ServiceControlService {
   /** What every customer page reads: non-operational scopes and live announcements, customer words only. */
   static async publicStatus() {
     const snap = await this.snapshot();
-    return { version: `${snap.controls.version}~${snap.announcements.version}`, serverDate: accraDate(this.now()), controls: publicControls(snap.controls), announcements: publicAnnouncements(snap.announcements, this.now().getTime()) };
+    return { mashupRelease:releaseMode(),version: `${snap.controls.version}~${snap.announcements.version}`, serverDate: accraDate(this.now()), controls: publicControls(snap.controls), announcements: publicAnnouncements(snap.announcements, this.now().getTime()) };
   }
 
   /** The Admin view: every scope with its manual state and the other restrictions that still apply, plus history. */
@@ -169,6 +170,11 @@ export class ServiceControlService {
       const enabled = dataProducts ? dataProducts.filter((p) => p.isActive && ((prices as any)?.products?.[p.id]?.enabled ?? true)).length : null;
       // Route configuration only (no supplier request): whether a qualified route accepts new orders here.
       let route: 'configured' | 'unavailable' = 'configured';
+      if(scope.service==='mashup'){
+        const ready=mashupPlans.filter(p=>readiness(p)==='qualified').length;
+        return {...scope,control,blocksPurchases:blocksPurchases(control.state),products:{enabled:ready,total:mashupPlans.length},
+          paymentPermitted:ready>0,route:ready?'configured':'unavailable',readiness:mashupPlans.map(p=>({id:p.id,reason:readiness(p)}))};
+      }
       try { FulfilmentService.resolveRoute({ service: scope.service, network: scope.network }); } catch { route = 'unavailable'; }
       return { ...scope, control, ...(scope.id==='data:mtn'?{restorationAvailable:Boolean(this.restorationReader()) && supplierFundingEnabled()}:{}), blocksPurchases: blocksPurchases(control.state), products: dataProducts ? { enabled, total: dataProducts.length } : null, paymentPermitted: sharedMerchantCheckoutAvailable(scope.service), route };
     });

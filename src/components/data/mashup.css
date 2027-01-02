@@ -1,0 +1,103 @@
+.mh-mash { --gold:#ffd119; container-type:inline-size; display:grid; gap:12px; min-width:0; padding-bottom:1rem; }
+.mh-mash header {
+  position:relative; isolation:isolate; display:flex; align-items:center; min-height:clamp(105px,31cqi,218px);
+  overflow:hidden; border-radius:18px; background:linear-gradient(108deg,#8c5000,#cc8800 55%,#ffcc12);
+  color:white; padding:clamp(12px,4cqi,52px); padding-right:48%;
+}
+.mh-mash header img { position:absolute; height:100%; width:min(100%,780px); inset:0 0 0 auto;
+  object-fit:cover; object-position:85% 45%; z-index:-2; mask-image:linear-gradient(to right,transparent,#000 17%); }
+.mh-mash header::after {content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(95deg,#5e340065,#63380066 34%,transparent 55%)}
+.mh-mash h1 { font-size:clamp(1.43rem,7.5cqi,3.75rem); line-height:1.08; font-weight:850; letter-spacing:-.045em; }
+.mh-mash header p { font-size:clamp(.79rem,3.8cqi,1.45rem);font-weight:600; line-height:1.25; margin-top:.2em; }
+.mash-filters {display:flex;gap:6px;flex-wrap:wrap}
+.mash-filters button { border:1px solid #ffffff38; padding:6px clamp(7px,2.2cqi,18px); font-size:.83rem;
+  font-weight:600; min-height:44px; flex:1 0 auto; border-radius:999px; cursor:pointer; }
+.mash-filters [aria-pressed=true] { background:#fcf8ef; color:#080e1b; }
+.mash-grid {display:grid;gap:clamp(10px,2.6cqi,16px); grid-template-columns:repeat(2,minmax(0,1fr));}
+.mash-ticket,.mash-loading {border-radius:16px; border:1px solid #354361; background:linear-gradient(145deg,#111e3c,#070f22); }
+.mash-loading { min-height:12rem; }
+.mash-ticket {
+  display:flex; flex-direction:column; text-align:left; color:white; min-width:0;
+  padding:0; line-height:1.15; cursor:pointer; scroll-margin-block:100px;
+  --inset:clamp(8px,3.1cqi,18px);
+}
+.mash-ticket:focus-visible,.mash-filters button:focus-visible,.mash-ticket[data-linked=true] {outline:3px solid #ffe185;outline-offset:2px}
+.mash-mins {display:flex; width:100%; align-items:center; justify-content:center; gap:.25em; background:linear-gradient(105deg,#ffca07,#ffdf42); color:#0b0f16;
+  font-size:clamp(.94rem,4.25cqi,1.2rem); font-weight:750; padding:9px 2px; border-radius:15px 15px 0 0;}
+.mash-mins strong { font-size:1.36em; font-weight:850; letter-spacing:-.04em; }
+.mash-mins svg {width:1em;height:1em;margin-right:.1em}
+.mash-facts { position:relative; isolation:isolate; width:100%;display:grid;gap:.37em; padding: .72em var(--inset);
+  font-size:clamp(.94rem,4.3cqi,1.12rem);font-weight:650;flex:1; }
+.mash-facts span { display:flex; align-items:center; gap:.55em; }
+.mash-facts svg { width:1.12em;height:1.12em;color:var(--gold); }
+.mash-facts::after {content:"";position:absolute;right:0;top:0;z-index:-1;width:25%;height:85%;max-width:4rem;
+  background:repeating-radial-gradient(circle at 128% -35%, transparent 0 5px,#eeb41183 5.5px 6px);
+  mask-image:radial-gradient(ellipse at right top,black 40%,transparent 74%);}
+.mash-total {position:relative;width:100%;border-top:1px dashed #a7b4d494;
+  text-align:center;font-weight:800;font-size:clamp(1.19rem,5.8cqi,1.55rem);letter-spacing:-.025em;padding:.34em 0;}
+.mash-total::after,.mash-total::before {content:"";position:absolute;top:-7px;width:8px;height:14px;background:#0b0f12; border:1px solid #354361; }
+.mash-total::before {left:-1px;border-left:0;border-radius:0 10px 10px 0}
+.mash-total::after {right:-1px;border-right:0;border-radius:10px 0 0 10px}
+.mash-action {display:grid;place-items:center;min-height:44px;margin:0 var(--inset) var(--inset);padding:6px;
+  border-radius:11px;color:#02170e;background:#00d47b;font-size:1rem;font-weight:750;text-align:center;}
+.mash-ticket:enabled:hover .mash-action {background:#20e991}
+.mash-ticket:enabled:active .mash-action {background:#00b867}
+.mash-ticket:disabled {cursor:default}
+.mash-ticket:disabled .mash-action {background:#20304a;color:#d8e1f0;font-size:.9rem}
+.mash-preview {color:#e0e7f3;font-size:.9rem;}
+@container (min-width:36rem) {
+  .mash-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .mash-filters button {flex:0 0 auto;min-width:5.5rem}
+}
+@container (min-width:60rem) {.mash-grid {grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container (max-width:17.7rem) {
+  .mash-grid {grid-template-columns:1fr}
+  .mh-mash header {padding:32cqi .7rem .7rem;align-items:flex-end}
+  .mh-mash header img {height:auto;width:100%;mask-image:linear-gradient(#000 78%,transparent)}
+  .mh-mash header::after {background:linear-gradient(transparent 15%,#4a2400e8)}
+}
+/* A year-round product, including while the ordinary catalogue has seasonal artwork. */
+.mh-app:has(.mh-mash) .xmas-header-lights {display:none}
+.mh-mash {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.mash-mins,.mash-total,.mash-facts {min-width:0}
+.mash-mins,.mash-total {white-space:nowrap}
+@container (max-width:20rem) {.mash-filters {display:grid;grid-template-columns:repeat(2,1fr)}}
+/* At large text sizes the same account action is in the mobile menu. */
+.mh-app:has(.mh-mash) header.sticky {container-type:inline-size}
+@container (max-width:19.8rem) {
+  header.sticky > .mx-auto .mh-signup {display:none}
+}
+
+/* Let the checkout stack before enlarged text crowds out the benefit labels or phone. */
+.mh-sheet[data-mashup] { container-type:inline-size; overflow-wrap:anywhere; }
+.mh-sheet[data-mashup] h3 { white-space:normal; line-height:1.15; }
+@container (max-width:22rem) {
+  .mh-sheet[data-mashup] > div, .mh-sheet[data-mashup] form {padding-inline:12px}
+  .mh-sheet[data-mashup] form > .flex-wrap {padding:12px}
+  .mh-sheet[data-mashup] form > .flex-wrap > div {flex-wrap:wrap;gap:8px}
+  .mh-sheet[data-mashup] form > .flex-wrap > .ml-auto {display:flex;align-items:center;justify-content:space-between;width:100%}
+  .mh-sheet[data-mashup] form :is(.flex:has(> label),dl > div) {flex-wrap:wrap;gap:4px}
+  .mh-sheet[data-mashup] form dd {text-align:left; white-space:normal; max-width:100%}
+  .mh-sheet[data-mashup] section {padding:10px}
+  .mh-sheet[data-mashup] #checkout-phone {padding-inline:8px; min-width:0;letter-spacing:0}
+  .mh-sheet[data-mashup] .relative:has(> #checkout-phone) > svg {display:none}
+  .mh-sheet[data-mashup] #checkout-phone + span {position:static; transform:none; translate:none}
+}
+@container (max-width:16rem) {
+  .mh-sheet[data-mashup] > div {padding-block:8px}
+  .mh-sheet[data-mashup] button[aria-label="Close checkout"] {width:48px; height:48px;flex:none}
+  .mh-sheet[data-mashup] h3 {font-size:.875rem}
+  .mh-sheet[data-mashup] form > .flex-wrap > div {flex-basis:100%}
+  .mh-sheet[data-mashup] form > .flex-wrap > div:first-child {display:grid}
+  .mh-sheet[data-mashup] #checkout-phone {font-size:1rem}
+}
+@container (max-width:16rem) {
+  .mh-sheet[data-mashup] button[form="checkout-form"] {padding:6px;font-size:.875rem;overflow-wrap:normal}
+  .mh-sheet[data-mashup] button[form="checkout-form"] svg {display:none}
+  .mh-sheet[data-mashup] a[aria-label*="WhatsApp"] {flex-shrink:0}
+  .mh-sheet[data-mashup] form > .flex-wrap > div:first-child {justify-items:start}
+}
+@media (max-height:32rem) {
+  .mh-sheet[data-mashup] {overflow-y:auto}
+  .mh-sheet[data-mashup] form {flex:none;overflow:visible}
+}

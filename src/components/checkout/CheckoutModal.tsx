@@ -1,3 +1,4 @@
+import {isMashup} from '../../../shared/mashup';
 import {useWebsitePresentation} from '../../context/WebsitePresentation';
 import {PaidDelayedOrder} from './PaidDelayedOrder';
 import {RecipientWatchPanel} from './RecipientWatchPanel';
@@ -101,7 +102,7 @@ export const CheckoutModal: React.FC = () => {
   const attemptGeneration=useRef(0),knownReference=useRef<string|null>(null),recoveryLocked=useRef(false);
   const [recoveryOnly,setRecoveryOnly]=useState(false);
   useEffect(()=>{++attemptGeneration.current;return()=>{++attemptGeneration.current;};},[sessionToken,isCheckoutOpen,checkoutBundle?.id]);
-  useEffect(()=>{if(!isCheckoutOpen||!checkoutBundle||checkoutBundle.serviceType&&checkoutBundle.serviceType!=='data'||checkoutBundle.id.startsWith('instant-')||checkoutBundle.id.startsWith('airtime-')||purchasePaused('data',checkoutBundle.network)){setCommercial(null);return;}let active=true;setCommercial(null);setQuoteError('');commercialRequest('commercial/quote/'+encodeURIComponent(checkoutBundle.id),sessionToken).then(r=>{if(active)setCommercial(r);}).catch(e=>{if(active)setQuoteError(e.message);});return()=>{active=false;};},[isCheckoutOpen,checkoutBundle?.id,sessionToken,quoteRefresh,user?.phone,serviceStatus.version]);
+  useEffect(()=>{if(!isCheckoutOpen||!checkoutBundle||isMashup(checkoutBundle.id)||checkoutBundle.serviceType&&checkoutBundle.serviceType!=='data'||checkoutBundle.id.startsWith('instant-')||checkoutBundle.id.startsWith('airtime-')||purchasePaused('data',checkoutBundle.network)){setCommercial(null);return;}let active=true;setCommercial(null);setQuoteError('');commercialRequest('commercial/quote/'+encodeURIComponent(checkoutBundle.id),sessionToken).then(r=>{if(active)setCommercial(r);}).catch(e=>{if(active)setQuoteError(e.message);});return()=>{active=false;};},[isCheckoutOpen,checkoutBundle?.id,sessionToken,quoteRefresh,user?.phone,serviceStatus.version]);
   // A typed Flexi amount has no catalogue price, so checkout asks the server before Pay is offered.
   const needsFlexiQuote = Boolean(isCheckoutOpen && checkoutBundle?.isFlexi && checkoutBundle.serviceFeeGhc === undefined
     && (checkoutBundle.serviceType === 'instant_bundle' || checkoutBundle.id.startsWith('instant-')));
@@ -177,7 +178,7 @@ export const CheckoutModal: React.FC = () => {
       setEditingReceipt(!RECEIPT_EMAIL_PATTERN.test(defaultReceiptEmail(user)));
       setRememberReceipt(false);rememberOnOrder.current=null;
       let saved=null;try{saved=readDirectAttempt(sessionStorage,directScope);}catch{}
-      const regular=!(checkoutBundle.serviceType&&checkoutBundle.serviceType!=='data')&&!checkoutBundle.id.startsWith('instant-')&&!checkoutBundle.id.startsWith('airtime-');
+      const regular=!isMashup(checkoutBundle.id)&&!(checkoutBundle.serviceType&&checkoutBundle.serviceType!=='data')&&!checkoutBundle.id.startsWith('instant-')&&!checkoutBundle.id.startsWith('airtime-');
       if(!regular)saved=null;
       directRequest.current=saved?.requestId||crypto.randomUUID();
       recoveryLocked.current=!!saved;knownReference.current=saved?.reference||null;setRecoveryOnly(!!saved);
@@ -253,7 +254,8 @@ export const CheckoutModal: React.FC = () => {
         isFlexi: checkoutBundle.isFlexi,
       })
     : null;
-  const isRegularData = !isAirtime && !isInstantBundle;
+  const mashup=isMashup(checkoutBundle.id);
+  const isRegularData = !isAirtime && !isInstantBundle && !mashup;
   // Direct Data: every amount shown comes from the server quote. Until it is confirmed nothing is shown as a total.
   const quoteView = isRegularData ? directQuoteView(commercial) : null;
   const quotePending = isRegularData && !quoteView;
@@ -268,16 +270,16 @@ export const CheckoutModal: React.FC = () => {
   const totalAmount =
     confirmedFlexi?.totalGhc !== undefined
       ? confirmedFlexi.totalGhc
-      : isAirtime || isInstantBundle
+      : mashup || isAirtime || isInstantBundle
       ? Number((faceValue + serviceFee).toFixed(2))
       : commercial?.totalMinor/100 || checkoutBundle.priceGhc;
 
-  const productLabel = isInstantBundle && instantInfo
+  const productLabel = mashup?'MTN Mashup':isInstantBundle && instantInfo
     ? `${instantInfo.formattedAmount} ${instantInfo.categoryLabel}`
     : isAirtime
     ? `GH₵${faceValue.toFixed(2)} Airtime Top-Up`
     : `${checkoutBundle.dataAmount} Data Bundle`;
-  const validity = isRegularData ? dataValidityLabel(checkoutBundle.validity) : '';
+  const validity = mashup?checkoutBundle.validity:isRegularData ? dataValidityLabel(checkoutBundle.validity) : '';
   const phoneComplete = isCompleteGhanaPhone(phone);
   const networkMismatch = Boolean(phoneComplete && detectedNet && detectedNet !== checkoutBundle.network);
   // Prefixes are hints. Customers who kept their number after switching can confirm the selected network.
@@ -289,7 +291,7 @@ export const CheckoutModal: React.FC = () => {
   // 3.6.3: a service paused in the Service Control Center never starts a new payment here, whatever opened checkout
   // (a stale page, an old shortcut, the assistant). The server refuses it too. A payment window already opened, a
   // payment this checkout already knows about, or a saved attempt it must recover keeps its own recovery path below.
-  const pausedControl = serviceControl(isAirtime ? 'airtime' : isInstantBundle ? 'instant_bundle' : 'data', checkoutBundle.network, serviceStatus);
+  const pausedControl = serviceControl(isAirtime ? 'airtime' : isInstantBundle ? 'instant_bundle' : mashup?'mashup':'data', checkoutBundle.network, serviceStatus);
   const pausedIncident = pausedControl?.blocksPurchases ? pausedControl : null;
   if (pausedIncident && !awaitingPayment && !busy && !paymentClosed && !knownReference.current && !recoveryLocked.current) {
     const restoration = restorationLine(pausedIncident.expectedRestoration, serviceStatus.serverDate);
@@ -417,6 +419,7 @@ export const CheckoutModal: React.FC = () => {
     if(isRegularData){checkpoint(knownReference.current||undefined);recoveryLocked.current=true;setRecoveryOnly(true);}
     return initializeServerPayment({
       isActive:active,
+      ...(mashup?{mashupTotalMinor:Math.round(totalAmount*100),mashupConfirmed:!needsNetworkCheck}:{}),
       supplierFundingRequestId: isRegularData ? undefined : requestId,
       commercial:isRegularData?{requestId:directRequest.current,expectedTotalMinor:commercial.totalMinor,expectedRegularMinor:commercial.regularMinor,expectedStandardMinor:commercial.standardMinor,pricingRevision:commercial.pricingRevision,promotionRevision:commercial.promotionRevision}:undefined,
       productId: checkoutBundle.id,
@@ -432,7 +435,7 @@ export const CheckoutModal: React.FC = () => {
         if(!active())return;
         commitRememberedReceipt();
         knownReference.current=orderRef;setAttemptRef(orderRef);
-        savePendingCheckout({ orderRef, label: `${currentNetwork.name} ${productLabel}`, network: checkoutBundle.network, startedAt: new Date().toISOString() });
+        savePendingCheckout({ orderRef, label: mashup ? `MTN ${checkoutBundle.dataAmount}` : `${currentNetwork.name} ${productLabel}`, network: checkoutBundle.network, startedAt: new Date().toISOString() });
       },
       onPaymentReceived: (orderRef, reference) => {
         if(!active())return;
@@ -508,7 +511,7 @@ export const CheckoutModal: React.FC = () => {
 
   // Saved alongside the payment, never instead of it: only after the server created the order (a rejected or
   // unanswered attempt remembers nothing), and the order itself always uses the typed address.
-  const rememberChoice=()=>isRegularData&&rememberReceipt&&sessionToken&&canRememberReceiptEmail(user,receiptEmail)?{token:sessionToken,email:receiptEmail.trim().toLowerCase()}:null;
+  const rememberChoice=()=>(isRegularData||mashup)&&rememberReceipt&&sessionToken&&canRememberReceiptEmail(user,receiptEmail)?{token:sessionToken,email:receiptEmail.trim().toLowerCase()}:null;
   const commitRememberedReceipt=()=>{
     const chosen=rememberOnOrder.current;rememberOnOrder.current=null;
     if(!chosen||currentToken.current!==chosen.token)return;
@@ -530,9 +533,9 @@ export const CheckoutModal: React.FC = () => {
       networkCheckRef.current?.scrollIntoView({block:'center'});
       return;
     }
-    if(isRegularData&&!RECEIPT_EMAIL_PATTERN.test(receiptEmail.trim())){setServerError('Enter a valid receipt email before paying.');return;}
+    if((mashup||isRegularData)&&!RECEIPT_EMAIL_PATTERN.test(receiptEmail.trim())){setServerError('Enter a valid receipt email before paying.');return;}
     rememberOnOrder.current=rememberChoice();
-    if(paymentMethod!=='wallet'){submissionPending.current=true;try{await submitPayment();}finally{submissionPending.current=false;}return;}
+    if(mashup||paymentMethod!=='wallet'){submissionPending.current=true;try{await submitPayment();}finally{submissionPending.current=false;}return;}
     if(walletBusy||!sessionToken)return;
     if(isRegularData&&!commercial){setServerError('Refresh the current price before paying.');return;}
     if(flexiPending){setServerError('We are still confirming the price. Please wait a moment.');return;}
@@ -595,7 +598,7 @@ export const CheckoutModal: React.FC = () => {
       style={{ top: viewport.top, height: viewport.height || undefined }}
       className="mh-sheet-backdrop fixed inset-x-0 top-0 h-dvh z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/75 backdrop-blur-sm"
     >
-      <div data-sheet-mood={preflightIssue || serverError || paymentClosed || recoveryOnly || activeMtnConflict || quoteError || flexiError ? 'serious' : undefined} className="mh-sheet relative w-full max-w-[calc(100vw-1rem)] mx-auto sm:max-w-md bg-[#0f151b] border border-slate-700/70 border-b-0 sm:border-b rounded-t-[1.5rem] sm:rounded-[1.5rem] shadow-2xl overflow-hidden text-slate-100 max-h-[calc(100%-0.75rem)] sm:max-h-[92dvh] flex flex-col">
+      <div data-mashup={mashup||undefined} data-sheet-mood={preflightIssue || serverError || paymentClosed || recoveryOnly || activeMtnConflict || quoteError || flexiError || mashup ? 'serious' : undefined} className="mh-sheet relative w-full max-w-[calc(100vw-1rem)] mx-auto sm:max-w-md bg-[#0f151b] border border-slate-700/70 border-b-0 sm:border-b rounded-t-[1.5rem] sm:rounded-[1.5rem] shadow-2xl overflow-hidden text-slate-100 max-h-[calc(100%-0.75rem)] sm:max-h-[92dvh] flex flex-col">
         {/* Header */}
         <div className="relative flex items-center justify-between gap-3 px-4 sm:px-5 pt-3 pb-2 shrink-0">
           <span aria-hidden="true" className="sm:hidden absolute left-1/2 top-1.5 -translate-x-1/2 h-1 w-10 rounded-full bg-slate-700" />
@@ -619,21 +622,21 @@ export const CheckoutModal: React.FC = () => {
         <form id="checkout-form" onSubmit={handleSubmit} noValidate className="overflow-y-auto px-4 sm:px-5 pb-4 space-y-4 flex-1 overscroll-contain">
           {walletBusy&&<p role="status" className="text-sm text-[#00c365]">Placing your order…</p>}
           {/* 1. Bundle / Airtime Summary Card */}
-          <div className="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className={`p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-3 ${mashup?"flex-wrap [overflow-wrap:anywhere]":""}`}>
+            <div className={mashup ? "flex flex-[1_1_10rem] items-center gap-3 min-w-0" : "flex items-center gap-3 min-w-0"}>
               <NetworkBrandBadge network={checkoutBundle.network} size="lg" />
               <div className="min-w-0">
                 <h4 className="font-bold text-white text-base leading-tight">
                   {isRegularData ? <>{checkoutBundle.dataAmount} Data Bundle</> : productLabel}
                   {isInstantBundle && <Zap aria-hidden="true" className="inline w-3.5 h-3.5 ml-1 text-amber-400 fill-amber-400 align-[-2px]" />}
                 </h4>
-                <p className="text-xs text-slate-400 mt-0.5 truncate">
-                  {currentNetwork.name}
+                <p className={mashup?'text-sm text-slate-200 mt-1':'text-xs text-slate-400 mt-0.5 truncate'}>
+                  {mashup?checkoutBundle.dataAmount.replace('Mashup · ','').replaceAll(' ', '\u00a0').replaceAll('\u00a0·\u00a0',' · '):currentNetwork.name}
                   {validity ? ` · ${validity}` : isInstantBundle && instantInfo?.restrictionNote ? ` · ${instantInfo.restrictionNote}` : isAirtime ? ' · Airtime credit' : ''}
                 </p>
               </div>
             </div>
-            <div className="text-right shrink-0">
+            <div className={mashup ? "ml-auto text-right" : "text-right shrink-0"}>
               {isRegularData ? (quoteView ? <div aria-label={`Total ${formatGhs(quoteView.totalMinor)}${quoteView.savingMinor>0?`, was ${formatGhs(quoteView.standardMinor)}`:''}`}>
                 {quoteView.savingMinor>0&&<del className="block text-xs text-slate-400 tabular-nums">{formatGhs(quoteView.standardMinor)}</del>}
                 <div className="text-lg font-bold text-white tabular-nums">{formatGhs(quoteView.totalMinor)}</div>
@@ -887,7 +890,7 @@ export const CheckoutModal: React.FC = () => {
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 min-h-6">
               <label htmlFor="checkout-phone" className="block text-sm font-semibold text-slate-100">
-                {isAirtime ? 'Send airtime to' : 'Send data to'}
+                {mashup?'Send Mashup to':isAirtime ? 'Send airtime to' : 'Send data to'}
                 {recipientOrigin && phoneComplete && <span className="ml-1.5 text-xs font-normal text-slate-400">· {recipientOrigin === 'account' ? 'your account number' : 'the number you chose'}</span>}
               </label>
               {/* A prefilled number is shown as chosen, with one obvious way to change it. It stays an ordinary field. */}
@@ -948,14 +951,14 @@ export const CheckoutModal: React.FC = () => {
               </p>
             ) : (
               <p id="checkout-phone-help" className="text-xs text-slate-400">
-                Check this number before paying. Data sent to a wrong number may not be recoverable.
+                {mashup?'Check the MTN number before paying.':'Check this number before paying. Data sent to a wrong number may not be recoverable.'}
               </p>
             )}
           </div>
 
-          {!dataOnly&&!isInstantBundle&&<fieldset disabled={walletBusy||isInitializing||recoveryOnly||!!attemptRef}><WalletPaymentChoice amountMinor={Math.round(totalAmount*100)} value={paymentMethod} onChange={setPaymentMethod}/></fieldset>}
+          {!dataOnly&&!mashup&&!isInstantBundle&&<fieldset disabled={walletBusy||isInitializing||recoveryOnly||!!attemptRef}><WalletPaymentChoice amountMinor={Math.round(totalAmount*100)} value={paymentMethod} onChange={setPaymentMethod}/></fieldset>}
 
-          {isRegularData&&<div className="text-xs text-slate-400">
+          {(isRegularData||mashup)&&<div className="text-xs text-slate-400">
             {editingReceipt ? <div>
               <label className="block text-sm font-semibold text-slate-100">Receipt email<span className="block text-xs font-normal text-slate-400 mt-0.5">Paystack sends your payment receipt here.</span><input type="email" inputMode="email" autoComplete="email" value={receiptEmail} onChange={e=>{if(recoveryLocked.current||knownReference.current)return;setReceiptEmail(e.target.value);if(!canRememberReceiptEmail(user,e.target.value))setRememberReceipt(false);directRequest.current=crypto.randomUUID();}} maxLength={128} placeholder="you@example.com" className="w-full mt-2 min-h-12 px-3.5 rounded-xl bg-[#0a0e12] border border-slate-700 text-base font-normal text-white placeholder:text-slate-600 focus:outline-none focus:border-[#00c365]" disabled={walletBusy||isInitializing||recoveryOnly||!!attemptRef} required/></label>
               {canRememberReceiptEmail(user,receiptEmail)&&<label className="mt-2 flex items-start gap-3 min-h-11 py-1 text-sm text-slate-200">
@@ -964,11 +967,11 @@ export const CheckoutModal: React.FC = () => {
               </label>}
             </div> : <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 px-3"><span className="min-w-0 break-all">Receipt to <span className="text-slate-200">{receiptEmail}</span></span><button type="button" disabled={walletBusy||isInitializing||recoveryOnly||!!attemptRef} onClick={()=>setEditingReceipt(true)} className="shrink-0 min-h-11 px-1 text-emerald-400 font-semibold">Change</button></div>}
             {commercial?.offer?.state==='phone_required'&&<p className="mt-2">Add your phone in Account to check your Welcome Offer.</p>}
-            {!commercial&&<div role="status" className="mt-2 flex flex-wrap items-center gap-2">{quoteError?<span className="text-amber-300">{quoteError}</span>:<span className="inline-flex items-center gap-1.5"><RefreshCw className="w-3.5 h-3.5 animate-spin" />Loading current price…</span>}{quoteError&&<button type="button" onClick={()=>setQuoteRefresh(x=>x+1)} className="rounded-lg border border-slate-600 px-3 min-h-11 text-emerald-400">Retry</button>}</div>}
+            {isRegularData&&!commercial&&<div role="status" className="mt-2 flex flex-wrap items-center gap-2">{quoteError?<span className="text-amber-300">{quoteError}</span>:<span className="inline-flex items-center gap-1.5"><RefreshCw className="w-3.5 h-3.5 animate-spin" />Loading current price…</span>}{quoteError&&<button type="button" onClick={()=>setQuoteRefresh(x=>x+1)} className="rounded-lg border border-slate-600 px-3 min-h-11 text-emerald-400">Retry</button>}</div>}
           </div>}
 
           {/* 3. Network Notice (if required) */}
-          {checkoutBundle.network === 'mtn' && !activeMtnConflict && (
+          {!mashup && checkoutBundle.network === 'mtn' && !activeMtnConflict && (
             <p className="text-xs text-slate-400 flex items-start gap-2 leading-relaxed">
               <Info className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
               <span>MTN orders are queued and processed automatically. Please allow processing to complete before placing another order for this number.</span>
@@ -980,7 +983,7 @@ export const CheckoutModal: React.FC = () => {
             <h4 id="checkout-confirm" className="text-xs font-semibold uppercase tracking-wider text-slate-400">Confirm your order</h4>
             <dl className="space-y-2">
               <div className="flex justify-between gap-3"><dt className="text-slate-400">Recipient</dt><dd className="font-semibold text-white tabular-nums text-right min-w-0 break-all">{phoneComplete ? phone : <span className="font-normal text-slate-500">Not entered yet</span>}</dd></div>
-              {isInstantBundle || isAirtime ? <>
+              {mashup?<div className="text-sm text-slate-200"><dt className="sr-only">Package</dt><dd>MTN {checkoutBundle.dataAmount}</dd></div>:isInstantBundle || isAirtime ? <>
                 <div className="flex justify-between gap-3"><dt className="text-slate-400">{isAirtime ? 'Airtime value' : confirmedFlexi && faceValue !== requestedAmount ? `Bundle price (GH₵${requestedAmount.toFixed(2)} value)` : 'Bundle Price'}</dt><dd className="text-white tabular-nums">GH₵{faceValue.toFixed(2)}</dd></div>
                 <div className="flex justify-between gap-3"><dt className="text-slate-400">{isAirtime ? 'Service Fee (0%)' : 'Checkout fee'}</dt><dd className="text-slate-300 tabular-nums">{flexiPending ? <span className="text-slate-500">{flexiError ? 'Not confirmed' : 'Confirming…'}</span> : `GH₵${serviceFee.toFixed(2)}`}</dd></div>
               </> : <>

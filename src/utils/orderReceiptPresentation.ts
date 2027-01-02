@@ -103,7 +103,10 @@ export function orderReceiptView(order: OrderRecord): OrderReceiptView {
   let title = dv.title;
   let next = dv.next;
   const plain = !resolution && !basis;
-  if (plain && service === 'afa') {
+  if (plain && order.bundle.dataAmount?.startsWith('Mashup · ')) {
+    if (delivered) { title = 'MTN Mashup delivered'; next = 'Check the minutes, data and SMS on the MTN number.'; }
+    else if (status.group === 'in_progress') { title = 'MTN Mashup in progress'; next = 'Payment received. Track this order here.'; }
+  } else if (plain && service === 'afa') {
     if (delivered) { title = 'AFA registration confirmed'; next = 'Your MTN AFA registration is confirmed. MTN packages are purchased separately.'; }
     else if (status.group === 'in_progress') { title = 'Registration in progress'; next = 'Payment and registration are separate stages. Follow this order for registration updates; contact support if it needs attention.'; }
     else if (status.group === 'attention') { title = 'Your registration needs support review'; next = order.statusMessage || 'Registration needs support review. Do not start another registration until support confirms it is safe.'; }
@@ -189,7 +192,7 @@ export function orderReceiptView(order: OrderRecord): OrderReceiptView {
     doneWord: stages.done, showDoneDate: delivered || resolution === 'manual_fulfillment',
     // Only the server's own `delivered`, never a device record's last known state or an operator remedy.
     supplierDelivered: order.serverStatus === 'delivered' && !resolution && delivered,
-    festive: tone === 'progress' || tone === 'success',
+    festive: !order.bundle.dataAmount?.startsWith('Mashup · ') && (tone === 'progress' || tone === 'success'),
     notYetDone: stages.notYet,
   };
 }

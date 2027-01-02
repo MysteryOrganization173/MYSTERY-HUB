@@ -12,7 +12,7 @@ export interface NetworkInfo {
   prefixes: string[]; // e.g. ['024', '054', '055', '059']
 }
 
-export type BundleValidity = 'Daily' | 'Weekly' | 'Monthly' | 'Non-Expiry';
+export type BundleValidity = 'Unspecified' | 'Daily' | 'Weekly' | 'Monthly' | 'Non-Expiry';
 
 export interface DataBundle {
   id: string;

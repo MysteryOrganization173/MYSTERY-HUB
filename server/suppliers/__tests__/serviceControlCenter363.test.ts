@@ -96,7 +96,7 @@ test('with nothing saved, the shipped default is the Release A pause: MTN standa
     assert.equal(controlFor(doc, service, network)?.state, 'operational', `${service} ${network} is not paused by the emergency record`);
   }
   assert.equal(Object.isFrozen(SHIPPED_CONTROLS) && Object.isFrozen(SHIPPED_CONTROLS[0]) && Object.isFrozen(SHIPPED_ANNOUNCEMENTS[0]), true);
-  assert.equal(SERVICE_SCOPES.length, 9, 'Data, Instant Bundles and Airtime for each of the three networks');
+  assert.equal(SERVICE_SCOPES.length, 10, 'Nine original scopes plus MTN Mashup');
 });
 
 test('customer copy is the approved meaning, names no supplier and promises neither a refund nor a date', () => {
@@ -377,7 +377,7 @@ test('the public projection carries customer words only: no internal names, acto
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'public, max-age=30');
   const body = await response.json();
-  assert.deepEqual(Object.keys(body).sort(), ['announcements', 'controls', 'serverDate', 'version']);
+  assert.deepEqual(Object.keys(body).sort(), ['announcements', 'controls', 'mashupRelease', 'serverDate', 'version']);
   assert.deepEqual(Object.keys(body.controls[0]).sort(), ['blocksPurchases', 'existingOrders', 'expectedRestoration', 'message', 'network', 'revision', 'scope', 'service', 'state', 'title']);
   assert.deepEqual(Object.keys(body.announcements[0]).sort(), ['audience', 'cta', 'details', 'dismissible', 'expectedRestoration', 'id', 'pages', 'placement', 'revision', 'scope', 'severity', 'summary', 'title']);
   const text = JSON.stringify(body);
@@ -452,7 +452,7 @@ test('every customer surface that could start a purchase reads the shared status
   assert.match(code('src/hooks/useDirectCatalog.ts'), /const offered=\(b:DataBundle\)=>!purchasePaused\('data',b\.network\);/);
   assert.match(code('src/hooks/useDirectCatalog.ts'), /onServiceStatusChange\(\(\)=>\{current=unfiltered\.filter\(offered\);/);
   const checkout = code('src/components/checkout/CheckoutModal.tsx');
-  assert.match(checkout, /const pausedControl = serviceControl\(isAirtime \? 'airtime' : isInstantBundle \? 'instant_bundle' : 'data', checkoutBundle\.network, serviceStatus\);/);
+  assert.match(checkout, /const pausedControl = serviceControl\(isAirtime \? 'airtime' : isInstantBundle \? 'instant_bundle' : mashup\?'mashup':'data', checkoutBundle\.network, serviceStatus\);/);
   assert.match(checkout, /if \(pausedIncident && !awaitingPayment && !busy && !paymentClosed && !knownReference\.current && !recoveryLocked\.current\) \{/, 'an open payment window or known payment keeps its recovery path');
   assert.match(checkout, /purchasePaused\('data',checkoutBundle\.network\)\)\{setCommercial\(null\);return;\}/, 'no quote is requested for a paused bundle');
   const page = code('src/components/data/DataPage.tsx');
@@ -623,4 +623,25 @@ test('review follow-ups in the browser and the latent store checkout', () => {
   assert.match(checkout, /quoteRefresh,user\?\.phone,serviceStatus\.version\]\);/);
   assert.equal((checkout.match(/void refreshServiceStatus\(true\)/g) || []).length, 2, 'a refused start refreshes the status (card and Wallet)');
   assert.match(code('server/services/websiteBusinessService.ts'), /if\(await ServiceControlService\.purchaseBlock\('data',product\.network\)\)return reject\('SERVICE_TEMPORARILY_UNAVAILABLE'\);/);
+});
+
+test('Mashup is independently controlled and public replacement retires Instant sales only',async()=>{
+  const old=process.env.MASHUP_RELEASE;
+  try{
+    process.env.MASHUP_RELEASE='public';
+    const pause={scope:'mashup:mtn',state:'suspended'};
+    assert.equal((await saveControl(pause,'buyer-token')).status,403);
+    assert.equal((await saveControl({scope:'data:mtn',state:'operational'})).status,200);
+    assert.equal((await saveControl(pause)).status,200);
+    assert.ok(await S.purchaseBlock('mashup','mtn'));
+    assert.equal(await S.purchaseBlock('data','mtn'),null);
+    const state=await (await request('service-status',undefined,null)).json();
+    assert.equal(state.mashupRelease,'public');
+    assert.ok(state.controls.some((c:any)=>c.scope==='mashup:mtn'&&c.blocksPurchases));
+    assert.deepEqual((await (await request('instant-bundles')).json()).products,[]);
+    assert.equal((await request('instant-bundles/test/quote?amount=10')).status,410);
+    assert.equal((await request('payments/initialize',{productId:'instant-mtn-video',serviceType:'instant_bundle'})).status,410);
+    assert.ok((await request('payments/initialize',{productId:'mashup-01',serviceType:'data'})).status>=400);
+    assert.equal(paystackCalls,0);
+  } finally { if(old===undefined)delete process.env.MASHUP_RELEASE;else process.env.MASHUP_RELEASE=old; }
 });

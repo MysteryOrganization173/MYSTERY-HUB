@@ -1,3 +1,5 @@
+import {isMashup} from '../../shared/mashup.js';
+import {mashupPlans,mappingFor,readiness,matchesMashupOrder} from '../data/mashup.js';
 import {newPaystackPaymentsAllowed} from './operatingMode.js';
 import {getDirectCanonicalProduct} from '../data/directSupplierCatalog.js';
 import {supplierFundingEnabled} from '../db/supplierFundingStore.js';
@@ -25,6 +27,11 @@ export function isSharedMerchantOrder(order: OrderRecord): boolean {
   let prefix: string;
   switch (order.service_type) {
     case 'data': {
+      if(isMashup(order.product_id)){
+        const p=mashupPlans.find(p=>p.id===order.product_id);
+        const m=p&&mappingFor(p);
+        return !!p&&!!m&&readiness(p)==='qualified'&&matchesMashupOrder(order,p,m)&&/^MH_PAY_MTN_\d+_\d{6}$/.test(order.payment_reference);
+      }
       const product = getDirectCanonicalProduct(order.product_id);
       if (product?.id !== order.product_id || product.network !== network) return false;
       if (!getAuthoritativeProduct(order.product_id) && (!supplierFundingEnabled() || product.dataAmount!==order.bundle_size_snapshot)) return false;

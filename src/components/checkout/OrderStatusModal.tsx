@@ -211,9 +211,11 @@ export const OrderStatusModal: React.FC = () => {
   // order is theirs and what it can be bought as today; anything else keeps the plain catalogue link.
   const repeatable = view.service === 'data' || view.service === 'airtime' || view.service === 'instant';
   // 3.6.3: while this service is paused (or slower than usual) the receipt explains it; a pause also withholds Buy again.
-  const serviceNote = ['data', 'airtime', 'instant'].includes(view.service) ? serviceControl(view.service === 'instant' ? 'instant_bundle' : view.service, activeOrder.network, serviceStatus) : null;
+  const mashup = activeOrder.bundle.dataAmount?.startsWith('Mashup · ');
+  const serviceNote = ['data', 'airtime', 'instant'].includes(view.service) ? serviceControl(mashup ? 'mashup' : view.service === 'instant' ? 'instant_bundle' : view.service, activeOrder.network, serviceStatus) : null;
   const pausedIncident = serviceNote?.blocksPurchases ? serviceNote : null;
-  const showReorder = !dataOnly || activeOrder.serviceType === 'data' || activeOrder.serviceType === 'instant_bundle';
+  const showReorder = !mashup && !(view.service === 'instant' && serviceStatus.mashupRelease === 'public') &&
+    (!dataOnly || activeOrder.serviceType === 'data' || activeOrder.serviceType === 'instant_bundle');
   const smartBuyAgain = showReorder && delivered && Boolean(sessionToken && user && activeOrder.publicReference) && repeatable && !pausedIncident;
   // One primary action, chosen by the customer's situation: a problem is resolved before anything is sold.
   const needsHelp = view.tone === 'attention' || view.tone === 'refund';
@@ -231,7 +233,7 @@ export const OrderStatusModal: React.FC = () => {
       >
         <div className="mh-rc-head">
           <span aria-hidden="true" className="sm:hidden absolute left-1/2 top-1.5 -translate-x-1/2 h-1 w-10 rounded-full bg-slate-700" />
-          <span className="mh-rc-kicker"><i aria-hidden="true" />{view.paymentConfirmed || activeOrder.paymentBasis ? 'Receipt' : 'Order'} · {SERVICE_LINE[view.service]}</span>
+          <span className="mh-rc-kicker"><i aria-hidden="true" />{view.paymentConfirmed || activeOrder.paymentBasis ? 'Receipt' : 'Order'} · {mashup ? "MTN Mashup" : SERVICE_LINE[view.service]}</span>
           <button onClick={closeOrderStatus} className="mh-rc-close" aria-label="Close status">
             <X className="w-5 h-5" />
           </button>
@@ -318,8 +320,8 @@ export const OrderStatusModal: React.FC = () => {
                   : <NetworkBrandBadge network={activeOrder.network} size="md" />}
               </span>
               <div className="min-w-0">
-                <p className="mh-rc-product-name">{customerOrderTitle(activeOrder)}</p>
-                <p className="mh-rc-product-sub">{view.service === 'marketplace' || view.service === 'results_checker' ? SERVICE_LINE[view.service] : `${network} · ${SERVICE_LINE[view.service]}`}</p>
+                <p className="mh-rc-product-name">{mashup ? activeOrder.bundle.dataAmount.slice('Mashup · '.length) : customerOrderTitle(activeOrder)}</p>
+                <p className="mh-rc-product-sub">{mashup ? 'MTN Mashup' : view.service === 'marketplace' || view.service === 'results_checker' ? SERVICE_LINE[view.service] : `${network} · ${SERVICE_LINE[view.service]}`}</p>
               </div>
             </div>
             <dl className="mh-rc-rows">

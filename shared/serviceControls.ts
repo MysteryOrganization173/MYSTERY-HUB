@@ -13,16 +13,16 @@
  */
 import { SUPPLIER_NETWORKS, SUPPLIER_SERVICES } from './supplierRouting.js';
 
-export const CONTROL_SERVICES = SUPPLIER_SERVICES;
+export const CONTROL_SERVICES = [...SUPPLIER_SERVICES, 'mashup'] as const;
 export const CONTROL_NETWORKS = SUPPLIER_NETWORKS;
 export type ControlService = typeof CONTROL_SERVICES[number];
 export type ControlNetwork = typeof CONTROL_NETWORKS[number];
 export type ScopeId = `${ControlService}:${ControlNetwork}`;
 
-const SERVICE_NAME: Record<ControlService, string> = { data: 'Data', instant_bundle: 'Instant Bundles', airtime: 'Airtime' };
+const SERVICE_NAME: Record<ControlService, string> = { mashup:'Mashup', data: 'Data', instant_bundle: 'Instant Bundles', airtime: 'Airtime' };
 const NETWORK_NAME: Record<ControlNetwork, string> = { mtn: 'MTN', telecel: 'Telecel', airteltigo: 'AirtelTigo' };
 export interface ServiceScope { id: ScopeId; service: ControlService; network: ControlNetwork; label: string }
-export const SERVICE_SCOPES: readonly ServiceScope[] = Object.freeze(CONTROL_NETWORKS.flatMap((network) => CONTROL_SERVICES.map((service) => Object.freeze({
+export const SERVICE_SCOPES: readonly ServiceScope[] = Object.freeze(CONTROL_NETWORKS.flatMap((network) => CONTROL_SERVICES.filter(s=>s!=='mashup'||network==='mtn').map((service) => Object.freeze({
   id: `${service}:${network}` as ScopeId, service, network, label: `${NETWORK_NAME[network]} ${SERVICE_NAME[service]}`,
 }))));
 export const scopeId = (service: string, network: string): ScopeId | null => {
