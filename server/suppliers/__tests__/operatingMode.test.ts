@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import type { AddressInfo } from 'node:net';
@@ -88,4 +89,16 @@ test('legacy browser checkout is rejected before any provider call; no rewards o
   assert.equal(result.success,false);assert.equal(result.definitiveFailure,true);
   assert.equal(outbound.mock.callCount(),0);
   assert.equal(await ReferralService.processOrderReward({commercial_context:{referralSuspended:true}} as OrderRecord),null);
+});
+
+test('every responsive Mashup image reaches static serving in data-only mode',async()=>{
+  assert.equal((await operatingStatus()).mode,'DATA_ONLY');
+  const source=readFileSync(new URL('../../../src/components/data/MashupCatalogue.tsx',import.meta.url),'utf8');
+  const paths=new Set(source.match(/\/[\w/-]+\.webp/g));
+  assert.equal(paths.size,3);
+  for(const path of paths){
+    assert.equal((await http(path)).status,204,path);
+    const image=readFileSync(new URL('../../../public'+path,import.meta.url));
+    assert.equal(image.toString('ascii',8,12),'WEBP',path);
+  }
 });
