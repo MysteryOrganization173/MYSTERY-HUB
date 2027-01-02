@@ -42,8 +42,8 @@ export default function MashupCatalogue(){
   const paused=control?.blocksPurchases;
   return <section className="mh-mash" aria-label="MTN Mashup">
     <header>
-      <img alt="" width="1600" height="500" src="/mashup/talk-1120.webp"
-        srcSet="/mashup/talk-640.webp 640w, /mashup/talk-1120.webp 1120w, /mashup/talk-1600.webp 1600w"
+      <img alt="" width="1600" height="500" src="/assets/mashup/talk-1120.webp"
+        srcSet="/assets/mashup/talk-640.webp 640w, /assets/mashup/talk-1120.webp 1120w, /assets/mashup/talk-1600.webp 1600w"
         sizes="(min-width: 800px) 800px, 100vw" onError={e=>{e.currentTarget.hidden=true;}}/>
       <div><h1>Talk more.</h1><p>Calls, data and SMS</p></div>
     </header>
