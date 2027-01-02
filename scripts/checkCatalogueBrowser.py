@@ -28,6 +28,10 @@ def run(browser, base, width):
         "products": dict(version="fixture",products=[bundle("mtn",1),bundle("airteltigo",2),bundle("telecel",100)]),
     }
 
+    # A mixed grid with a true discount and an ordinary long price.
+    fixtures["products"]["products"].append(dict(bundle("telecel", 40), standardPesewas=21999,
+        campaign=dict(label="Fixture special", stacksWithWelcome=False)))
+
     def route(request):
         nonlocal attempts
         url = request.request.url
@@ -72,22 +76,37 @@ def run(browser, base, width):
         assert line.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     assert hero.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     assert not page.locator('a[href^="/tools"]').count()
-    # Simulate larger browser defaults. Check actual prices and buttons, since
-    # the tile itself clips overflow and a page width check cannot detect it.
+    # Inspect the rendered content itself, not just the page width.
     page.locator(".mh-ds-tile").filter(has_text="100GB").first.wait_for()
+    grid = page.locator(".mh-ds-grid").last
+    assert grid.locator("del").count() == 1
+    assert grid.get_by_text("Save GH₵19.99").count() == 1
+    cols = grid.evaluate("el=>getComputedStyle(el).gridTemplateColumns.split(' ').length")
+    assert cols == (4 if width >= 1024 else 3 if width >= 640 else 2), (width, cols)
     override = page.add_style_tag(content="* {transition:none!important; animation:none!important}")
     for percent in (100, 125, 150, 200):
         page.evaluate("n=>document.documentElement.style.fontSize=n+'%'",percent)
         assert hero.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), (width,percent,"banner")
         assert page.locator(".mh-ds-tile").evaluate_all("""tiles=>tiles.every(tile=>{
           const box=tile.getBoundingClientRect();
-          return [...tile.querySelectorAll('.mh-ds-tile-price > *, .mh-ds-tile-buy, .mh-ds-tile-size')].every(part=>{
+          const buy = tile.querySelector('.mh-ds-tile-buy');
+          if (tile.scrollWidth > tile.clientWidth + 1 || !buy || buy.innerText !== 'Buy'
+              || buy.offsetHeight < 44 || buy.offsetWidth < tile.clientWidth - 34) return false;
+          return [...tile.querySelectorAll('.mh-ds-tile-price > *, .mh-ds-tile-buy, .mh-ds-tile-size, .mh-ds-saving, .mh-ds-tile-net')].every(part=>{
             const rect=part.getBoundingClientRect();
             return rect.left >= box.left && rect.right <= box.right + 1 && rect.bottom <= box.bottom + 1;
           });
         })"""), (width,percent,"price or button")
     page.evaluate("document.documentElement.style.removeProperty('font-size')")
     override.evaluate("node=>node.remove()")
+    page.locator('button[aria-label="Search bundles"]').click()
+    search = page.get_by_role("searchbox")
+    search.fill("100GB")
+    assert page.locator(".mh-ds-tile").count() == 1
+    search.fill("no-such-package")
+    page.get_by_text("No bundles match").wait_for()
+    page.get_by_role("button", name="Show all bundles").click()
+    assert page.locator(".mh-ds-tile").count() == 4
     for tab in ["Telecel","All Networks","AirtelTigo","MTN","Instant Bundles","Data Bundles"]:
         page.evaluate("scrollTo(0,0)")
         page.locator('button[aria-label^="'+tab+'"]').first.click()
@@ -114,7 +133,7 @@ def run(browser, base, width):
     page.goto(base+'/data/')
     page.locator('button[aria-label^="AirtelTigo"]').first.click()
     tile = page.locator('.mh-ds-tile[data-net="airteltigo"]').first
-    tile.click()
+    tile.locator(".mh-ds-tile-buy").click()
     phone = page.locator('#checkout-phone')
     phone.fill("+233 24 123 4567")
     page.locator('#checkout-form input[type="email"]').first.fill("fixture@example.com")
@@ -134,7 +153,7 @@ def run(browser, base, width):
     phone.fill("0241234567")
     check.check()
     page.get_by_role("button",name="Close checkout").click()
-    tile.click()
+    tile.press("Enter")
     phone.fill("0241234567")
     assert not check.is_checked() and not payments
     page.locator('#checkout-form input[type="email"]').first.fill("fixture@example.com")

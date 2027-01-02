@@ -9,7 +9,6 @@
   --ds-surface: #0c1a15; --ds-surface-hi: #10241c; --ds-surface-lo: #08130f;
   --ds-line: #e9b94921; --ds-line-hi: #e9b94947;
   --ds-hero-a: #133d2d; --ds-hero-b: #0a1712; --ds-hero-line: #e8c46f45; --ds-hero-glow: #e9b94933;
-  --ds-tile-a: #0f231b; --ds-tile-b: #091510;
   --ds-chip-on: #f7e7c0; --ds-chip-on-ink: #1d1406;
   --ds-thumb-shadow: #00c36588;
   --dsx-gold: #e9b949; --dsx-gold-soft: #f3d79a; --dsx-cream: #fff4dc; --dsx-berry: #b3263f;
@@ -22,7 +21,6 @@
   --ds-surface: #0d1329; --ds-surface-hi: #131b38; --ds-surface-lo: #090e1f;
   --ds-line: #c9d1e024; --ds-line-hi: #e7d9b04a;
   --ds-hero-a: #1d2758; --ds-hero-b: #0a0e21; --ds-hero-line: #e7d9b04d; --ds-hero-glow: #8a5bb042;
-  --ds-tile-a: #111a37; --ds-tile-b: #0a0f23;
   --ds-chip-on: #f4f1e8; --ds-chip-on-ink: #141a33;
   --dsx-gold: #e7d9b0; --dsx-gold-soft: #efe4c4; --dsx-berry: #6b3f8f;
   --dsx-ribbon: linear-gradient(90deg, #8a95a8, #f4f7fb 45%, #9aa6bb);
@@ -97,41 +95,10 @@
 .mh-ds[data-ds-season="christmas"] :is(.mh-ds-modes, .mh-ds-nets, .mh-ds-afa) { border-color: #e8c46f33; }
 .mh-ds[data-ds-season="christmas"] .mh-ds-afa svg { color: var(--dsx-gold); }
 
-/* ───────── Tiles: each bundle wrapped with a satin edge ───────── */
-.mh-ds[data-ds-season="christmas"] .mh-ds-tile { box-shadow: inset 0 1px 0 #ffffff0d, 0 16px 34px -26px #000; }
-.mh-ds[data-ds-season="christmas"] .mh-ds-tile-band { height: 3px; opacity: 1; background: linear-gradient(90deg, var(--net) 0 20%, #c99a3a 34%, #ffeebe 58%, #a87420 82%, transparent); }
-.mh-ds[data-ds-season="christmas"][data-ds-look="new-year"] .mh-ds-tile-band { background: linear-gradient(90deg, var(--net) 0 20%, #8a95a8 34%, #f4f7fb 58%, #9aa6bb 82%, transparent); }
-.mh-ds[data-ds-season="christmas"] .mh-ds-tile-light { background: radial-gradient(180px circle at var(--mx, 50%) var(--my, 0%), #f3d79a24, transparent 70%); }
-/* Popular and best-value bundles carry a small bow on their satin edge (gold; a silver star from 27 December). */
-.mh-ds[data-ds-season="christmas"] .mh-ds-tile[data-flag]::after {
-  content: ''; position: absolute; top: -2px; left: 50%; width: 40px; height: 23px; margin-left: -20px; pointer-events: none;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 34'%3E%3Cpath d='M30 6C24-4 10-4 12 4c1 4 10 4 18 2zM30 6c6-10 20-10 18-2-1 4-10 4-18 2z' fill='%23e9b949'/%3E%3Cpath d='M30 6l-8 22 6-4 2 7 1-25zM30 6l8 22-6-4-2 7-1-25z' fill='%23b98326'/%3E%3Ccircle cx='30' cy='6' r='4' fill='%23f7dc8f'/%3E%3Ccircle cx='28.8' cy='4.8' r='1.2' fill='%23fff' fill-opacity='.6'/%3E%3C/svg%3E") center top / contain no-repeat;
-  filter: drop-shadow(0 2px 2px #0008); transform-origin: 50% 0; transition: transform .4s cubic-bezier(.34, 1.4, .5, 1);
-}
-.mh-ds[data-ds-season="christmas"][data-ds-look="new-year"] .mh-ds-tile[data-flag]::after {
-  top: 2px; width: 16px; height: 16px; margin-left: -8px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'%3E%3Cpath d='M0 -10C1 -3 3 -1 10 0C3 1 1 3 0 10C-1 3-3 1-10 0C-3-1-1-3 0-10Z' fill='%23f4f7fb'/%3E%3C/svg%3E");
-}
-@media (hover: hover) {
-  .mh-ds[data-ds-season="christmas"] .mh-ds-tile:hover { border-color: #e8c46f80; box-shadow: inset 0 1px 0 #ffffff12, 0 22px 42px -26px #000, 0 0 30px -18px var(--dsx-gold); }
-  .mh-ds[data-ds-season="christmas"] .mh-ds-tile[data-flag]:hover::after { transform: rotate(-8deg) scale(1.08); }
-  /* One warm sheen passes over the tile as the pointer arrives. */
-  .mh-ds[data-ds-season="christmas"] .mh-ds-tile::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(105deg, transparent 35%, #f7dc8f17 50%, transparent 65%); transform: translateX(-110%); }
-  .mh-ds[data-ds-season="christmas"] .mh-ds-tile:hover::before { animation: mh-dsx-pass 1s var(--dsx-ease) both; }
-}
-.mh-ds[data-ds-season="christmas"] .mh-ds-tile[data-tapped="true"] { box-shadow: 0 0 0 1px #e8c46f99, 0 0 28px -10px var(--dsx-gold); }
-.mh-ds[data-ds-season="christmas"] .mh-ds-tile-net { color: #e9dcc0; }
-.mh-ds[data-ds-season="christmas"] .mh-ds-tile-meta { color: #a99f86; }
-.mh-ds[data-ds-season="christmas"][data-ds-look="new-year"] .mh-ds-tile-meta { color: #a4abc0; }
-.mh-ds[data-ds-season="christmas"] .mh-ds-tile-unit { color: var(--dsx-gold-soft); }
-.mh-ds[data-ds-season="christmas"] .mh-ds-group-head { color: #efe2c3; }
-.mh-ds[data-ds-season="christmas"] .mh-ds-group-head::after { background: linear-gradient(90deg, #e8c46f59, transparent); }
-
 /* ───────── Panels ───────── */
 .mh-ds[data-ds-season="christmas"] .mh-ds-panel { box-shadow: inset 0 2px 0 #b3263fb3, inset 0 1px 0 #ffffff0d; }
 .mh-ds[data-ds-season="christmas"][data-ds-look="new-year"] .mh-ds-panel { box-shadow: inset 0 2px 0 #e7d9b080, inset 0 1px 0 #ffffff0d; }
 .mh-ds[data-ds-season="christmas"] .mh-ds-amount[aria-pressed="true"] { box-shadow: 0 0 0 1px #e8c46f, 0 10px 22px -14px var(--dsx-gold); }
-.mh-ds[data-ds-season="christmas"] .mh-ds-instant { border-color: var(--ds-line); }
 
 @keyframes mh-dsx-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes mh-dsx-on { from { opacity: 0; } to { opacity: 1; } }
@@ -144,7 +111,6 @@
 @keyframes mh-dsx-flare { 0% { opacity: .6; transform: none; } 40% { opacity: 1; transform: scale(1.9) rotate(25deg); } 100% { opacity: .8; transform: none; } }
 @keyframes mh-dsx-halo { 0% { transform: none; } 35% { transform: scale(1.12); } 100% { transform: none; } }
 @keyframes mh-dsx-sheen { from { transform: translateX(-60px) skewX(-14deg); } to { transform: translateX(150px) skewX(-14deg); } }
-@keyframes mh-dsx-pass { from { transform: translateX(-110%); } to { transform: translateX(110%); } }
 
 @media (prefers-reduced-motion: reduce) {
   .mh-ds[data-ds-season="christmas"] *, .mh-ds[data-ds-season="christmas"] *::before, .mh-ds[data-ds-season="christmas"] *::after { animation: none !important; transition: none !important; }
