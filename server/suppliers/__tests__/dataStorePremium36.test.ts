@@ -56,8 +56,10 @@ function selectorsOf(css: string): string[] {
 
 test('the catalogue tile shows the same server prices and accessible names as the shared row', () => {
   const plain = renderToStaticMarkup(React.createElement(DataBundleTile, { bundle: mtn5, onBuy() {} }));
-  assert.match(plain, /role="button"/);
-  assert.match(plain, /tabindex="0"/);
+  assert.match(plain, /^<button type="button"/);
+  assert.equal(plain.match(/<button/g)?.length, 1);
+  assert.doesNotMatch(plain, /disabled=|role="button"/);
+  assert.match(text(plain), /Buy$/);
   assert.match(plain, new RegExp(`aria-label="Buy 5GB MTN Ghana data for GH₵${mtn5.priceGhc.toFixed(2)}"`));
   assert.match(plain, /data-net="mtn"/);
   assert.doesNotMatch(plain, /<del>|You save/);
@@ -65,8 +67,8 @@ test('the catalogue tile shows the same server prices and accessible names as th
   const december = { ...mtn1, priceGhc: 4.99, standardPriceGhc: 5.49, priceCampaign: { label: 'December Special', stacksWithWelcome: false } };
   const campaign = renderToStaticMarkup(React.createElement(DataBundleTile, { bundle: december, onBuy() {} }));
   assert.match(campaign, /aria-label="Buy 1GB MTN Ghana data\. December Special GH₵4\.99; regular price GH₵5\.49\. You save GH₵0\.50\."/);
-  assert.match(text(campaign), /1 GB December Special GH₵5\.49 GH₵4\.99 You save GH₵0\.50/);
-  assert.match(text(welcomeOf(mtn1)), /1 GB Welcome Price GH₵5\.49 GH₵4\.49 You save GH₵1\.00/);
+  assert.match(text(campaign), /1 GB December Special GH₵4\.99 GH₵5\.49 Save GH₵0\.50 Buy/);
+  assert.match(text(welcomeOf(mtn1)), /1 GB Welcome Price GH₵4\.49 GH₵5\.49 Save GH₵1\.00 Buy/);
   // A confirmed Welcome Offer: the one-time price, the regular price and the saving.
   const eligible = { enabled: true, state: 'eligible', discountMinor: 100 } as any;
   const welcome = renderToStaticMarkup(React.createElement(DataBundleTile, { bundle: mtn1, directWelcomeOffer: eligible, onBuy() {} }));
@@ -78,6 +80,22 @@ test('the catalogue tile shows the same server prices and accessible names as th
   // A guest's offer state never prices a tile.
   const guest = renderToStaticMarkup(React.createElement(DataBundleTile, { bundle: mtn1, directWelcomeOffer: { enabled: true, state: 'guest', discountMinor: 100 } as any, onBuy() {} }));
   assert.doesNotMatch(guest, /Welcome Price|<del>/);
+});
+
+test('a shared headline removes only repeated text, keeping the actual saving, accessible name and welcome conditions', () => {
+  const bundle = { ...mtn1, priceGhc: 4.99, standardPriceGhc: 5.49, priceCampaign: { label: 'Shared offer', stacksWithWelcome: true } };
+  const props = { bundle, sharedCampaign: 'Shared offer', onBuy() {} };
+  const render = (extra = {}) => renderToStaticMarkup(React.createElement(DataBundleTile, { ...props, ...extra }));
+  assert.match(render(), /aria-label="Buy 1GB MTN Ghana data\. Shared offer GH₵4\.99/);
+  assert.equal(text(render()), 'MTN 1 GB GH₵4.99 GH₵5.49 Save GH₵0.50 Buy');
+  assert.match(text(render({ sharedCampaign: 'Other' })), /Shared offer/);
+  assert.match(text(render({ directWelcomeOffer: { enabled: true, state: 'eligible', discountMinor: 100 } })),
+    /Welcome Price GH₵3\.99 GH₵5\.49 Save GH₵1\.50 Buy/);
+  assert.doesNotMatch(render({ bundle: { ...bundle, standardPriceGhc: 4.99 } }), /<del>|Shared offer|Save/);
+  const paused = render({ readOnly: true });
+  assert.match(paused, /disabled=""/);
+  assert.match(text(paused), /Paused$/);
+  assert.doesNotMatch(paused, /Buy|<del>|Save/);
 });
 
 test('the tile states only real facts: routing labels hidden, per-GB worked out from the tile price', () => {
@@ -149,8 +167,10 @@ test('motion: transform and opacity only, entrances once, nothing moves under re
     for (const line of read(file).split('\n').filter(l => /animation:[^;]*infinite/.test(l))) assert.match(line, /\.animate-pulse \{ animation: mh-ds-skeleton/, `${file}: ${line}`);
   assert.match(ordinary, /\.mh-ds \.mh-ds-hero\[data-ds-idle\] \* \{ animation-play-state: paused !important; \}/);
   assert.match(read('src/components/data/DataStoreHero.tsx'), /new IntersectionObserver\(\(\[entry\]\) => \{ if \(entry\.isIntersecting\) el\.removeAttribute\('data-ds-idle'\); else el\.setAttribute\('data-ds-idle', ''\); \}\)/);
-  // A long price is never clipped: Buy wraps under it instead.
-  assert.match(ordinary, /\.mh-ds \.mh-ds-tile-price \{[^}]*min-width: max-content;/);
+  // The previous price can move to its own line. Buy always gets the full bottom row.
+  assert.match(ordinary, /\.mh-ds \.mh-ds-tile-price \{[^}]*flex-wrap: wrap;/);
+  assert.match(ordinary, /\.mh-ds \.mh-ds-tile-buy \{[^}]*width: 100%;[^}]*min-height: max\(44px,/);
+  assert.doesNotMatch(ordinary, /\.mh-ds-tile-price[^{]*\{[^}]*(?:overflow: hidden|text-overflow: ellipsis)/);
   // Prices are never animated.
   assert.doesNotMatch(ordinary, /mh-ds-tile-price[^{]*\{[^}]*animation/);
 });
@@ -170,7 +190,10 @@ test('one season for both audiences: the Data page follows the shared shell rule
     assert.doesNotMatch(read(file), /^import (?!type )[^;]*from ['"][^'"]*christmas\/data\//m, file);
   // Every seasonal Data rule is scoped to the page root's season attribute, so off means exactly ordinary.
   const selectors = selectorsOf(read('src/seasonal/christmas/data/dataStore.css'));
-  assert.ok(selectors.length > 60);
+  // The same network tile must work all year without a seasonal stripe or colour override.
+  assert.ok(selectors.some(s => s.includes('.mh-ds-hero')));
+  assert.ok(selectors.some(s => s.includes('.mh-ds-panel')));
+  assert.ok(selectors.every(s => !s.includes('.mh-ds-tile')));
   for (const selector of selectors) assert.match(selector, /^\.mh-ds\[data-ds-season="christmas"\]/, selector);
   // The member checkout sheet gains the guest pack's bow through the shared shell, scoped to members.
   // 3.6.4: never on a serious sheet (paused, refused, closed or recovering checkout; a receipt needing help).

@@ -195,12 +195,14 @@ export const InstantBundlesCatalog: React.FC<InstantBundlesCatalogProps> = ({
       )}
 
       {!maintenance?.blocksPurchases && isLoading && (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5" aria-busy="true" aria-label="Loading Instant Bundles">
+        <div className="mh-ds-grid" aria-busy="true" aria-label="Loading Instant Bundles">
           {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className="mh-ds-instant h-[92px] rounded-2xl bg-[#0e141a] border border-slate-800/80 p-3.5 flex items-center gap-3 animate-pulse motion-reduce:animate-none">
-              <div className="w-9 h-9 rounded-xl bg-slate-800" />
-              <div className="flex-1 space-y-2"><div className="w-16 h-4 rounded bg-slate-800" /><div className="w-28 h-3 rounded bg-slate-800" /></div>
-              <div className="w-20 h-9 rounded-xl bg-slate-800" />
+            <div key={i} aria-hidden="true" className="mh-ds-instant animate-pulse rounded-2xl bg-slate-900 p-3 space-y-3">
+              <div className="w-12 h-5 rounded-full bg-slate-700" />
+              <div className="w-2/3 h-8 rounded bg-slate-800" />
+              <div className="w-3/4 h-4 rounded bg-slate-800" />
+              <div className="w-1/2 h-6 rounded bg-slate-800" />
+              <div className="h-11 rounded-xl bg-slate-800" />
             </div>
           ))}
         </div>
@@ -246,7 +248,7 @@ export const InstantBundlesCatalog: React.FC<InstantBundlesCatalogProps> = ({
             {filteredProducts.length} {filteredProducts.length === 1 ? 'package' : 'packages'}
             {selectedNetwork !== 'all' ? ` · ${GHANA_NETWORKS[selectedNetwork].name}` : ' · all networks'}
           </p>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 items-start">
+          <div className="mh-ds-grid">
             {sorted.map((product) => (
               <InstantBundleCard key={product.productKey} product={product} onBuy={handleBuy} />
             ))}

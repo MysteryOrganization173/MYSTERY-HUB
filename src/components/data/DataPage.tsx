@@ -8,6 +8,7 @@ import { useTapFeedback } from '../../hooks/useTapFeedback';
 import { formatGhanaPhone, isCompleteGhanaPhone } from '../../utils/checkoutRecovery';
 import {directCatalogConfirmed,useDirectCatalog} from '../../hooks/useDirectCatalog';
 import {WelcomeAdvert,welcomeAdvertShown} from '../offers/WelcomeAdvert';
+import { campaignPriceForBundle } from '../../utils/welcomeOfferPresentation';
 import {useWelcomeOffer} from '../../hooks/useWelcomeOffer';
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
@@ -48,21 +49,6 @@ const NETWORK_ORDER: NetworkId[] = ['mtn', 'airteltigo', 'telecel'];
 const MODE_INDEX = { data: 0, instant: 1, airtime: 2 } as const;
 /** Catalogue views already shown in this visit: returning to the page does not replay their entrance. */
 const seenCatalogViews = new Set<string>();
-
-/** The tile under the pointer catches a soft light (mouse only; touch has no hover). At most once per frame. */
-let pointerFrame = 0;
-const followPointer = (e: React.PointerEvent<HTMLElement>) => {
-  if (e.pointerType !== 'mouse' || pointerFrame) return;
-  const tile = (e.target as HTMLElement).closest<HTMLElement>('.mh-ds-tile');
-  if (!tile) return;
-  const { clientX, clientY } = e;
-  pointerFrame = requestAnimationFrame(() => {
-    pointerFrame = 0;
-    const box = tile.getBoundingClientRect();
-    tile.style.setProperty('--mx', `${clientX - box.left}px`);
-    tile.style.setProperty('--my', `${clientY - box.top}px`);
-  });
-};
 
 export const DataPage: React.FC = () => {
   const DATA_BUNDLES=useDirectCatalog();
@@ -208,6 +194,12 @@ export const DataPage: React.FC = () => {
   const bundleGroups = useMemo(() => activeNetwork === 'all'
     ? NETWORK_ORDER.map(network => ({ network, bundles: filteredBundles.filter(bundle => bundle.network === network) })).filter(group => group.bundles.length)
     : [{ network: activeNetwork, bundles: filteredBundles }], [activeNetwork, filteredBundles]);
+
+  // Only move a label out of the tiles when every visible bundle actually has that offer.
+  const sharedCampaign = useMemo(() => {
+    const label = filteredBundles[0] && campaignPriceForBundle(filteredBundles[0])?.label;
+    return label && filteredBundles.every(b => campaignPriceForBundle(b)?.label === label) ? label : undefined;
+  }, [filteredBundles]);
 
   const catalogView = `${activeNetwork}|${sizeFilter}`;
   const [settledViews] = useState(() => new Set(seenCatalogViews));
@@ -549,24 +541,29 @@ export const DataPage: React.FC = () => {
               <ServiceMaintenanceState control={activeIncident} onNetwork={setActiveNetwork} onInstant={() => selectCatalogue('instant')} />
             ) : filteredBundles.length > 0 ? (
               <>
-                <p className="mh-ds-count-line" aria-live="polite">
-                  <span><strong>{filteredBundles.length} {filteredBundles.length === 1 ? 'bundle' : 'bundles'}</strong>
-                  {activeNetwork !== 'all' ? ` · ${GHANA_NETWORKS[activeNetwork].name}` : ' · all networks'}</span>
-                </p>
-                <div key={catalogView} onPointerMove={followPointer} className={settledViews.has(catalogView) ? 'mh-ds-catalog is-settled' : 'mh-ds-catalog'}>
+                <div className="mh-ds-count-line" aria-live="polite">
+                  <span className={activeNetwork === 'all' ? '' : 'sr-only'}>
+                    {filteredBundles.length} {filteredBundles.length === 1 ? 'bundle' : 'bundles'}
+                    {activeNetwork !== 'all' ? ` · ${GHANA_NETWORKS[activeNetwork].name}` : ' · all networks'}
+                  </span>
+                  {activeNetwork === 'all' && sharedCampaign && <span className="mh-ds-special">{sharedCampaign}</span>}
+                </div>
+                <div key={catalogView} className={settledViews.has(catalogView) ? 'mh-ds-catalog is-settled' : 'mh-ds-catalog'}>
                   {bundleGroups.map(group => (
                     <section key={group.network} className="mh-ds-group" aria-label={activeNetwork === 'all' ? `${GHANA_NETWORKS[group.network].name} bundles` : undefined}>
-                      {activeNetwork === 'all' && (
-                        <h2 className="mh-ds-group-head" style={{ '--net': TILE_NETWORK_COLOR[group.network] } as React.CSSProperties}>
-                          <span className="mh-ds-group-mark" aria-hidden="true" />{GHANA_NETWORKS[group.network].name}<span>{group.bundles.length}</span>
-                        </h2>
-                      )}
+                      <h2 className="mh-ds-group-head" style={{ '--net': TILE_NETWORK_COLOR[group.network] } as React.CSSProperties}>
+                        <span className="mh-ds-group-mark" aria-hidden="true" />
+                        {GHANA_NETWORKS[group.network].name}
+                        <span className="mh-ds-group-count">({group.bundles.length})</span>
+                        {activeNetwork !== 'all' && sharedCampaign && <span className="mh-ds-special">{sharedCampaign}</span>}
+                      </h2>
                       <div className="mh-ds-grid">
                         {group.bundles.map((bundle, index) => (
                           <DataBundleTile
                             key={bundle.id}
                             bundle={bundle}
                             index={index}
+                            sharedCampaign={sharedCampaign}
                             directWelcomeOffer={welcomeOffer}
                             onBuy={(b) => openCheckout(b)}
                           />
